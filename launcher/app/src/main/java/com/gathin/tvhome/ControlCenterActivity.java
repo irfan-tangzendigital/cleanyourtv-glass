@@ -250,6 +250,7 @@ public final class ControlCenterActivity extends Activity {
 
     /** The panel is up (between onCreate and onDestroy). */
     private static boolean shown;
+    private static ControlCenterActivity current;
 
     /**
      * Opens the panel, or closes it when it is already up (Home held again). With liquid_glass on, InputKeyService
@@ -273,12 +274,19 @@ public final class ControlCenterActivity extends Activity {
         }
     }
 
+    /** Short HOME while Glass is in front: close the panel if it is up. Does not open it. */
+    static void dismissIfShown() {
+        ControlCenterActivity panel = current;
+        if (panel != null && shown) panel.close();
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         overridePendingTransition(0, 0);
         setContentView(R.layout.activity_control_center);
         density = getResources().getDisplayMetrics().density;
+        current = this;
         shown = true;
         liquidGlass = getResources().getBoolean(R.bool.liquid_glass)
                 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
@@ -484,6 +492,7 @@ public final class ControlCenterActivity extends Activity {
     protected void onDestroy() {
         announce(false);
         shown = false;
+        if (current == this) current = null;
         if (liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ScreenGlass.release(glassGeneration);
         if (a2dp != null && bluetooth != null) bluetooth.closeProfileProxy(BluetoothProfile.A2DP, a2dp);
         super.onDestroy();

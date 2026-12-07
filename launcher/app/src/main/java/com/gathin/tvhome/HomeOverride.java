@@ -7,12 +7,25 @@ import android.content.Intent;
  * How a short HOME becomes Glass while launcherx stays the system home. Consume the key only after
  * MainActivity has started; a failed start, a long press, or a canceled press must pass through so
  * launcherx still gets Home and the remote is never bricked.
+ *
+ * <p>When Glass is already in front, that start is a reset (close panels, first tile), never a
+ * sidebar. When another app is in front, it only brings Glass forward.
  */
 final class HomeOverride {
 
     /** KeyEvent.ACTION_DOWN / ACTION_UP, so JVM tests need no android.view.KeyEvent. */
     static final int ACTION_DOWN = 0;
     static final int ACTION_UP = 1;
+
+    /** Long press, canceled, or startActivity threw: leave HOME for launcherx. */
+    static final int PASS = 0;
+    /** Another app is in front: bring Glass forward. */
+    static final int BRING_TO_FRONT = 1;
+    /** Glass is already in front: close overlays, scroll to the top, focus the first tile. */
+    static final int RESET = 2;
+
+    /** Marks the start intent as a Home press so {@link MainActivity#onNewIntent} can reset. */
+    static final String EXTRA_HOME = "home";
 
     private HomeOverride() {
     }
@@ -27,9 +40,33 @@ final class HomeOverride {
                 && HomeKeyService.isShortPress(downTime, eventTime, longPressTimeout);
     }
 
+    /**
+     * What a short HOME should do. {@code glassInFront} is {@link MainActivity#inFront}. A long
+     * press never reaches this ({@link #shouldLaunch} is false). Never opens Control Center or
+     * Settings.
+     */
+    static int decision(boolean shouldLaunch, boolean glassInFront) {
+        if (!shouldLaunch) return PASS;
+        return glassInFront ? RESET : BRING_TO_FRONT;
+    }
+
+    /** A failed startActivity always passes through. */
+    static int withLaunch(int decision, boolean launched) {
+        return launched ? decision : PASS;
+    }
+
     /** Consume HOME only when Glass was started. A failed start must pass through. */
     static boolean consume(boolean launched) {
         return launched;
+    }
+
+    static boolean consume(int decision) {
+        return decision != PASS;
+    }
+
+    /** Short HOME never opens the Control Center or a settings sidebar. */
+    static boolean opensSidebar(int decision) {
+        return false;
     }
 
     /**
@@ -37,14 +74,33 @@ final class HomeOverride {
      * through. NEW_TASK for a non-activity context; CLEAR_TOP and REORDER_TO_FRONT for an existing task.
      */
     static boolean startGlass(Context ctx) {
+        return startGlass(ctx, false);
+    }
+
+    /**
+     * @param fromHomeKey add CATEGORY_HOME so {@link MainActivity#onNewIntent} resets Home instead of
+     *                    ignoring the intent (an explicit class-only start has no category).
+     */
+    static boolean startGlass(Context ctx, boolean fromHomeKey) {
         try {
-            ctx.startActivity(new Intent(ctx, MainActivity.class)
+            Intent intent = new Intent(ctx, MainActivity.class)
+                    .setAction(Intent.ACTION_MAIN)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                             | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                            | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+                            | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            if (fromHomeKey) {
+                intent.addCategory(Intent.CATEGORY_HOME);
+                intent.putExtra(EXTRA_HOME, true);
+            }
+            ctx.startActivity(intent);
             return true;
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    static boolean isHomePress(Intent intent) {
+        return intent != null && (intent.hasCategory(Intent.CATEGORY_HOME)
+                || intent.getBooleanExtra(EXTRA_HOME, false));
     }
 }

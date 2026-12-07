@@ -980,15 +980,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /**
      * Home pressed while Home is already in front: singleTask delivers it here, then onResume runs.
-     * Back to the top with the first dock tile focused, like the stock launcher. Back from an app
-     * never comes this way, so returning to the app you left from is unchanged (#118).
+     * Close any panel, overlay, dialog or Move mode, then back to the top with the first dock tile
+     * focused. Never opens Control Center or Settings. Back from an app never comes this way, so
+     * returning to the app you left from is unchanged (#118).
      */
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (openLauncherSettingsIfAsked(intent)) return;
         if (openInputsIfAsked(intent)) return;
-        if (intent == null || !intent.hasCategory(Intent.CATEGORY_HOME)) return;
+        if (!HomeOverride.isHomePress(intent)) return;
+        dismissHomeOverlays();
         grid.scrollToPosition(0);
         lastFocused = 0;
         lastFocusedKey = adapter.getItemCount() > 0 ? adapter.keyAt(0) : null;
@@ -999,6 +1001,20 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // so only go back to the first one; rebuilding would replay the entrance animation for nothing.
             grid.post(() -> focusTile(0));
         }
+    }
+
+    /**
+     * Short HOME while Glass is in front: Control Center, quick settings, popups, the app library,
+     * card prompts and Move mode all go away. Does not open anything.
+     */
+    private void dismissHomeOverlays() {
+        ControlCenterActivity.dismissIfShown();
+        QuickSettingsActivity.dismissIfShown();
+        if (cardPrompt != null) cardPrompt.dismiss();
+        if (appLibrary != null) appLibrary.close();
+        if (openPopup != null) openPopup.dismiss();
+        if (movingKey != null) cancelMove();
+        if (reordering) endReorder();
     }
 
     @Override

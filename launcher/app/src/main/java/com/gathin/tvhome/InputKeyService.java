@@ -31,8 +31,10 @@ import java.util.Map;
  *
  * A short HOME starts Glass (launcherx stays the system home) and is consumed only after that start
  * succeeds; a failed start, a throw, or a long-press HOME passes through so launcherx still gets Home.
- * A long-press HOME is also watched (not consumed) for the Control Center. Any exception in onKeyEvent
- * returns false. Opt-in: INPUT_KEY_SERVICE=1 build-and-install.sh (or -InputKeyService on Windows).
+ * When Glass is already in front, that start resets Home (close panels, first tile) and never opens
+ * Control Center. A long-press HOME is also watched (not consumed) for the Control Center. Any
+ * exception in onKeyEvent returns false. Opt-in: INPUT_KEY_SERVICE=1 build-and-install.sh
+ * (or -InputKeyService on Windows).
  */
 public class InputKeyService extends AccessibilityService {
 
@@ -153,14 +155,16 @@ public class InputKeyService extends AccessibilityService {
 
     /**
      * Short HOME: start Glass, consume only if that start returned. Long press, canceled, or a throw
-     * leaves the key for launcherx.
+     * leaves the key for launcherx. When Glass is already in front that start is a reset (close
+     * panels, first tile), never Control Center.
      */
     private boolean onHome(KeyEvent event) {
-        if (!HomeOverride.shouldLaunch(event.getAction(), event.isCanceled(), event.getDownTime(),
-                event.getEventTime(), ViewConfiguration.getLongPressTimeout())) {
-            return false;
-        }
-        return HomeOverride.consume(HomeOverride.startGlass(this));
+        boolean should = HomeOverride.shouldLaunch(event.getAction(), event.isCanceled(), event.getDownTime(),
+                event.getEventTime(), ViewConfiguration.getLongPressTimeout());
+        int want = HomeOverride.decision(should, MainActivity.inFront);
+        if (want == HomeOverride.PASS) return false;
+        boolean launched = HomeOverride.startGlass(this, true);
+        return HomeOverride.consume(HomeOverride.withLaunch(want, launched));
     }
 
     /**
