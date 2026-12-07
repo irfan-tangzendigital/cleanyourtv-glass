@@ -25,7 +25,7 @@
          Granted with pm grant by work/build-and-install.ps1; without it the tile only shows the output in use. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <!-- The radio-switch helper (addons/radio-switch) takes orders only from apps signed with the same key. Both
+    <!-- The Radio switch helper takes orders only from apps signed with the same key. Both
          apps define it, so either can be installed first. -->
     <permission
         android:name="com.gathin.tvhome.permission.RADIO_SWITCH"

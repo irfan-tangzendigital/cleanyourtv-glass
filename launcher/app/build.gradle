@@ -22,6 +22,7 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // Sideloaded over ADB, never published: sign with the debug key so it installs over a debug build.
+            // GitHub Actions re-signs the artifact with the PKCS12 in secrets (see .github/workflows/ci.yml).
             signingConfig signingConfigs.debug
         }
     }

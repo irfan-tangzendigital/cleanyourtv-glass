@@ -80,7 +80,7 @@ import java.util.Set;
  * its place and Back returns to it. It also opens from the round button in Home's top bar (control_center_button),
  * which stays lit while it is up.
  *
- * Wi-Fi switches on and off through the radio-switch helper (addons/radio-switch): this launcher targets SDK 34,
+ * Wi-Fi switches on and off through the Radio switch helper: this launcher targets SDK 34,
  * where WifiManager.setWifiEnabled is ignored, while the helper targets 28, where it still works. Without the helper
  * the tile opens the Wi-Fi settings. The audio tile lists the paired headphones and asks the helper to connect the
  * one picked; where Android refuses that, it opens the Bluetooth settings, which can.

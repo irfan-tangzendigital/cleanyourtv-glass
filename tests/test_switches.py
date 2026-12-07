@@ -36,6 +36,8 @@ SCREENSHOT_WANTED = {
     "tile_menu", "top_menu", "vpn_app", "wallpaper", "wallpaper_captions", "wallpaper_dim",
     "wallpaper_moods", "wallpaper_order", "wallpaper_true_color", "wifi_label_width",
     "wifi_status_color",
+    # Glass edition keys (this fork): no docs/switches.md stills yet.
+    "liquid_glass", "now_playing", "home_hold_panel", "control_center_button", "icon_only_settings",
 }
 
 
