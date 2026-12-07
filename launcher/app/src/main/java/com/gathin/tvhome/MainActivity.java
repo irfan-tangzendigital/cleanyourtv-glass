@@ -102,6 +102,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     static final String ACTION_LAUNCHER_SETTINGS = "com.gathin.tvhome.action.LAUNCHER_SETTINGS";
     /** The Control Center's Wallpaper tile: the next picture now (WallpaperPlayer.next). App-internal broadcast. */
     static final String ACTION_NEXT_WALLPAPER = "com.gathin.tvhome.action.NEXT_WALLPAPER";
+    /** ThemeProvider wrote a file: reload wallpapers without force-stopping Home. */
+    static final String ACTION_THEME_CHANGED = ThemeReload.ACTION;
     /** The Control Center opened (EXTRA_OPEN true) or closed: its top-bar button is lit meanwhile. */
     static final String ACTION_CONTROL_CENTER = "com.gathin.tvhome.action.CONTROL_CENTER";
     static final String EXTRA_OPEN = "open";
@@ -377,6 +379,25 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             wallpaperPlayer.next(!stopped);
         }
     };
+    /** ThemeProvider finished a write: pick up wallpapers/ without killing InputKeyService. */
+    private final BroadcastReceiver themeChanged = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            handler.removeCallbacks(applyThemeWrite);
+            applyThemeWritePath = intent != null ? intent.getStringExtra(ThemeReload.EXTRA_PATH) : null;
+            handler.postDelayed(applyThemeWrite, 400);
+        }
+    };
+    private String applyThemeWritePath;
+    private final Runnable applyThemeWrite = () -> {
+        if (isDestroyed()) return;
+        String path = applyThemeWritePath;
+        if (ThemeReload.wallpapersOnly(path)) {
+            wallpaperPlayer.reload(Config.load(this));
+        } else {
+            recreate();
+        }
+    };
     /** ACTION_CONTROL_CENTER: the round button stays lit (selected) while the panel it opens is up. */
     private final BroadcastReceiver controlCenterState = new BroadcastReceiver() {
         @Override
@@ -639,31 +660,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         adapter.setSavedOrder(Order.ranks(savedOrder, dockApps), Order.docked(savedOrder, dockApps));
         grid.setAdapter(adapter);
 
-        // tvOS layout: push the dock row towards the bottom of the screen, leaving room for
-        // rows_below_dock grid rows under it; the rest of the grid stays below until you press Down.
-        int rowsBelowDock = cfg.rowsBelowDock;
+        // Dock under the top bar (not parked at the bottom), with 5 % overscan on the bottom and sides so the
+        // second row stays above a 1080p TV's clipped edge.
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int h = b - t;
-            // Item height follows the tile size, which follows the columns and the rows that must fit (AppAdapter.tileWidthPx).
-            int inner = (r - l) - grid.getPaddingLeft() - grid.getPaddingRight();
-            int tileW = AppAdapter.tileWidthPx(inner, h, COLUMNS, rowsBelowDock, cfg.dockTitle, cfg.dockRow, density);
-            int itemH = AppAdapter.itemHeightPx(AppAdapter.tileHeightPx(tileW), density);
-            int dockRow = itemH + (int) (AppAdapter.DOCK_EXTRA_DP * density);   // item height plus DockDecoration offsets
-            int gridRows = itemH * rowsBelowDock;
-            // Keep the hero below the header when the library is enabled on a short screen,
-            // even when the theme requests an extra visible row below the dock.
-            int shelfClearance = cfg.appLibrary ? hero.getMeasuredHeight() + (int) (40 * density) : 0;
-            int want = Math.max(shelfClearance, h - dockRow - gridRows - (int) (AppAdapter.BOTTOM_ROOM_DP * density));
-            // Where the rows cannot fit even at the smallest tile (3 rows with the title on), the title keeps its
-            // room above the dock and the last rows run off the bottom instead of the title drawing over the clock.
-            if (MainActivity.this.dockRow && cfg.dockTitle && rowsBelowDock > 0) want = Math.max(want, (int) (AppAdapter.TITLE_ROOM_DP * density));
-            // No dock to push down: the grid starts at the top, with room for the first row's zoom and glass.
-            if (!MainActivity.this.dockRow) want = (int) (AppAdapter.TOP_ROOM_DP * density);
+            int screenH = getResources().getDisplayMetrics().heightPixels;
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int wantTop = HomeLayout.gridPaddingTopPx(MainActivity.this.dockRow, cfg.dockTitle, density);
+            if (cfg.appLibrary) {
+                wantTop = Math.max(wantTop, hero.getMeasuredHeight() + (int) (40 * density));
+            }
             // A single row never shows the names under its tiles (the title above the row names the app), so the
             // 7dp gap and 22dp label item_app.xml keeps for them would only lift the row: sit it that much lower.
-            if (singleRow && !cfg.alwaysShowNames) want += (int) (29 * density);
-            if (grid.getPaddingTop() != want) {
-                grid.setPadding(grid.getPaddingLeft(), want, grid.getPaddingRight(), grid.getPaddingBottom());
+            if (singleRow && !cfg.alwaysShowNames) wantTop += (int) (29 * density);
+            int wantBottom = HomeLayout.gridPaddingBottomPx(grid.getPaddingBottom(), screenH);
+            int wantLeft = HomeLayout.gridPaddingSidePx(grid.getPaddingLeft(), screenW);
+            int wantRight = HomeLayout.gridPaddingSidePx(grid.getPaddingRight(), screenW);
+            if (grid.getPaddingTop() != wantTop || grid.getPaddingBottom() != wantBottom
+                    || grid.getPaddingLeft() != wantLeft || grid.getPaddingRight() != wantRight) {
+                grid.setPadding(wantLeft, wantTop, wantRight, wantBottom);
                 // A vertical grid parks the dock on the new padding line by scrolling (onTileFocused); a sideways
                 // row cannot scroll vertically, and the layout request made from inside this layout pass is
                 // dropped, so lay the row out again on the next frame. The glass and the title were placed for the
@@ -882,6 +896,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // The flags overload exists from Android 8; older versions ignore the flag, and only this app sends the action.
         registerReceiver(nextWallpaper, new IntentFilter(ACTION_NEXT_WALLPAPER), Context.RECEIVER_NOT_EXPORTED);
         registerReceiver(controlCenterState, new IntentFilter(ACTION_CONTROL_CENTER), Context.RECEIVER_NOT_EXPORTED);
+        registerReceiver(themeChanged, new IntentFilter(ACTION_THEME_CHANGED), Context.RECEIVER_NOT_EXPORTED);
 
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
@@ -1269,6 +1284,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         unregisterReceiver(packageReceiver);
         unregisterReceiver(nextWallpaper);
         unregisterReceiver(controlCenterState);
+        unregisterReceiver(themeChanged);
+        handler.removeCallbacks(applyThemeWrite);
         wallpaperPlayer.close();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);

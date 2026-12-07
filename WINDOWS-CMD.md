@@ -75,7 +75,7 @@ The launcher reads still JPEGs/PNG/WebP from its app files dir, not from the APK
 
     /sdcard/Android/data/com.gathin.tvhome/files/wallpapers/
 
-That is Context.getExternalFilesDir(null) plus wallpapers/. Config.load runs in MainActivity.onCreate, so it picks the folder up on process start, not while Home is already open. Rotation (30 min, shuffle, 30 percent dim, dock 70 percent opacity) is baked into config.xml. A config.json overlay is not required.
+That is Context.getExternalFilesDir(null) plus wallpapers/. ThemeProvider tells Home after each write, so the pictures appear without force-stopping the app (a force-stop drops InputKeyService and on this TV that freeze was not recoverable until launcherx was re-enabled). Rotation (30 min, shuffle, 30 percent dim, dock 70 percent opacity) is baked into config.xml. A config.json overlay is not required.
 
 Accepted files: .jpg .jpeg .png .webp, letters/digits/._- only, at most 10 MB each, at most 100 files. Keep them 1920x1080 JPEG; larger pictures are scaled to the screen, and a picture still over about 8.4 million pixels after that is skipped. Live or animated wallpaper is not supported.
 
@@ -95,8 +95,10 @@ REM Your own photos: same two steps, filename like living-room.jpg (letters, dig
 REM adb push C:\Users\User\Pictures\living-room.jpg /data/local/tmp/cyt-theme-wallpapers-living-room.jpg
 REM adb shell "rm -f /sdcard/Android/data/com.gathin.tvhome/files/wallpapers/living-room.jpg; content write --uri content://com.gathin.tvhome.theme/wallpapers/living-room.jpg < /data/local/tmp/cyt-theme-wallpapers-living-room.jpg; rm -f /data/local/tmp/cyt-theme-wallpapers-living-room.jpg"
 
-REM Force-stop and return to Home so Config.load rereads wallpapers/. Put the key helper back if the force-stop dropped it.
-adb shell "a=$(settings get secure enabled_accessibility_services); am force-stop com.gathin.tvhome; am start -a android.intent.action.MAIN -c android.intent.category.HOME; case \"$a\" in *com.gathin.tvhome*) sleep 1; settings put secure enabled_accessibility_services \"$a\"; settings put secure accessibility_enabled 1; sleep 1; settings put secure enabled_accessibility_services \"\"; settings put secure accessibility_enabled 0; sleep 1; settings put secure enabled_accessibility_services \"$a\"; settings put secure accessibility_enabled 1 ;; esac"
+REM Do not force-stop. Home reloads wallpapers/ when ThemeProvider closes the write. Press Home on the real remote if the picture has not appeared after a second.
+
+REM If enabled_accessibility_services is ever null or missing InputKeyService, this one line puts it back (no bounce, no force-stop):
+adb shell "s=$(settings get secure enabled_accessibility_services); case \"$s\" in *InputKeyService*) ;; null|\"\") settings put secure enabled_accessibility_services com.gathin.tvhome/.InputKeyService ;; *) settings put secure enabled_accessibility_services \"$s:com.gathin.tvhome/.InputKeyService\" ;; esac; settings put secure accessibility_enabled 1"
 
 ## e) Undo
 
@@ -118,4 +120,4 @@ REM adb shell pm uninstall com.gathin.tvhome
 - This set is Android 11, so Liquid Glass is off: the dock and pills are flat frosted glass.
 - Live or animated wallpaper is not supported. Stills only, in wallpapers/ as above.
 - Injected ADB keys never reach InputKeyService. Hold-Home and the YouTube button must be tried on the real remote.
-- After a force-stop of com.gathin.tvhome, check `settings get secure enabled_accessibility_services` still contains com.gathin.tvhome/.InputKeyService.
+- Do not `am force-stop com.gathin.tvhome` to pick up wallpapers. That drops InputKeyService. Use the re-enable line in section d) if the setting is ever null.

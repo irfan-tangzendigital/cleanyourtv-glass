@@ -23,7 +23,8 @@ import java.util.Map;
  * remote send KEYCODE_TV for it, others (KTC and Kalley Realtek Google TV remotes) KEYCODE_TV_INPUT; on Google TV
  * the stock launcher handles both, so with the stock launcher disabled the button does nothing. Buttons listed in
  * input_key_keycodes (config.xml or a theme) open the input switcher the same way, and app_keys start an app (a
- * YouTube button that only the stock launcher answered). Every other key passes through untouched.
+ * YouTube button that only the stock launcher answered). DPAD, BACK, ENTER and a short HOME always pass through;
+ * a long-press HOME is watched (not consumed) for the Control Center. Any exception in onKeyEvent returns false.
  * Opt-in: INPUT_KEY_SERVICE=1 build-and-install.sh (or -InputKeyService on Windows) enables it.
  */
 public class InputKeyService extends AccessibilityService {
@@ -49,12 +50,7 @@ public class InputKeyService extends AccessibilityService {
     /** home_hold_panel: a held Home opens the Control Center, a short press still goes Home. */
     private boolean homeHoldPanel;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    /** The current Home press already opened (or closed) the Control Center, so its release does nothing. */
-    private boolean homeHeld;
-    private final Runnable openControlCenter = () -> {
-        homeHeld = true;
-        ControlCenterActivity.toggle(this);
-    };
+    private final Runnable openControlCenter = () -> ControlCenterActivity.toggle(this);
 
     @Override
     protected void onServiceConnected() {
@@ -88,42 +84,58 @@ public class InputKeyService extends AccessibilityService {
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
-        if (homeHoldPanel && event.getKeyCode() == KeyEvent.KEYCODE_HOME) {
-            handleHome(event);
-            return true;
+        try {
+            return filterKey(event);
+        } catch (RuntimeException e) {
+            clearHomeHold();
+            return KeyFilter.consumeOnError();
         }
-        if (consumeVolumeKeys && VolumeKeys.handle(this, event)) return true;
+    }
+
+    /**
+     * DPAD, BACK, ENTER and short HOME always pass through. Only mapped buttons (YouTube) and the Input
+     * key are consumed, and only when this helper is sure they are its own.
+     */
+    private boolean filterKey(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (KeyFilter.passthrough(code)) {
+            if (homeHoldPanel && code == KeyEvent.KEYCODE_HOME) watchHomeHold(event);
+            return false;
+        }
+        if (consumeVolumeKeys && VolumeKeys.handle(this, event)) return KeyFilter.consume(code, true);
         // A scancode entry is more specific than any keycode, so it goes first.
         if (RemoteKeys.handle(this, event, appScancodes.get(event.getScanCode()),
-                holdAppScancodes.get(event.getScanCode()))) return true;
-        if (RemoteKeys.handle(this, event, appKeys.get(event.getKeyCode()),
-                holdAppKeys.get(event.getKeyCode()))) return true;
-        if (!isInputKey(event.getKeyCode())) return false;
+                holdAppScancodes.get(event.getScanCode()))) return KeyFilter.consume(code, true);
+        if (RemoteKeys.handle(this, event, appKeys.get(code), holdAppKeys.get(code))) {
+            return KeyFilter.consume(code, true);
+        }
+        if (!isInputKey(code)) return false;
         if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
             try {
                 startActivity(new Intent(ACTION_VIEW_INPUTS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (ActivityNotFoundException ignored) {
             }
         }
-        return true;
+        return KeyFilter.consume(code, true);
     }
 
     /**
-     * home_hold_panel. Key repeats never reach an accessibility filter (HomeKeyService.redirectHomeKey), so a timer
-     * started on the press decides: still down after HOLD_MS opens the Control Center (or closes it when it is up);
-     * released before that goes Home, as the button did before.
+     * home_hold_panel: watch HOME without consuming it, so a short press still goes Home through Android.
+     * Key repeats never reach an accessibility filter, so a timer started on the press opens the Control
+     * Center after HOLD_MS. Cleared on up, unbind, interrupt and destroy, and never left armed across a rebind.
      */
-    private void handleHome(KeyEvent event) {
+    private void watchHomeHold(KeyEvent event) {
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getRepeatCount() > 0) return;
-            homeHeld = false;
             handler.removeCallbacks(openControlCenter);
             handler.postDelayed(openControlCenter, RemoteKeys.HOLD_MS);
         } else if (event.getAction() == KeyEvent.ACTION_UP) {
             handler.removeCallbacks(openControlCenter);
-            if (!homeHeld && !event.isCanceled()) performGlobalAction(GLOBAL_ACTION_HOME);
-            homeHeld = false;
         }
+    }
+
+    private void clearHomeHold() {
+        handler.removeCallbacks(openControlCenter);
     }
 
     /**
@@ -171,6 +183,7 @@ public class InputKeyService extends AccessibilityService {
     /** Unbound by Android: the user turned the helper off, so Home doesn't put it back (ServiceRepair). */
     @Override
     public boolean onUnbind(Intent intent) {
+        clearHomeHold();
         if (repairRecord) ServiceRepair.disconnected(this, getClass());
         return super.onUnbind(intent);
     }
@@ -178,7 +191,7 @@ public class InputKeyService extends AccessibilityService {
     @Override
     public void onDestroy() {
         if (running == this) running = null;
-        handler.removeCallbacks(openControlCenter);
+        clearHomeHold();
         if (gamepads != null) gamepads.stop();
         if (consumeVolumeKeys) VolumeKeys.stop();
         super.onDestroy();
@@ -190,5 +203,6 @@ public class InputKeyService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
+        clearHomeHold();
     }
 }

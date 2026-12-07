@@ -302,9 +302,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 banner = bundledBanner(appBanners.get(pkg));
                 if (banner == null) banner = loadBanner(pm, ri);
             }
-            // The icon is only drawn (and sampled for the glow) when there is no banner, so a tile with a
-            // banner skips loading and decoding it.
-            Drawable icon = banner == null ? ri.loadIcon(pm) : null;
+            // Leanback apps (goveetv): banner, then the activity icon, then the application icon. A white
+            // placeholder is treated as missing so the tile is never a blank card.
+            Drawable icon = banner == null ? loadIcon(pm, ri) : null;
             if (card != null) {
                 fresh.add(new Entry(Entry.CARD, label, component, banner, icon, card.caption, card.accent));
             } else {
@@ -353,10 +353,20 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     private Drawable loadBanner(PackageManager pm, ResolveInfo ri) {
+        Drawable banner = null;
+        try {
+            banner = pm.getActivityBanner(new ComponentName(ri.activityInfo.packageName, ri.activityInfo.name));
+        } catch (RuntimeException ignored) {
+        }
+        if (banner == null) {
+            try {
+                banner = pm.getApplicationBanner(ri.activityInfo.applicationInfo);
+            } catch (RuntimeException ignored) {
+            }
+        }
         int id = ri.activityInfo.banner;
         if (id == 0) id = ri.activityInfo.applicationInfo.banner;
-        Drawable banner = null;
-        if (id != 0) {
+        if (banner == null && id != 0) {
             try {
                 Resources resources = pm.getResourcesForApplication(ri.activityInfo.applicationInfo);
                 // Keep at least xhdpi detail rather than downsampling artwork before the focus zoom.
@@ -368,6 +378,75 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (banner == null) banner = ri.activityInfo.loadBanner(pm);
         // A square "banner" counts as none: the tile shows the app's icon and name instead of a blur.
         return banner != null && isBannerShaped(banner.getIntrinsicWidth(), banner.getIntrinsicHeight()) ? banner : null;
+    }
+
+    /** Activity icon, then ResolveInfo, then the application icon; a white/empty placeholder is skipped. */
+    private Drawable loadIcon(PackageManager pm, ResolveInfo ri) {
+        Drawable icon = ri.activityInfo.loadIcon(pm);
+        if (!isBlankIcon(icon)) return icon;
+        icon = ri.loadIcon(pm);
+        if (!isBlankIcon(icon)) return icon;
+        try {
+            icon = pm.getApplicationIcon(ri.activityInfo.applicationInfo);
+        } catch (RuntimeException ignored) {
+        }
+        if (!isBlankIcon(icon)) return icon;
+        GradientDrawable placeholder = new GradientDrawable();
+        placeholder.setColor(0xFF2A2A2E);
+        placeholder.setShape(GradientDrawable.RECTANGLE);
+        return placeholder;
+    }
+
+    static boolean isBlankIcon(Drawable d) {
+        if (d == null) return true;
+        int iw = d.getIntrinsicWidth(), ih = d.getIntrinsicHeight();
+        if (iw <= 1 && ih <= 1 && iw >= 0 && ih >= 0) {
+            if (d instanceof android.graphics.drawable.ColorDrawable) {
+                return isBlankColor(((android.graphics.drawable.ColorDrawable) d).getColor());
+            }
+            return iw > 0 || ih > 0;
+        }
+        int w = Math.max(1, Math.min(24, iw <= 0 ? 24 : iw));
+        int h = Math.max(1, Math.min(24, ih <= 0 ? 24 : ih));
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        try {
+            Canvas c = new Canvas(b);
+            d.setBounds(0, 0, w, h);
+            d.draw(c);
+            return isBlankPixels(b);
+        } catch (RuntimeException e) {
+            return false;
+        } finally {
+            b.recycle();
+        }
+    }
+
+    static boolean isBlankPixels(Bitmap b) {
+        int n = b.getWidth() * b.getHeight();
+        int[] px = new int[n];
+        b.getPixels(px, 0, b.getWidth(), 0, 0, b.getWidth(), b.getHeight());
+        return isBlankPixels(px);
+    }
+
+    /** White, transparent, or empty: a Leanback placeholder, not a real glyph. */
+    static boolean isBlankPixels(int[] px) {
+        if (px == null || px.length == 0) return true;
+        int visible = 0, colored = 0;
+        for (int p : px) {
+            int a = (p >>> 24) & 0xFF;
+            if (a < 16) continue;
+            visible++;
+            int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+            int max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));
+            if (max - min > 18 || max < 235) colored++;
+        }
+        // A solid white/empty rectangle is a Leanback placeholder. A white glyph on a transparent
+        // field (a light-bulb icon) still has transparent pixels, so it is kept.
+        return visible == 0 || (colored == 0 && visible == px.length);
+    }
+
+    static boolean isBlankColor(int color) {
+        return isBlankPixels(new int[]{color});
     }
 
     /**

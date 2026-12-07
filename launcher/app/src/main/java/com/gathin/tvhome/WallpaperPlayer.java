@@ -99,33 +99,47 @@ final class WallpaperPlayer {
     }
 
     /**
-     * The picture Home opens with is decoded right here, on the main thread, as the single wallpaper always was:
-     * Home's first frame already has it instead of drawing the plain colour and the picture popping in later.
-     * Only the later changes of a rotation decode in the background.
+     * Decode off the main thread. Home's first frame is the plain background colour; the picture is posted
+     * once it is ready. Decoding a 1080p JPEG on the UI thread ANR'd Home after a wallpaper push on Android 11.
      */
     private void showFirst() {
         String previous = preferences.getString("image", "");
-        List<File> playable = playable();
-        File first = WallpaperRotation.find(playable, previous);
-        if (first == null) first = WallpaperRotation.pick(playable, previous, order, random);
-        while (first != null) {
-            Bitmap bitmap = decode(first);
-            if (bitmap != null) {
-                show(bitmap);
-                // The picture covers the whole screen: the root's plain colour under it is overdraw.
-                root.setBackground(null);
-                displayed = first.getName();
-                showCaption(false);
-                if (!displayed.equals(previous)) {
-                    preferences.edit().putString("image", displayed)
-                            .putLong("changed", System.currentTimeMillis()).apply();
-                }
-                return;
+        File first = WallpaperRotation.find(playable(), previous);
+        if (first == null) first = WallpaperRotation.pick(playable(), previous, order, random);
+        if (first == null) return;
+        load(first, true, () -> {
+            if (!displayed.equals(previous)) {
+                preferences.edit().putString("image", displayed)
+                        .putLong("changed", System.currentTimeMillis()).apply();
             }
-            files.remove(first);   // unreadable or over 4K: try another, or keep the plain colour
-            playable = playable();
-            first = WallpaperRotation.pick(playable, previous, order, random);
+        });
+    }
+
+    /** ThemeProvider wrote wallpapers/: pick up the new files without restarting Home. */
+    void reload(Config config) {
+        if (closed) return;
+        files.clear();
+        files.addAll(config.wallpapers);
+        String collection = collectionKey(files);
+        if (!collection.equals(preferences.getString("collection", ""))) {
+            preferences.edit().putString("collection", collection)
+                    .remove("image").remove("changed").apply();
         }
+        displayed = "";
+        if (files.isEmpty()) {
+            image.setImageDrawable(null);
+            if (current != null) {
+                current.recycle();
+                current = null;
+            }
+            root.setBackgroundColor(backgroundColor);
+            return;
+        }
+        if (image.getParent() == null) {
+            root.addView(image, 0, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        showFirst();
     }
 
     void start() {
@@ -213,7 +227,10 @@ final class WallpaperPlayer {
                 if (bitmap == null) {
                     files.remove(next);
                     Log.w("TvHome.Wallpaper", "Skipping unreadable image: " + next.getName());
-                    update();
+                    if (evenIfStopped || active) {
+                        File again = WallpaperRotation.pick(playable(), next.getName(), order, random);
+                        if (again != null) load(again, evenIfStopped, shown);
+                    }
                     return;
                 }
                 show(bitmap);
