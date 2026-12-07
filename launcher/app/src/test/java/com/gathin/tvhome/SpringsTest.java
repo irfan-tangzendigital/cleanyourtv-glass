@@ -33,11 +33,19 @@ public class SpringsTest {
     }
 
     @Test
+    public void unsetFinalPositionIsNotFinite() {
+        // new SpringForce() leaves the rest at Double.MAX_VALUE; getFinalPosition() is then Infinity.
+        assertFalse(Springs.finite(new SpringForce().getFinalPosition()));
+        assertFalse(Springs.finite(Float.POSITIVE_INFINITY));
+        assertTrue(Springs.finite(0f));
+        assertTrue(Springs.finite(42f));
+    }
+
+    @Test
     public void unsetSpringForceThrowsOnTheFirstFrame() {
         SpringForce force = new SpringForce()
                 .setStiffness(Motion.REDUCED_STIFFNESS)
                 .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY);
-        force.setValueThreshold(Motion.REDUCED_MIN_CHANGE * 0.75f);
         try {
             SpringFrames.step(force, 0, 0);
             fail("SpringForce with no final position must throw, as on Fan's PrismPlus");

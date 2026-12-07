@@ -27,8 +27,12 @@ final class Springs {
     private Springs() {
     }
 
+    /**
+     * True when {@code value} is a usable spring rest. An unset {@link SpringForce} reports
+     * Infinity ({@code (float) Double.MAX_VALUE}) from {@link SpringForce#getFinalPosition()}.
+     */
     static boolean finite(float value) {
-        return !Float.isNaN(value) && !Float.isInfinite(value);
+        return !Float.isNaN(value) && !Float.isInfinite(value) && Math.abs(value) < Float.MAX_VALUE;
     }
 
     static void stop(SpringAnimation anim) {
