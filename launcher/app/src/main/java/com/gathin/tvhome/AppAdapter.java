@@ -356,7 +356,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         Drawable banner = null;
         try {
             banner = pm.getActivityBanner(new ComponentName(ri.activityInfo.packageName, ri.activityInfo.name));
-        } catch (RuntimeException ignored) {
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
         }
         if (banner == null) {
             try {
