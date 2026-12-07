@@ -2,7 +2,10 @@ package com.gathin.tvhome;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.hardware.HardwareBuffer;
 import android.os.Build;
@@ -10,6 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Display;
 import android.view.KeyEvent;
+import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityEvent;
 
 import androidx.annotation.NonNull;
@@ -23,9 +27,12 @@ import java.util.Map;
  * remote send KEYCODE_TV for it, others (KTC and Kalley Realtek Google TV remotes) KEYCODE_TV_INPUT; on Google TV
  * the stock launcher handles both, so with the stock launcher disabled the button does nothing. Buttons listed in
  * input_key_keycodes (config.xml or a theme) open the input switcher the same way, and app_keys start an app (a
- * YouTube button that only the stock launcher answered). DPAD, BACK, ENTER and a short HOME always pass through;
- * a long-press HOME is watched (not consumed) for the Control Center. Any exception in onKeyEvent returns false.
- * Opt-in: INPUT_KEY_SERVICE=1 build-and-install.sh (or -InputKeyService on Windows) enables it.
+ * YouTube button that only the stock launcher answered).
+ *
+ * A short HOME starts Glass (launcherx stays the system home) and is consumed only after that start
+ * succeeds; a failed start, a throw, or a long-press HOME passes through so launcherx still gets Home.
+ * A long-press HOME is also watched (not consumed) for the Control Center. Any exception in onKeyEvent
+ * returns false. Opt-in: INPUT_KEY_SERVICE=1 build-and-install.sh (or -InputKeyService on Windows).
  */
 public class InputKeyService extends AccessibilityService {
 
@@ -47,10 +54,12 @@ public class InputKeyService extends AccessibilityService {
     private boolean consumeVolumeKeys;
     /** Stops key filtering while a game controller is connected; null unless gamepad_passthrough and key_filter. */
     private GamepadPassthrough gamepads;
-    /** home_hold_panel: a held Home opens the Control Center, a short press still goes Home. */
+    /** home_hold_panel: a held Home opens the Control Center; a short press opens Glass. */
     private boolean homeHoldPanel;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable openControlCenter = () -> ControlCenterActivity.toggle(this);
+    /** ACTION_SCREEN_ON is not a manifest broadcast; registered here while the helper is bound. */
+    private BroadcastReceiver screenOn;
 
     @Override
     protected void onServiceConnected() {
@@ -74,6 +83,27 @@ public class InputKeyService extends AccessibilityService {
             gamepads = new GamepadPassthrough(this);
             gamepads.start();
         }
+        if (screenOn == null) {
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (intent != null && Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
+                        HomeOverride.startGlass(InputKeyService.this);
+                    }
+                }
+            };
+            try {
+                IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_ON);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    registerReceiver(receiver, filter);
+                }
+                screenOn = receiver;
+            } catch (RuntimeException ignored) {
+                // SCREEN_ON is optional; a failed register must not take the helper down.
+            }
+        }
     }
 
     private boolean isInputKey(int keyCode) {
@@ -93,15 +123,17 @@ public class InputKeyService extends AccessibilityService {
     }
 
     /**
-     * DPAD, BACK, ENTER and short HOME always pass through. Only mapped buttons (YouTube) and the Input
-     * key are consumed, and only when this helper is sure they are its own.
+     * DPAD, BACK and ENTER always pass through. Short HOME launches Glass and is consumed only after a
+     * successful start; a failed start and a long-press HOME pass through. Mapped buttons (YouTube) and
+     * the Input key are consumed only when this helper is sure they are its own.
      */
     private boolean filterKey(KeyEvent event) {
         int code = event.getKeyCode();
-        if (KeyFilter.passthrough(code)) {
-            if (homeHoldPanel && code == KeyEvent.KEYCODE_HOME) watchHomeHold(event);
-            return false;
+        if (code == KeyEvent.KEYCODE_HOME) {
+            if (homeHoldPanel) watchHomeHold(event);
+            return onHome(event);
         }
+        if (KeyFilter.passthrough(code)) return false;
         if (consumeVolumeKeys && VolumeKeys.handle(this, event)) return KeyFilter.consume(code, true);
         // A scancode entry is more specific than any keycode, so it goes first.
         if (RemoteKeys.handle(this, event, appScancodes.get(event.getScanCode()),
@@ -120,7 +152,19 @@ public class InputKeyService extends AccessibilityService {
     }
 
     /**
-     * home_hold_panel: watch HOME without consuming it, so a short press still goes Home through Android.
+     * Short HOME: start Glass, consume only if that start returned. Long press, canceled, or a throw
+     * leaves the key for launcherx.
+     */
+    private boolean onHome(KeyEvent event) {
+        if (!HomeOverride.shouldLaunch(event.getAction(), event.isCanceled(), event.getDownTime(),
+                event.getEventTime(), ViewConfiguration.getLongPressTimeout())) {
+            return false;
+        }
+        return HomeOverride.consume(HomeOverride.startGlass(this));
+    }
+
+    /**
+     * home_hold_panel: watch HOME without consuming the long press, so the firmware still gets it.
      * Key repeats never reach an accessibility filter, so a timer started on the press opens the Control
      * Center after HOLD_MS. Cleared on up, unbind, interrupt and destroy, and never left armed across a rebind.
      */
@@ -184,6 +228,7 @@ public class InputKeyService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent intent) {
         clearHomeHold();
+        stopScreenOn();
         if (repairRecord) ServiceRepair.disconnected(this, getClass());
         return super.onUnbind(intent);
     }
@@ -192,9 +237,19 @@ public class InputKeyService extends AccessibilityService {
     public void onDestroy() {
         if (running == this) running = null;
         clearHomeHold();
+        stopScreenOn();
         if (gamepads != null) gamepads.stop();
         if (consumeVolumeKeys) VolumeKeys.stop();
         super.onDestroy();
+    }
+
+    private void stopScreenOn() {
+        if (screenOn == null) return;
+        try {
+            unregisterReceiver(screenOn);
+        } catch (RuntimeException ignored) {
+        }
+        screenOn = null;
     }
 
     @Override

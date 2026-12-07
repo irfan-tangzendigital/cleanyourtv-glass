@@ -16,7 +16,9 @@ TV is already debloated. Do not apply glass\reference-debloat.txt (setupwraith b
 
 ADB is 192.168.4.161:5555. Accept "Allow USB debugging?" on the TV the first time.
 
-InputKeyService (hold-Home Control Center, YouTube button) lives inside com.gathin.tvhome. There is no second APK.
+**Never disable `com.google.android.apps.tv.launcherx` on this TV.** With it disabled, setupwraith starts `RecoveryActivity` in a loop and the TV hangs (remote and adb DPAD ignored). launcherx stays enabled and stays the system home. A short Home press is caught by InputKeyService and opens Glass. Long-press Home goes to launcherx untouched.
+
+InputKeyService (short-Home override, hold-Home Control Center, YouTube button) lives inside com.gathin.tvhome. There is no second APK.
 
 ## a) Backup
 
@@ -29,28 +31,23 @@ adb shell settings list secure > %USERPROFILE%\Desktop\tv-backup-settings-secure
 adb shell settings list global > %USERPROFILE%\Desktop\tv-backup-settings-global.txt
 adb shell settings list system > %USERPROFILE%\Desktop\tv-backup-settings-system.txt
 
-## b) Install Glass, grants, key helper, Now Playing, default home
+## b) Install Glass, grants, Now Playing
 
 REM Push and install the CI-signed APK using pm install -r, as the Glass install script does.
 adb push C:\Users\User\Downloads\glass-tv.apk\glass-tv.apk /data/local/tmp/tvhome.apk
 adb shell pm install -r /data/local/tmp/tvhome.apk
 adb shell rm -f /data/local/tmp/tvhome.apk
 
-REM Stop a half-updated Home, then start Glass so it is on screen before anything is disabled.
+REM Stop a half-updated Home, then start Glass so it is on screen. launcherx stays the system home.
 adb shell "s=$(settings get secure enabled_accessibility_services); a=$(settings get secure accessibility_enabled); am force-stop com.gathin.tvhome; case \"$s\" in *com.gathin.tvhome*) settings put secure enabled_accessibility_services \"\"; settings put secure enabled_accessibility_services \"$s\"; settings put secure accessibility_enabled \"$a\" ;; esac"
-adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME -n com.gathin.tvhome/.MainActivity
+adb shell am start -W -n com.gathin.tvhome/.MainActivity
 
 REM Grants from launcher\build-and-install.ps1 (location, restore helpers) and glass\install.ps1 (Bluetooth).
 adb shell pm grant com.gathin.tvhome android.permission.ACCESS_FINE_LOCATION
 adb shell pm grant com.gathin.tvhome android.permission.WRITE_SECURE_SETTINGS
 adb shell pm grant com.gathin.tvhome android.permission.BLUETOOTH_CONNECT
 
-REM Speed-compile, then make Glass the default home. Android 11 accepts pkg/activity; launcherx stays enabled.
 adb shell cmd package compile -m speed -f com.gathin.tvhome
-adb shell cmd package set-home-activity --user 0 com.gathin.tvhome/.MainActivity
-
-REM InputKeyService: app-ops plus append to enabled_accessibility_services, as build-and-install.ps1 Enable-Service.
-adb shell "cmd appops set com.gathin.tvhome AUTO_START allow; cmd appops set com.gathin.tvhome APP_AUTO_START allow; appops write-settings; s=$(settings get secure enabled_accessibility_services); case \"$s\" in *InputKeyService*) settings put secure enabled_accessibility_services \"\"; settings put secure accessibility_enabled 0; sleep 1; settings put secure enabled_accessibility_services \"$s\" ;; null|\"\") settings put secure enabled_accessibility_services com.gathin.tvhome/.InputKeyService ;; *) settings put secure enabled_accessibility_services \"$s:com.gathin.tvhome/.InputKeyService\" ;; esac; settings put secure accessibility_enabled 1"
 
 REM Now Playing: notification listener for MediaListener (glass\install.ps1). It does not read notification text.
 adb shell cmd notification allow_listener com.gathin.tvhome/com.gathin.tvhome.MediaListener
@@ -59,15 +56,20 @@ REM Clock screensaver, as GLASS.md step 6.
 adb shell settings put secure screensaver_components com.gathin.tvhome/.ClockDream
 adb shell settings put secure screensaver_enabled 1
 
-REM Confirm Home is Glass before you disable launcherx. Press Home on the real remote, then:
+## c) Override setup: enable the Glass key helper
+
+This is what makes a short Home press open Glass. launcherx stays enabled. Keep any accessibility services already on this TV; the line below appends the helper if it is missing.
+
+adb shell "s=$(settings get secure enabled_accessibility_services); case \"$s\" in *InputKeyService*) ;; null|\"\") settings put secure enabled_accessibility_services com.gathin.tvhome/.InputKeyService ;; *) settings put secure enabled_accessibility_services \"$s:com.gathin.tvhome/.InputKeyService\" ;; esac; settings put secure accessibility_enabled 1"
+
+REM App-ops so the helper can start after a reboot.
+adb shell "cmd appops set com.gathin.tvhome AUTO_START allow; cmd appops set com.gathin.tvhome APP_AUTO_START allow; appops write-settings"
+
+REM Confirm the helper is listed, then press Home on the real remote (injected adb keys never reach it).
+adb shell settings get secure enabled_accessibility_services
 adb shell "dumpsys activity activities | grep mFocusedApp"
-adb shell "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME"
 
-## c) After Glass is Home and works: disable the stock launcher
-
-REM Only when the line above is com.gathin.tvhome/.MainActivity and Home on the TV is Glass.
-adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx
-adb shell cmd package set-home-activity --user 0 com.gathin.tvhome/.MainActivity
+If enabled_accessibility_services is ever null or missing InputKeyService, run the override line in this section again (no bounce, no force-stop).
 
 ## d) Wallpaper push
 
@@ -75,7 +77,7 @@ The launcher reads still JPEGs/PNG/WebP from its app files dir, not from the APK
 
     /sdcard/Android/data/com.gathin.tvhome/files/wallpapers/
 
-That is Context.getExternalFilesDir(null) plus wallpapers/. ThemeProvider tells Home after each write, so the pictures appear without force-stopping the app (a force-stop drops InputKeyService and on this TV that freeze was not recoverable until launcherx was re-enabled). Rotation (30 min, shuffle, 30 percent dim, dock 70 percent opacity) is baked into config.xml. A config.json overlay is not required.
+That is Context.getExternalFilesDir(null) plus wallpapers/. ThemeProvider tells Home after each write, so the pictures appear without force-stopping the app (a force-stop drops InputKeyService; short Home then goes to launcherx until you re-enable the helper in section c). Rotation (30 min, shuffle, 30 percent dim, dock 70 percent opacity) is baked into config.xml. A config.json overlay is not required.
 
 Accepted files: .jpg .jpeg .png .webp, letters/digits/._- only, at most 10 MB each, at most 100 files. Keep them 1920x1080 JPEG; larger pictures are scaled to the screen, and a picture still over about 8.4 million pixels after that is skipped. Live or animated wallpaper is not supported.
 
@@ -97,27 +99,30 @@ REM adb shell "rm -f /sdcard/Android/data/com.gathin.tvhome/files/wallpapers/liv
 
 REM Do not force-stop. Home reloads wallpapers/ when ThemeProvider closes the write. Press Home on the real remote if the picture has not appeared after a second.
 
-REM If enabled_accessibility_services is ever null or missing InputKeyService, this one line puts it back (no bounce, no force-stop):
-adb shell "s=$(settings get secure enabled_accessibility_services); case \"$s\" in *InputKeyService*) ;; null|\"\") settings put secure enabled_accessibility_services com.gathin.tvhome/.InputKeyService ;; *) settings put secure enabled_accessibility_services \"$s:com.gathin.tvhome/.InputKeyService\" ;; esac; settings put secure accessibility_enabled 1"
-
 ## e) Undo
 
-REM Key helper off first (glass\restore.ps1), then Now Playing listener, then stock home, then optional uninstall.
-adb shell "n=$(settings get secure enabled_accessibility_services | tr ':' '\n' | grep -v com.gathin.tvhome | paste -sd: -); settings put secure enabled_accessibility_services \"$n\""
+REM Turns off just the Glass key helper. Other accessibility services stay. launcherx was never disabled.
+adb shell "n=$(settings get secure enabled_accessibility_services | tr ':' '\n' | grep -v 'com.gathin.tvhome/.InputKeyService' | paste -sd: -); settings put secure enabled_accessibility_services \"$n\""
 adb shell cmd notification disallow_listener com.gathin.tvhome/com.gathin.tvhome.MediaListener
-adb shell pm enable --user 0 com.google.android.apps.tv.launcherx
-adb shell "cmd package set-home-activity --user 0 $(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME com.google.android.apps.tv.launcherx | tail -n 1)"
 adb shell input keyevent HOME
 
 REM Optional: remove Glass. Your other apps stay. Do not uninstall launcherx.
 REM adb shell pm uninstall com.gathin.tvhome
 
+## Recovery
+
+If launcherx was disabled by an earlier install and the TV is looping or ignoring the remote:
+
+adb shell pm enable --user 0 com.google.android.apps.tv.launcherx
+
+Then press Home. The stock home should come back. Re-enable the Glass helper with section c if you want short Home to open Glass again.
+
 ## f) Known limits (GLASS.md)
 
 - Voice search for shows and songs does not work, because Google shows those results inside the stock home. "Open YouTube" works, and YouTube's own mic search works.
-- Switching Google profiles needs the stock home. Re-enable com.google.android.apps.tv.launcherx, switch, then set Glass as home and disable launcherx again.
+- Switching Google profiles: long-press Home (passes through to launcherx) or turn the helper off (section e), switch, then turn the helper on again (section c). Never disable launcherx.
 - Do not disable com.google.android.tungsten.setupwraith on this TV: it owns the saved Wi-Fi network, and disabling it breaks casting after every reboot.
 - This set is Android 11, so Liquid Glass is off: the dock and pills are flat frosted glass.
 - Live or animated wallpaper is not supported. Stills only, in wallpapers/ as above.
-- Injected ADB keys never reach InputKeyService. Hold-Home and the YouTube button must be tried on the real remote.
-- Do not `am force-stop com.gathin.tvhome` to pick up wallpapers. That drops InputKeyService. Use the re-enable line in section d) if the setting is ever null.
+- Injected ADB keys never reach InputKeyService. Short Home, hold-Home and the YouTube button must be tried on the real remote.
+- Do not `am force-stop com.gathin.tvhome` to pick up wallpapers. That drops InputKeyService. Use the override line in section c) if the setting is ever null.

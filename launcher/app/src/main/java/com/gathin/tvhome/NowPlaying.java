@@ -44,7 +44,7 @@ import java.util.Locale;
  * Now playing on Home (config.xml now_playing). While an app's media session plays or is paused with a track, the
  * artwork, softly blurred, fills the screen behind Home, the dock band takes its colour, and the track sits in
  * homeContent under the clock (a LinearLayout row, not a FrameLayout overlay) with the controls that session
- * supports and the Glass Current ribbon, which seeks 15 seconds per Left or Right while focused. Listen grows the
+ * supports and a straight round-rect progress bar, which seeks 15 seconds per Left or Right while focused. Listen grows the
  * artwork into a full-screen listening view; Back shrinks it back and returns focus to where it was.
  *
  * The sessions come from MediaSessionManager, which hands them only to an enabled notification listener
@@ -219,6 +219,9 @@ final class NowPlaying {
         open = block.findViewById(R.id.npOpen);
         ribbonFrame = block.findViewById(R.id.npRibbonFrame);
         ribbon = block.findViewById(R.id.npRibbon);
+        flatten(block);
+        flatten(ribbonFrame);
+        flatten(ribbon);
 
         listening = inflater.inflate(R.layout.listening, root, false);
         root.addView(listening);
@@ -236,6 +239,8 @@ final class NowPlaying {
         listenOpen = listening.findViewById(R.id.lvOpen);
         listenRibbonFrame = listening.findViewById(R.id.lvRibbonFrame);
         listenRibbon = listening.findViewById(R.id.lvRibbon);
+        flatten(listenRibbonFrame);
+        flatten(listenRibbon);
 
         artRadius = HOME_ART_RADIUS_DP * density;
         art.setOutlineProvider(rounded(() -> HOME_ART_RADIUS_DP * density));
@@ -259,6 +264,15 @@ final class NowPlaying {
                 outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius.px());
             }
         };
+    }
+
+    /** The progress bar and its parents stay a flat round-rect: no 3D tilt or scale. */
+    private static void flatten(View v) {
+        v.setRotation(0f);
+        v.setRotationX(0f);
+        v.setRotationY(0f);
+        v.setScaleX(1f);
+        v.setScaleY(1f);
     }
 
     // ---- lifecycle -------------------------------------------------------------------------------
@@ -786,7 +800,6 @@ final class NowPlaying {
         Rect ribbonTo = boundsInRoot(listenRibbonFrame);
         float startScale = to.width() > 0 ? from.width() / (float) to.width() : 1f;
         float dx = from.left - to.left, dy = from.top - to.top;
-        float rScaleX = ribbonTo.width() > 0 ? ribbonFrom.width() / (float) ribbonTo.width() : 1f;
         float rdx = ribbonFrom.left - ribbonTo.left, rdy = ribbonFrom.top - ribbonTo.top;
         float r0 = HOME_ART_RADIUS_DP * density, r1 = LISTEN_ART_RADIUS_DP * density;
         listenArt.setPivotX(0f);
@@ -810,7 +823,8 @@ final class NowPlaying {
             listenArt.setTranslationY(lerp(dy, 0f, t));
             artRadius = lerp(r0, r1, t);
             listenArt.invalidateOutline();
-            listenRibbonFrame.setScaleX(lerp(rScaleX, 1f, t));
+            listenRibbonFrame.setScaleX(1f);
+            listenRibbonFrame.setScaleY(1f);
             listenRibbonFrame.setTranslationX(lerp(rdx, 0f, t));
             listenRibbonFrame.setTranslationY(lerp(rdy, 0f, t));
             // The ribbon's times would stretch with it: they fade in once it is nearly in place.
@@ -857,6 +871,10 @@ final class NowPlaying {
         block.setVisibility(shown ? View.VISIBLE : View.GONE);
         block.setAlpha(1f);
         art.setAlpha(1f);
+        flatten(ribbonFrame);
+        flatten(ribbon);
+        flatten(listenRibbonFrame);
+        flatten(listenRibbon);
         ribbonFrame.setAlpha(1f);
         ribbon.setRunning(shown && started);
         View back = returnFocus;

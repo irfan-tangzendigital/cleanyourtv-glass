@@ -6,8 +6,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * InputKeyService on Android 11: DPAD/BACK/short HOME must reach the focused app. A thrown handler must
- * not swallow the key (that freeze left Fan on Lights with a dead remote).
+ * InputKeyService on Android 11: DPAD/BACK must reach the focused app; mapped handling must never
+ * swallow HOME (HomeOverride decides a short press). A thrown handler must not swallow the key.
  */
 public class KeyFilterTest {
 

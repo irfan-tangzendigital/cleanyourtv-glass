@@ -1,9 +1,10 @@
 package com.gathin.tvhome;
 
 /**
- * Keys an accessibility helper must never swallow. Android keycodes (so JVM tests need no KeyEvent).
- * DPAD, BACK, ENTER and a short HOME have to reach the focused app; InputKeyService only owns long-press
- * HOME (Control Center, observed, not consumed) and mapped buttons such as YouTube.
+ * Keys an accessibility helper must never swallow as a mapped app/input key. Android keycodes (so JVM
+ * tests need no KeyEvent). DPAD, BACK, ENTER and HOME stay off that path; InputKeyService decides a
+ * short HOME separately (HomeOverride: consume only after Glass starts) and watches long-press HOME
+ * for the Control Center without consuming it.
  */
 final class KeyFilter {
 
@@ -20,7 +21,7 @@ final class KeyFilter {
     private KeyFilter() {
     }
 
-    /** True for keys that must always be passed through, including short HOME. */
+    /** True for keys that mapped app/input handling must never consume. HOME is decided by HomeOverride. */
     static boolean passthrough(int keyCode) {
         switch (keyCode) {
             case HOME:
