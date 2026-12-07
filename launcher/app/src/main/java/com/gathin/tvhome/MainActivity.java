@@ -728,13 +728,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         });
         for (SpringAnimation s : new SpringAnimation[]{springX, springY}) {
+            // Finite rest (0) so an accidental start cannot hit SpringForce with no final position.
             if (reducedMotion) {
-                Motion.reduce(s);
+                s.setSpring(new SpringForce(0f).setStiffness(Motion.REDUCED_STIFFNESS)
+                        .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
+                s.setMinimumVisibleChange(Motion.REDUCED_MIN_CHANGE);
             } else if (!focusOvershoot) {
                 // Critically damped: glides straight onto the tile without swinging past it.
-                s.setSpring(new SpringForce().setStiffness(advancedEffects ? 520f : 440f).setDampingRatio(1f));
+                s.setSpring(new SpringForce(0f).setStiffness(advancedEffects ? 520f : 440f).setDampingRatio(1f));
             } else {
-                s.setSpring(new SpringForce().setStiffness(advancedEffects ? 320f : 260f)
+                s.setSpring(new SpringForce(0f).setStiffness(advancedEffects ? 320f : 260f)
                         .setDampingRatio(advancedEffects ? 0.76f : 0.58f));
             }
         }
@@ -1707,21 +1710,21 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             glass.setAccent(accent);
         }
         if (!glassShown) {
-            springX.cancel();
-            springY.cancel();
+            Springs.stop(springX);
+            Springs.stop(springY);
             glass.setTranslationX(x);
             glass.setTranslationY(y);
             if (animations && !reducedMotion) glass.animate().alpha(1f).setDuration(180).start();
             else glass.setAlpha(1f);
             glassShown = true;
-        } else if (!animations) {
-            springX.cancel();
-            springY.cancel();
+        } else if (!animations || reducedMotion) {
+            Springs.stop(springX);
+            Springs.stop(springY);
             glass.setTranslationX(x);
             glass.setTranslationY(y);
         } else {
-            springX.animateToFinalPosition(x - glassScrollShiftX);
-            springY.animateToFinalPosition(y - glassScrollShift);
+            Springs.toFinal(springX, x - glassScrollShiftX, false, () -> glass.setTranslationX(x));
+            Springs.toFinal(springY, y - glassScrollShift, false, () -> glass.setTranslationY(y));
         }
         View item = (View) card.getParent();
         if (dockRow && (singleRow || position < COLUMNS)) {
@@ -2098,6 +2101,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void hideGlass() {
         if (!glassShown) return;
         glassShown = false;
+        Springs.stop(springX);
+        Springs.stop(springY);
         glass.animate().cancel();
         if (animations && !reducedMotion) glass.animate().alpha(0f).setDuration(160).start();
         else glass.setAlpha(0f);

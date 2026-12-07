@@ -22,4 +22,9 @@ public final class SpringFrames {
         }
         return Integer.MAX_VALUE;
     }
+
+    /** One 16 ms step. Throws if the spring has no final position (the Android 11 Home crash). */
+    public static void step(SpringForce spring, double value, double velocity) {
+        spring.updateValues(value, velocity, 16);
+    }
 }

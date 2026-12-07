@@ -512,7 +512,7 @@ public final class ControlCenterActivity extends Activity {
         SpringAnimation s = new SpringAnimation(panel, property);
         s.setSpring(new SpringForce(to).setStiffness(PANEL_STIFFNESS).setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
         s.setStartValue(from);
-        s.start();
+        Springs.start(s, () -> property.setValue(panel, to));
         return s;
     }
 
