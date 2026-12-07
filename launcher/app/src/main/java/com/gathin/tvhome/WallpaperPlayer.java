@@ -10,8 +10,6 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
-import android.graphics.ImageDecoder;
-import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -61,8 +59,8 @@ final class WallpaperPlayer {
     private final int dimColor;
     /** The picture on screen, released once the next one has been drawn. */
     private Bitmap current;
-    /** Animated gif/webp on screen; stopped while Home is paused or the screen is off. */
-    private AnimatedImageDrawable currentAnim;
+    /** Animated gif/webp on screen (API 28+); stopped while Home is paused or the screen is off. */
+    private Drawable currentAnim;
     /** First frame only: low-RAM TV, OOM, or a memory trim. Decoder thread may set this on OOM. */
     private volatile boolean stillOnly;
     private final boolean lowRam;
@@ -127,10 +125,10 @@ final class WallpaperPlayer {
                 String action = intent.getAction();
                 if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                     screenOn = false;
-                    if (currentAnim != null) currentAnim.stop();
+                    pauseAnim();
                 } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
                     screenOn = true;
-                    if (active && currentAnim != null && !stillOnly) currentAnim.start();
+                    startAnim();
                 }
             }
         };
@@ -197,13 +195,13 @@ final class WallpaperPlayer {
 
     void start() {
         active = true;
-        if (currentAnim != null && !stillOnly && screenOn) currentAnim.start();
+        startAnim();
         update();
     }
 
     void stop() {
         active = false;
-        if (currentAnim != null) currentAnim.stop();
+        pauseAnim();
     }
 
     /** Running low: freeze the gif/webp on its current (first) frame. */
@@ -212,7 +210,7 @@ final class WallpaperPlayer {
                 || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL;
         if (WallpaperAnim.stillFrameOnly(lowRam, false, trim)) {
             stillOnly = true;
-            if (currentAnim != null) currentAnim.stop();
+            pauseAnim();
         }
     }
 
@@ -295,7 +293,7 @@ final class WallpaperPlayer {
                 loading = false;
                 if (closed || (!active && !evenIfStopped)) {
                     if (picture instanceof Bitmap) ((Bitmap) picture).recycle();
-                    else if (picture instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) picture).stop();
+                    else if (picture instanceof Drawable) dropDecoded((Drawable) picture);
                     return;
                 }
                 if (picture == null) {
@@ -319,7 +317,7 @@ final class WallpaperPlayer {
                     }
                     return;
                 }
-                if (picture instanceof AnimatedImageDrawable) showAnim((AnimatedImageDrawable) picture);
+                if (picture instanceof Drawable) showAnim((Drawable) picture);
                 else show((Bitmap) picture);
                 displayed = next.getName();
                 showCaption(true);
@@ -395,7 +393,7 @@ final class WallpaperPlayer {
         if (old != null && old != bitmap) image.postDelayed(old::recycle, 500);
     }
 
-    private void showAnim(AnimatedImageDrawable anim) {
+    private void showAnim(Drawable anim) {
         stopAnim();
         Bitmap old = current;
         current = null;
@@ -404,47 +402,49 @@ final class WallpaperPlayer {
         Drawable shown = dimColor != 0
                 ? new LayerDrawable(new Drawable[]{anim, new ColorDrawable(dimColor)}) : anim;
         image.setImageDrawable(shown);
-        if (active && screenOn && !stillOnly) anim.start();
+        startAnim();
         if (old != null) image.postDelayed(old::recycle, 500);
     }
 
-    private void stopAnim() {
-        if (currentAnim != null) {
-            currentAnim.stop();
-            currentAnim = null;
+    /** Stop playback but keep the drawable so Home can resume it. */
+    private void pauseAnim() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (currentAnim != null) WallpaperAnimPlay.stop(currentAnim);
         }
+    }
+
+    private void startAnim() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (currentAnim != null && active && screenOn && !stillOnly) WallpaperAnimPlay.start(currentAnim);
+        }
+    }
+
+    private void stopAnim() {
+        pauseAnim();
+        currentAnim = null;
+    }
+
+    /** A decoded gif/webp that never made it on screen: stop it so it does not run in the background. */
+    private static void dropDecoded(Drawable drawable) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) WallpaperAnimPlay.stop(drawable);
     }
 
     private Object decodePicture(File file) {
-        if (Build.VERSION.SDK_INT >= 28 && WallpaperAnim.maybeAnimated(file.getName()) && !stillOnly) {
-            try {
-                Drawable d = decodeAnimated(file);
-                if (d instanceof AnimatedImageDrawable) return d;
-                if (d instanceof BitmapDrawable) return ((BitmapDrawable) d).getBitmap();
-            } catch (OutOfMemoryError e) {
-                stillOnly = true;
-                Log.w("TvHome.Wallpaper", "animated decode OOM for " + file.getName() + "; first frame only");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (WallpaperAnim.maybeAnimated(file.getName()) && !stillOnly) {
+                try {
+                    Drawable d = WallpaperAnimPlay.decode(file);
+                    if (WallpaperAnimPlay.isAnimated(d)) return d;
+                    if (d instanceof BitmapDrawable) return ((BitmapDrawable) d).getBitmap();
+                } catch (OutOfMemoryError e) {
+                    stillOnly = true;
+                    Log.w("TvHome.Wallpaper", "animated decode OOM for " + file.getName() + "; first frame only");
+                } catch (Exception e) {
+                    Log.w("TvHome.Wallpaper", "animated decode failed for " + file.getName() + ": " + e);
+                }
             }
         }
         return decode(file);
-    }
-
-    @androidx.annotation.RequiresApi(28)
-    private Drawable decodeAnimated(File file) {
-        if (Build.VERSION.SDK_INT < 28) return null;
-        try {
-            ImageDecoder.Source src = ImageDecoder.createSource(file);
-            return ImageDecoder.decodeDrawable(src, (decoder, info, s) -> {
-                android.util.Size size = info.getSize();
-                int[] t = WallpaperAnim.targetSize(size.getWidth(), size.getHeight());
-                if (t[0] != size.getWidth() || t[1] != size.getHeight()) decoder.setTargetSize(t[0], t[1]);
-                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-            });
-        } catch (Exception | OutOfMemoryError failure) {
-            Log.w("TvHome.Wallpaper", "animated decode failed for " + file.getName() + ": " + failure);
-            if (failure instanceof OutOfMemoryError) stillOnly = true;
-            return null;
-        }
     }
 
     private Bitmap decode(File file) {
