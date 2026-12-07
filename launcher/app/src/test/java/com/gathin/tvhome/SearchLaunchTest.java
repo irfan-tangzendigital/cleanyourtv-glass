@@ -1,8 +1,5 @@
 package com.gathin.tvhome;
 
-import android.app.SearchManager;
-import android.content.Intent;
-
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -12,6 +9,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /** Control Center Search: Assist, then Katniss, then global / long-press / web search. Toast only if all fail. */
@@ -24,30 +22,38 @@ public class SearchLaunchTest {
             got.add(spec.action + "|" + (spec.pkg == null ? "" : spec.pkg));
         }
         assertEquals(Arrays.asList(
-                Intent.ACTION_ASSIST + "|",
-                Intent.ACTION_SEARCH + "|" + SearchLaunch.KATNISS,
-                SearchManager.INTENT_ACTION_GLOBAL_SEARCH + "|" + SearchLaunch.KATNISS,
-                SearchManager.INTENT_ACTION_GLOBAL_SEARCH + "|",
-                Intent.ACTION_SEARCH_LONG_PRESS + "|",
-                Intent.ACTION_WEB_SEARCH + "|"), got);
+                SearchLaunch.ASSIST + "|",
+                SearchLaunch.SEARCH + "|" + SearchLaunch.KATNISS,
+                SearchLaunch.GLOBAL_SEARCH + "|" + SearchLaunch.KATNISS,
+                SearchLaunch.GLOBAL_SEARCH + "|",
+                SearchLaunch.SEARCH_LONG_PRESS + "|",
+                SearchLaunch.WEB_SEARCH + "|"), got);
     }
 
     @Test
     public void firstResolvableKatnissSearchWinsOverLaterGlobals() {
-        Intent found = SearchLaunch.first(i -> SearchLaunch.KATNISS.equals(i.getPackage())
-                && Intent.ACTION_SEARCH.equals(i.getAction()));
-        assertEquals(Intent.ACTION_SEARCH, found.getAction());
-        assertEquals(SearchLaunch.KATNISS, found.getPackage());
+        List<SearchLaunch.Spec> candidates = SearchLaunch.specs();
+        SearchLaunch.Spec found = SearchLaunch.first(candidates,
+                spec -> SearchLaunch.KATNISS.equals(spec.pkg)
+                        && SearchLaunch.SEARCH.equals(spec.action));
+        assertEquals(SearchLaunch.SEARCH, found.action);
+        assertEquals(SearchLaunch.KATNISS, found.pkg);
+        assertSame(candidates.get(1), found);
     }
 
     @Test
     public void toastOnlyWhenEveryIntentFails() {
-        assertNull(SearchLaunch.first(i -> false));
-        assertFalse(SearchLaunch.start(i -> false, i -> {
+        List<SearchLaunch.Spec> candidates = SearchLaunch.specs();
+        assertNull(SearchLaunch.first(candidates, spec -> false));
+        assertFalse(SearchLaunch.start(candidates, spec -> false, spec -> {
             throw new AssertionError("must not start");
         }));
-        final Intent[] started = {null};
-        assertTrue(SearchLaunch.start(i -> Intent.ACTION_WEB_SEARCH.equals(i.getAction()), i -> started[0] = i));
-        assertEquals(Intent.ACTION_WEB_SEARCH, started[0].getAction());
+        final SearchLaunch.Spec[] started = {null};
+        assertTrue(SearchLaunch.start(candidates,
+                spec -> SearchLaunch.WEB_SEARCH.equals(spec.action),
+                spec -> started[0] = spec));
+        assertEquals(SearchLaunch.WEB_SEARCH, started[0].action);
+        assertNull(started[0].pkg);
+        assertSame(candidates.get(5), started[0]);
     }
 }

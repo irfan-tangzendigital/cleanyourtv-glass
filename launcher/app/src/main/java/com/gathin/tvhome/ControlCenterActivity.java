@@ -417,14 +417,14 @@ public final class ControlCenterActivity extends Activity {
         button.setOnClickListener(v -> {
             PackageManager pm = getPackageManager();
             boolean started = SearchLaunch.start(
-                    intent -> {
+                    spec -> {
                         try {
-                            return pm.resolveActivity(intent, 0) != null;
+                            return pm.resolveActivity(SearchLaunch.intent(spec), 0) != null;
                         } catch (RuntimeException e) {
                             return false;
                         }
                     },
-                    intent -> startActivity(intent));
+                    spec -> startActivity(SearchLaunch.intent(spec)));
             if (!started) Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
         });
     }
