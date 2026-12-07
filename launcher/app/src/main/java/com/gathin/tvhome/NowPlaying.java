@@ -25,7 +25,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
-import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -43,10 +42,10 @@ import java.util.Locale;
 
 /**
  * Now playing on Home (config.xml now_playing). While an app's media session plays or is paused with a track, the
- * artwork, softly blurred, fills the screen behind Home, the dock band takes its colour, and the track sits above
- * the dock with the controls that session supports and the Glass Current ribbon, which seeks 15 seconds per Left or
- * Right while focused. Listen grows the artwork into a full-screen listening view; Back shrinks it back and returns
- * focus to where it was.
+ * artwork, softly blurred, fills the screen behind Home, the dock band takes its colour, and the track sits in
+ * homeContent under the clock (a LinearLayout row, not a FrameLayout overlay) with the controls that session
+ * supports and the Glass Current ribbon, which seeks 15 seconds per Left or Right while focused. Listen grows the
+ * artwork into a full-screen listening view; Back shrinks it back and returns focus to where it was.
  *
  * The sessions come from MediaSessionManager, which hands them only to an enabled notification listener
  * (MediaListener). Without that access nothing is shown.
@@ -60,9 +59,6 @@ final class NowPlaying {
 
         /** Focus to the first top-bar button. */
         void focusTopBar();
-
-        /** The dock tiles' bounds in root coordinates (layout positions); false before they are laid out. */
-        boolean dockTiles(Rect out);
 
         /** The dock band in this colour; 0 restores its own. */
         void setDockTint(int argb);
@@ -80,16 +76,8 @@ final class NowPlaying {
     /** How far from the target (plus the time since) a reported position may be and still count as the seek's. */
     private static final long SEEK_NEAR_MS = 2_000;
     private static final long TICK_MS = 200;
-    /** The dock band's top edge sits this far above its tiles (DockDecoration's pad). */
-    private static final float BAND_PAD_DP = 14f;
-    /** Glass Current's baseline sits this far above the dock band. */
-    private static final float RIBBON_CLEARANCE_DP = 25f;
-    /** GlassCurrentView draws its baseline this far above its bottom edge. */
-    private static final float RIBBON_BASELINE_INSET_DP = 6f;
     private static final float HOME_ART_RADIUS_DP = 14f;
     private static final float LISTEN_ART_RADIUS_DP = 26f;
-    /** Room around the block for the artwork's shadow, which Home's root would otherwise cut at the block's edge. */
-    private static final float SHADOW_ROOM_DP = 24f;
     /** The blurred backdrop is worked on this small and stretched over the screen. */
     private static final int BLUR_W = 160, BLUR_H = 90;
 
@@ -149,7 +137,6 @@ final class NowPlaying {
         seekAt = SystemClock.elapsedRealtime();
         controller.getTransportControls().seekTo(seekTarget);
     };
-    private final Rect placed = new Rect();
     private float artRadius;
 
     private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged = this::choose;
@@ -217,8 +204,9 @@ final class NowPlaying {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LayoutInflater inflater = LayoutInflater.from(activity);
-        block = inflater.inflate(R.layout.now_playing, root, false);
-        root.addView(block, root.indexOfChild(homeContent) + 1);
+        ViewGroup slot = activity.findViewById(R.id.nowPlayingSlot);
+        block = inflater.inflate(R.layout.now_playing, slot, false);
+        slot.addView(block);
         art = block.findViewById(R.id.npArt);
         title = block.findViewById(R.id.npTitle);
         artist = block.findViewById(R.id.npArtist);
@@ -258,9 +246,6 @@ final class NowPlaying {
 
         wireHome();
         wireListening();
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (shown) place();
-        });
     }
 
     private interface Radius {
@@ -579,13 +564,15 @@ final class NowPlaying {
     private void show() {
         if (shown) return;
         shown = true;
-        place();
-        for (View v : new View[] {backdrop, scrim, block}) {
+        block.animate().cancel();
+        block.setAlpha(1f);
+        block.setVisibility(View.VISIBLE);
+        for (View v : new View[] {backdrop, scrim}) {
             v.animate().cancel();
             v.setVisibility(View.VISIBLE);
             if (animations) {
                 v.setAlpha(0f);
-                v.animate().alpha(1f).setDuration(v == block ? 360 : 600).setListener(null).start();
+                v.animate().alpha(1f).setDuration(600).setListener(null).start();
             } else {
                 v.setAlpha(1f);
             }
@@ -601,7 +588,10 @@ final class NowPlaying {
         shown = false;
         closeListeningNow();
         boolean hadFocus = block.hasFocus();
-        for (View v : new View[] {backdrop, scrim, block}) {
+        block.animate().cancel();
+        block.setVisibility(View.GONE);
+        block.setAlpha(1f);
+        for (View v : new View[] {backdrop, scrim}) {
             v.animate().cancel();
             if (animations) {
                 v.animate().alpha(0f).setDuration(400).setListener(new AnimatorListenerAdapter() {
@@ -619,33 +609,6 @@ final class NowPlaying {
         handler.removeCallbacks(tick);
         trackKey = "";
         if (hadFocus) host.focusDock();
-    }
-
-    /** Over the dock tiles' width, with Glass Current's baseline RIBBON_CLEARANCE_DP above the dock band. */
-    private void place() {
-        Rect tiles = new Rect();
-        if (!host.dockTiles(tiles) || root.getHeight() == 0) {
-            root.postDelayed(() -> {
-                if (shown && placed.isEmpty()) place();
-            }, 100);
-            return;
-        }
-        float bandTop = tiles.top - BAND_PAD_DP * density;
-        float baseline = bandTop - RIBBON_CLEARANCE_DP * density;
-        int bottom = Math.round(baseline + RIBBON_BASELINE_INSET_DP * density);
-        Rect want = new Rect(tiles.left, 0, tiles.right, bottom);
-        if (want.equals(placed)) return;
-        placed.set(want);
-        int room = Math.round(SHADOW_ROOM_DP * density);
-        // Room below too: root clips the block at its bottom, which is the ribbon's, and the focused playhead's halo
-        // reaches past it at the start of a track, where the ribbon sits lowest.
-        block.setPadding(room, 0, room, room);
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) block.getLayoutParams();
-        lp.gravity = Gravity.BOTTOM | Gravity.START;
-        lp.leftMargin = tiles.left - room;
-        lp.width = tiles.width() + 2 * room;
-        lp.bottomMargin = root.getHeight() - bottom - room;
-        block.setLayoutParams(lp);
     }
 
     // ---- focus -----------------------------------------------------------------------------------
@@ -856,7 +819,6 @@ final class NowPlaying {
             listenRemaining.setAlpha(late);
             float home = 1f - clamp01(t / 0.6f);
             homeContent.setAlpha(home);
-            block.setAlpha(home);
             listenInfo.setAlpha(late);
             listenInfo.setTranslationY((1f - late) * 16f * density);
         });
@@ -875,7 +837,6 @@ final class NowPlaying {
                 if (opening) {
                     // Invisible, Home's views can't take focus while the listening view is up.
                     homeContent.setVisibility(View.INVISIBLE);
-                    block.setVisibility(View.INVISIBLE);
                     if (!(listenPlay.getVisibility() == View.VISIBLE && listenPlay.requestFocus())) focusControl(true);
                 } else {
                     finishClose();

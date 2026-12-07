@@ -143,7 +143,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private AppAdapter adapter;
     private RecyclerView grid;
     private FrameLayout root;
-    /** Now playing over Home (config.xml now_playing); null when off. */
+    /** Now playing on Home (config.xml now_playing), in the slot under the clock; null when off. */
     private NowPlaying nowPlaying;
     /** The dock band, which now playing tints; null without dock_row. */
     private DockDecoration dockDecoration;
@@ -636,10 +636,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     firstTopButton().requestFocus();
                 }
 
-                @Override public boolean dockTiles(Rect out) {
-                    return dockTilesRect(out);
-                }
-
                 @Override public void setDockTint(int argb) {
                     if (dockDecoration == null) return;
                     dockDecoration.setTint(argb);
@@ -661,8 +657,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         grid.setAdapter(adapter);
 
         // Dock under the top bar (not parked at the bottom), with 5 % overscan on the bottom and sides so the
-        // second row stays above a 1080p TV's clipped edge.
+        // second row stays above a 1080p TV's clipped edge. The top bar uses the same side inset.
+        applySideInsets();
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            applySideInsets();
             int screenH = getResources().getDisplayMetrics().heightPixels;
             int screenW = getResources().getDisplayMetrics().widthPixels;
             int wantTop = HomeLayout.gridPaddingTopPx(MainActivity.this.dockRow, cfg.dockTitle, density);
@@ -1767,20 +1765,24 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
-    /** The dock tiles' bounds in root coordinates, at their layout positions; false while they are not laid out. */
-    private boolean dockTilesRect(Rect out) {
-        int last = Math.min(COLUMNS, Math.max(1, adapter.dockFilled())) - 1;
-        RecyclerView.ViewHolder first = grid.findViewHolderForAdapterPosition(0);
-        RecyclerView.ViewHolder end = grid.findViewHolderForAdapterPosition(last);
-        if (first == null || end == null) return false;
-        View a = first.itemView.findViewById(R.id.card), b = end.itemView.findViewById(R.id.card);
-        if (a == null || b == null || a.getWidth() == 0) return false;
-        Rect r = new Rect(0, 0, a.getWidth(), a.getHeight());
-        root.offsetDescendantRectToMyCoords(a, r);
-        Rect e = new Rect(0, 0, b.getWidth(), b.getHeight());
-        root.offsetDescendantRectToMyCoords(b, e);
-        out.set(r.left, r.top, e.right, e.bottom);
-        return true;
+    /**
+     * 5 % of the screen on each side for the top bar and every row, matching the bottom overscan. The grid wrap
+     * pulls back by the same amount so the dock's own padding, not a double inset, is the tiles' edge.
+     */
+    private void applySideInsets() {
+        View content = findViewById(R.id.homeContent);
+        int side = HomeLayout.gridPaddingSidePx(content.getPaddingStart(),
+                getResources().getDisplayMetrics().widthPixels);
+        if (content.getPaddingStart() != side || content.getPaddingEnd() != side) {
+            content.setPaddingRelative(side, content.getPaddingTop(), side, content.getPaddingBottom());
+        }
+        View wrap = findViewById(R.id.gridWrap);
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) wrap.getLayoutParams();
+        if (lp.getMarginStart() != -side || lp.getMarginEnd() != -side) {
+            lp.setMarginStart(-side);
+            lp.setMarginEnd(-side);
+            wrap.setLayoutParams(lp);
+        }
     }
 
     /** Refits the glass to the focused holder once the grid layout and tile dimensions settle. */

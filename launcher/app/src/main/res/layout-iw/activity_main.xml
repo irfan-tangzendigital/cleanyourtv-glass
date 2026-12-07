@@ -388,8 +388,18 @@
             </LinearLayout>
         </RelativeLayout>
 
+        <!-- Now playing lives here, under the clock and above the dock. GONE when nothing is playing, so this
+             slot collapses. It must not be a FrameLayout overlay: that sat on the dock and covered the date. -->
+        <FrameLayout
+            android:id="@+id/nowPlayingSlot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false" />
+
         <!-- The wrapper clips at the grid's edge; the grid itself must not clip so scaled tiles can overflow their cells. -->
         <FrameLayout
+            android:id="@+id/gridWrap"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"

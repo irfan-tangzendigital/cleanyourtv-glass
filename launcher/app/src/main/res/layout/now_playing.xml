@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Now playing on Home (NowPlaying): the artwork, title, artist and controls as one block above the dock, and the
-     Glass Current ribbon under them. NowPlaying places it over the dock tiles' width, with the ribbon's baseline
-     25dp above the dock band. -->
+<!-- Now playing on Home (NowPlaying): the artwork, title, artist and controls as one row under the clock,
+     above the dock. The slot in activity_main.xml is GONE when nothing is playing. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/npBlock"
-    android:layout_width="wrap_content"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:clipChildren="false"
     android:clipToPadding="false"
+    android:layout_marginBottom="8dp"
     android:visibility="gone">
 
     <LinearLayout
@@ -38,6 +38,8 @@
             <TextView
                 android:id="@+id/npTitle"
                 style="@style/NowPlayingText"
+                android:singleLine="true"
+                android:ellipsize="end"
                 android:textSize="28sp"
                 android:fontFamily="@string/font_bold"
                 android:letterSpacing="0.007" />
@@ -46,6 +48,8 @@
                 android:id="@+id/npArtist"
                 style="@style/NowPlayingText"
                 android:layout_marginTop="2dp"
+                android:singleLine="true"
+                android:ellipsize="end"
                 android:textColor="#D9FFFFFF"
                 android:textSize="16sp"
                 android:fontFamily="@string/font_medium"

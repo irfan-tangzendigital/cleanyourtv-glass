@@ -38,5 +38,54 @@ public class HomeLayoutTest {
     public void sidesAreAtLeastFivePercent() {
         int xml = Math.round(66 * D);
         assertTrue(HomeLayout.gridPaddingSidePx(xml, SCREEN_W) >= HomeLayout.overscanPx(SCREEN_W));
+        assertEquals(HomeLayout.overscanPx(SCREEN_W), HomeLayout.gridPaddingSidePx(SCREEN_W));
+    }
+
+    /**
+     * 960×540 dp (1080p): clock, date, Now Playing and the top buttons stay inside the 5 % sides and
+     * do not overlap, with a long date and a long Now Playing title, both shown and hidden.
+     */
+    @Test
+    public void topBarFitsAt960x540WithNowPlayingShownAndHidden() {
+        int w = Math.round(960 * D);
+        int clockW = Math.round(72 * D); // "12:00" at 24sp
+        int dateW = Math.round(280 * D); // "Wednesday, 30 September" at 24sp
+        int buttonsW = Math.round(180 * D); // Inputs, Wi-Fi, reorder, settings
+        int barH = Math.round(48 * D);
+        int npW = Math.round(420 * D); // a long track title
+        int npH = Math.round(110 * D);
+        assertTopBar(w, clockW, dateW, npW, buttonsW, barH, npH, true);
+        assertTopBar(w, clockW, dateW, npW, buttonsW, barH, npH, false);
+    }
+
+    private static void assertTopBar(int screenW, int clockW, int dateW, int npW, int buttonsW,
+                                     int barH, int npH, boolean nowPlayingVisible) {
+        assertTrue(HomeLayout.topBarFits(screenW, clockW, dateW, npW, buttonsW, barH, npH, nowPlayingVisible));
+        int inset = HomeLayout.overscanPx(screenW);
+        HomeLayout.Box[] boxes = HomeLayout.topBarBoxes(screenW, clockW, dateW, npW, buttonsW, barH, npH,
+                nowPlayingVisible);
+        HomeLayout.Box clock = boxes[0], date = boxes[1], nowPlaying = boxes[2], buttons = boxes[3];
+        if (!nowPlayingVisible) {
+            assertTrue("hidden Now Playing must collapse", nowPlaying.isEmpty());
+        } else {
+            assertTrue("Now Playing must have its own row", !nowPlaying.isEmpty());
+            assertTrue("Now Playing must sit under the clock, not on it", nowPlaying.top >= clock.bottom);
+            assertTrue("Now Playing must sit under the date, not on it", nowPlaying.top >= date.bottom);
+        }
+        for (HomeLayout.Box box : boxes) {
+            if (box.isEmpty()) continue;
+            assertTrue("left of 5% inset: " + box.left, box.left >= inset);
+            assertTrue("right of 5% inset: " + box.right, box.right <= screenW - inset);
+        }
+        HomeLayout.Box[] visible = nowPlayingVisible
+                ? new HomeLayout.Box[]{clock, date, nowPlaying, buttons}
+                : new HomeLayout.Box[]{clock, date, buttons};
+        for (int i = 0; i < visible.length; i++) {
+            if (visible[i].isEmpty()) continue;
+            for (int j = i + 1; j < visible.length; j++) {
+                if (visible[j].isEmpty()) continue;
+                assertTrue("overlap " + i + " / " + j, !visible[i].overlaps(visible[j]));
+            }
+        }
     }
 }
