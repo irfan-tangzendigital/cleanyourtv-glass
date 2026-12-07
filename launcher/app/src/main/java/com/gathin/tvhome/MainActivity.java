@@ -275,6 +275,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private PopupWindow openPopup;
     /** Reorder mode is on (top-bar button). */
     private boolean reordering;
+    /** Tile-menu Move: OK drops and ends; Back cancels. */
+    private boolean moveOneShot;
+    private ReorderModel reorder;
+    private Widgets widgets;
     /** Key of the tile being carried in reorder mode, or null. */
     private String movingKey;
     /** Tile order when reorder mode started, to save only when something moved. */
@@ -465,6 +469,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // the theme's background, so launch looks the same.
         getWindow().setBackgroundDrawable(null);
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
+        LinearLayout widgetRow = findViewById(R.id.widgetRow);
+        if (getResources().getBoolean(R.bool.weather_widget)) {
+            try {
+                double lat = Double.parseDouble(getString(R.string.weather_latitude).trim());
+                double lon = Double.parseDouble(getString(R.string.weather_longitude).trim());
+                widgets = new Widgets(this, widgetRow, lat, lon, getString(R.string.weather_timezone));
+            } catch (NumberFormatException e) {
+                widgetRow.setVisibility(View.GONE);
+            }
+        } else {
+            widgetRow.setVisibility(View.GONE);
+        }
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
         glass = findViewById(R.id.glass);
@@ -1049,6 +1065,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (showStats) startStats();
         sky.update();
         wallpaperPlayer.start();
+        if (widgets != null) widgets.setHomeVisible(true);
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && diya != null) {
             diya.start();
@@ -1218,6 +1235,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         root.removeCallbacks(showIdleClock);
         endReorder();   // Home or another app while reordering keeps the order so far
         wallpaperPlayer.stop();
+        if (widgets != null) widgets.setHomeVisible(false);
         stopAmbientAnimation();
         hero.animate().cancel();
         ambient.animate().cancel();
@@ -1254,6 +1272,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onTrimMemory(level);
         // RUNNING_LOW and CRITICAL also arrive while Home is visible when an accessibility service keeps the
         // process in the foreground; never blank the screen the owner is looking at.
+        wallpaperPlayer.onTrimMemory(level);
         if (!MemoryTrimPolicy.shouldRelease(level, started)) return;
         adapter.clear();
         // Detach the adapter too: with Home stopped no layout pass runs, so the tile views (and the bitmaps
@@ -1355,8 +1374,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     if (down) moveBy(code);
                     return true;
                 default:
-                    if (ok || back) {
-                        if (!down) drop();
+                    if (ok) {
+                        if (!down) {
+                            drop();
+                            if (moveOneShot) endReorder();
+                        }
+                        return true;
+                    }
+                    if (back) {
+                        if (!down) cancelMove();
                         return true;
                     }
                     return super.dispatchKeyEvent(event);
@@ -1414,6 +1440,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (adapter.hasEmptySlots()) reloadTiles();   // every position must hold a tile that can move
         reordering = true;
         orderAtStart = adapter.movableKeys();
+        reorder = new ReorderModel(orderAtStart, COLUMNS, rtlAppGrid, singleRow);
+        moveOneShot = false;
         glass.setAccent(REORDER_ACCENT);
         btnReorder.setActivated(true);
         return true;
@@ -1523,12 +1551,31 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void pickUp(int pos) {
         if (pos >= adapter.movableCount()) return;   // the "Default home" tile stays put
         movingKey = adapter.keyAt(pos);
+        if (reorder != null) reorder.pickUp(pos);
         dimOthers();
+    }
+
+    /** Back while carrying: restore the order from pick-up. Tile-menu Move then ends. */
+    private void cancelMove() {
+        if (reorder != null && reorder.cancel()) restoreKeys(reorder.keys());
+        drop();
+        if (moveOneShot) endReorder();
+    }
+
+    private void restoreKeys(List<String> want) {
+        if (want == null) return;
+        keepScroll(() -> {
+            for (int i = 0; i < want.size(); i++) {
+                int at = adapter.positionOf(want.get(i));
+                if (at >= 0 && at != i) adapter.move(at, i);
+            }
+        });
     }
 
     /** Puts the carried tile down where it is; the mode stays on. */
     private void drop() {
         movingKey = null;
+        if (reorder != null) reorder.drop();
         dimOthers();
     }
 
@@ -1557,6 +1604,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         dockEditAppKey = null;
         drop();
         reordering = false;
+        moveOneShot = false;
+        reorder = null;
         adapter.setReordering(false);
         glass.setAccent(festive ? festival.accentColor() : 0);
         btnReorder.setActivated(false);
@@ -1593,16 +1642,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             drop();
             return;
         }
-        // A single row has no rows to move between: Up and Down leave the carried tile where it is.
-        if (singleRow && (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) return;
-        int to;
-        // rtl_app_grid (Hebrew) mirrors the grid: position 0 is on the right, so Left moves towards the end.
-        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) to = rtlAppGrid ? from + 1 : from - 1;
-        else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) to = rtlAppGrid ? from - 1 : from + 1;
-        else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) to = from - COLUMNS;
-        else if (from + COLUMNS < n) to = from + COLUMNS;
-        else to = from / COLUMNS < (n - 1) / COLUMNS ? n - 1 : from;
-        if (to < 0 || to >= n || to == from) return;
+        int dir = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? ReorderModel.LEFT
+                : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? ReorderModel.RIGHT
+                : keyCode == KeyEvent.KEYCODE_DPAD_UP ? ReorderModel.UP : ReorderModel.DOWN;
+        int to = ReorderModel.destination(from, n, COLUMNS, dir, rtlAppGrid, singleRow);
+        if (to == from) return;
+        if (reorder != null) reorder.nudge(dir);
         keepScroll(() -> adapter.move(from, to));
         // The owner carries this tile: where it lands decides whether it is in the dock, not dock_apps (#499).
         if (to < COLUMNS) dockInSession.add(movingKey);
@@ -3336,7 +3381,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (at < 0) return;
             focusTile(at);
             pickUp(at);
-            Toast.makeText(this, R.string.reorder_hint, Toast.LENGTH_LONG).show();
+            moveOneShot = true;
+            Toast.makeText(this, R.string.tile_move_hint, Toast.LENGTH_LONG).show();
         });
         if (appLibraryEnabled) addSettingsMenuRow(rows, popup, R.string.library_remove_shortcut, () -> {
             if (LibraryApps.save(this, pkg, false)) reloadApps(false);

@@ -95,7 +95,7 @@ if action == "write":
 elif action == "delete":
     if os.path.isdir(path):
         for name in os.listdir(path):
-            if name.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+            if name.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".gif")):
                 os.remove(os.path.join(path, name))
     elif os.path.exists(path):
         os.remove(path)
@@ -214,12 +214,12 @@ class ThemePushTest(unittest.TestCase):
         collection = self.theme / "wallpapers"
         collection.mkdir()
         extensions = ("jpg", "JPG", "JpG", "jpeg", "JPEG", "JpEg",
-                      "png", "PNG", "PnG", "webp", "WEBP", "WeBp")
+                      "png", "PNG", "PnG", "webp", "WEBP", "WeBp", "gif", "GIF", "GiF")
         images = {f"image-{index}.{extension}": b"\x00\xffimage bytes " + extension.encode()
                   for index, extension in enumerate(extensions)}
         for name, data in images.items():
             (collection / name).write_bytes(data)
-        for name in ("notes.txt", "animation.gif", "image.avif", "backup.jpg.txt"):
+        for name in ("notes.txt", "image.avif", "backup.jpg.txt", "loop.mp4"):
             (collection / name).write_bytes(b"not a collection image")
         previous = self.device / "wallpapers"
         previous.mkdir()
@@ -315,6 +315,8 @@ class ThemePushTest(unittest.TestCase):
         self.assertIn(f"{DEVICE_DIR}/wallpapers/*.[jJ][pP][gG]", clear[0])
         self.assertIn(f"{DEVICE_DIR}/wallpapers/*.[wW][eE][bB][pP]", clear[0],
                       "the shell fallback clears every extension spelling the script pushes")
+        self.assertIn(f"{DEVICE_DIR}/wallpapers/*.[gG][iI][fF]", clear[0],
+                      "gif is accepted on the same ThemeProvider write path as webp")
         joined = " | ".join(reset_commands)
         self.assertIn(clear[0], joined,
                       "the reset has to run the very same clear, or the two paths drift apart again")
@@ -328,6 +330,7 @@ class ThemePushTest(unittest.TestCase):
         self.assertIn("$clearWallpapers", reset, "one shared clear, as in theme.sh")
         clear = next(line for line in script.splitlines() if line.startswith("$clearWallpapers = "))
         self.assertIn("rm -f $dir/wallpapers/*.jpg", clear)
+        self.assertIn("$dir/wallpapers/*.gif", clear)
         self.assertIn("content delete --uri $uri/wallpapers", clear)
         self.assertNotIn("captions", clear, "the captions file is dropped on its own line, as in theme.sh")
 

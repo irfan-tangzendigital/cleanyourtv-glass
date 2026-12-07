@@ -32,11 +32,12 @@ public class WallpaperRotationTest {
         File dir = Files.createTempDirectory("walls").toFile();
         touch(dir, "b.JPG", 10);
         touch(dir, "a.png", 10);
+        touch(dir, "c.gif", 10);
         touch(dir, "notes.txt", 10);
         touch(dir, "empty.jpg", 0);
         new File(dir, "folder.jpg").mkdir();
         List<File> images = WallpaperRotation.images(dir);
-        assertEquals(Arrays.asList("a.png", "b.JPG"), names(images));
+        assertEquals(Arrays.asList("a.png", "b.JPG", "c.gif"), names(images));
         assertTrue(WallpaperRotation.images(null).isEmpty());
         assertTrue(WallpaperRotation.images(new File(dir, "missing")).isEmpty());
     }

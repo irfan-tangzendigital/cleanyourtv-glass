@@ -319,7 +319,7 @@
     <!-- Hold OK on a tile opens a small menu: Move (picks the tile up for reordering), Remove from Home (only with
          app_library) and App info. false keeps the old behaviour: holding OK opens the app's App info page.
          Can also be set with "tile_menu": true in a theme's config.json. -->
-    <bool name="tile_menu">false</bool>
+    <bool name="tile_menu">true</bool>
 
     <!-- Grid rows left visible under the dock on the home screen. 0 used to park the dock at the bottom (a large
          empty gap on 1080p). 1 keeps the dock under the top bar and a second row above the 5 % overscan. -->
@@ -411,6 +411,12 @@
          Vilnius: 54.69 and 25.28. -->
     <string name="latitude" translatable="false"></string>
     <string name="longitude" translatable="false"></string>
+    <!-- Open-Meteo place (Singapore by default). Separate from the sky's latitude/longitude. -->
+    <string name="weather_latitude" translatable="false">1.29</string>
+    <string name="weather_longitude" translatable="false">103.85</string>
+    <string name="weather_timezone" translatable="false">Asia/Singapore</string>
+    <!-- Tiny weather row on Home (Open-Meteo, INTERNET). Off hides it. -->
+    <bool name="weather_widget">true</bool>
 
     <!-- Cinematic top shelf: the focused dock app's artwork, softened, fills the top of the screen in its
          colour; the shelf gets a larger name, a "Last opened" line (from the apps Home opened) and dock position

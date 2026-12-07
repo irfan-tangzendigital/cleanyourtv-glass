@@ -1,10 +1,23 @@
 package com.gathin.tvhome;
 
+import android.app.ActivityManager;
+import android.content.BroadcastReceiver;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.ImageDecoder;
+import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
+import android.os.Build;
+import android.os.PowerManager;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -48,6 +61,14 @@ final class WallpaperPlayer {
     private final int dimColor;
     /** The picture on screen, released once the next one has been drawn. */
     private Bitmap current;
+    /** Animated gif/webp on screen; stopped while Home is paused or the screen is off. */
+    private AnimatedImageDrawable currentAnim;
+    /** First frame only: low-RAM TV, OOM, or a memory trim. Decoder thread may set this on OOM. */
+    private volatile boolean stillOnly;
+    private final boolean lowRam;
+    /** False after ACTION_SCREEN_OFF until SCREEN_ON; animation must not run on a dark panel. */
+    private boolean screenOn = true;
+    private final BroadcastReceiver screen;
     private boolean active;
     private boolean closed;
     private boolean loading;
@@ -88,6 +109,9 @@ final class WallpaperPlayer {
         image = new ImageView(context);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        lowRam = am != null && am.isLowRamDevice();
+        stillOnly = lowRam;
         names = config.wallpaperCaptions && config.wallpaperEnabled && !files.isEmpty()
                 ? WallpaperCaptions.read(files.get(0).getParentFile()) : Collections.emptyMap();
         caption = names.isEmpty() ? null : makeCaption(context, root);
@@ -96,6 +120,34 @@ final class WallpaperPlayer {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             showFirst();
         }
+        screen = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent intent) {
+                if (intent == null) return;
+                String action = intent.getAction();
+                if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                    screenOn = false;
+                    if (currentAnim != null) currentAnim.stop();
+                } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                    screenOn = true;
+                    if (active && currentAnim != null && !stillOnly) currentAnim.start();
+                }
+            }
+        };
+        try {
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
+            filter.addAction(Intent.ACTION_SCREEN_ON);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                context.registerReceiver(screen, filter);
+            }
+        } catch (RuntimeException ignored) {
+            // SCREEN_OFF is optional; a failed register must not take Home down.
+        }
+        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        if (pm != null) screenOn = pm.isInteractive();
     }
 
     /**
@@ -126,6 +178,7 @@ final class WallpaperPlayer {
                     .remove("image").remove("changed").apply();
         }
         displayed = "";
+        stopAnim();
         if (files.isEmpty()) {
             image.setImageDrawable(null);
             if (current != null) {
@@ -144,15 +197,29 @@ final class WallpaperPlayer {
 
     void start() {
         active = true;
+        if (currentAnim != null && !stillOnly && screenOn) currentAnim.start();
         update();
     }
 
     void stop() {
         active = false;
+        if (currentAnim != null) currentAnim.stop();
+    }
+
+    /** Running low: freeze the gif/webp on its current (first) frame. */
+    void onTrimMemory(int level) {
+        boolean trim = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL;
+        if (WallpaperAnim.stillFrameOnly(lowRam, false, trim)) {
+            stillOnly = true;
+            if (currentAnim != null) currentAnim.stop();
+        }
     }
 
     /** Drops the wallpaper texture when Home is hidden and Android asks the process to free memory. */
     void releaseForMemoryPressure() {
+        stopAnim();
+        stillOnly = lowRam;
         if (current == null) return;
         image.setImageDrawable(null);
         // The renderer may still have a queued frame that references this hardware bitmap. Drop our references and
@@ -176,6 +243,12 @@ final class WallpaperPlayer {
     void close() {
         active = false;
         closed = true;
+        stopAnim();
+        try {
+            root.getContext().unregisterReceiver(screen);
+        } catch (RuntimeException ignored) {
+            // never registered, or already gone
+        }
         decoder.shutdownNow();
     }
 
@@ -217,18 +290,20 @@ final class WallpaperPlayer {
     private void load(File next, boolean evenIfStopped, Runnable shown) {
         loading = true;
         decoder.execute(() -> {
-            Bitmap bitmap = decode(next);
+            Object picture = decodePicture(next);
             root.post(() -> {
                 loading = false;
                 if (closed || (!active && !evenIfStopped)) {
-                    if (bitmap != null) bitmap.recycle();
+                    if (picture instanceof Bitmap) ((Bitmap) picture).recycle();
+                    else if (picture instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) picture).stop();
                     return;
                 }
-                if (bitmap == null) {
+                if (picture == null) {
                     files.remove(next);
                     Log.w("TvHome.Wallpaper", "decode failed, skipping " + next.getName()
                             + " (" + next.length() + " B); falling back to the next file or the solid base");
                     if (files.isEmpty()) {
+                        stopAnim();
                         image.setImageDrawable(null);
                         if (current != null) {
                             current.recycle();
@@ -244,7 +319,8 @@ final class WallpaperPlayer {
                     }
                     return;
                 }
-                show(bitmap);
+                if (picture instanceof AnimatedImageDrawable) showAnim((AnimatedImageDrawable) picture);
+                else show((Bitmap) picture);
                 displayed = next.getName();
                 showCaption(true);
                 if (shown != null) shown.run();
@@ -310,12 +386,65 @@ final class WallpaperPlayer {
 
     /** Puts a picture on screen and releases the previous one after a frame has drawn the new one. */
     private void show(Bitmap bitmap) {
+        stopAnim();
         Bitmap old = current;
         current = bitmap;
         // The wallpaper covers the whole root; avoid drawing the fallback colour under it.
         root.setBackground(null);
         image.setImageBitmap(bitmap);
         if (old != null && old != bitmap) image.postDelayed(old::recycle, 500);
+    }
+
+    private void showAnim(AnimatedImageDrawable anim) {
+        stopAnim();
+        Bitmap old = current;
+        current = null;
+        currentAnim = anim;
+        root.setBackground(null);
+        Drawable shown = dimColor != 0
+                ? new LayerDrawable(new Drawable[]{anim, new ColorDrawable(dimColor)}) : anim;
+        image.setImageDrawable(shown);
+        if (active && screenOn && !stillOnly) anim.start();
+        if (old != null) image.postDelayed(old::recycle, 500);
+    }
+
+    private void stopAnim() {
+        if (currentAnim != null) {
+            currentAnim.stop();
+            currentAnim = null;
+        }
+    }
+
+    private Object decodePicture(File file) {
+        if (Build.VERSION.SDK_INT >= 28 && WallpaperAnim.maybeAnimated(file.getName()) && !stillOnly) {
+            try {
+                Drawable d = decodeAnimated(file);
+                if (d instanceof AnimatedImageDrawable) return d;
+                if (d instanceof BitmapDrawable) return ((BitmapDrawable) d).getBitmap();
+            } catch (OutOfMemoryError e) {
+                stillOnly = true;
+                Log.w("TvHome.Wallpaper", "animated decode OOM for " + file.getName() + "; first frame only");
+            }
+        }
+        return decode(file);
+    }
+
+    @androidx.annotation.RequiresApi(28)
+    private Drawable decodeAnimated(File file) {
+        if (Build.VERSION.SDK_INT < 28) return null;
+        try {
+            ImageDecoder.Source src = ImageDecoder.createSource(file);
+            return ImageDecoder.decodeDrawable(src, (decoder, info, s) -> {
+                android.util.Size size = info.getSize();
+                int[] t = WallpaperAnim.targetSize(size.getWidth(), size.getHeight());
+                if (t[0] != size.getWidth() || t[1] != size.getHeight()) decoder.setTargetSize(t[0], t[1]);
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
+        } catch (Exception | OutOfMemoryError failure) {
+            Log.w("TvHome.Wallpaper", "animated decode failed for " + file.getName() + ": " + failure);
+            if (failure instanceof OutOfMemoryError) stillOnly = true;
+            return null;
+        }
     }
 
     private Bitmap decode(File file) {

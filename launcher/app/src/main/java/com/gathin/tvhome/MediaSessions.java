@@ -133,7 +133,7 @@ final class MediaSessions {
         return null;
     }
 
-    /** Decode a local artwork URI; never http(s) (no INTERNET permission). Call off the main thread. */
+    /** Decode a local artwork URI; never http(s). Call off the main thread. */
     static Bitmap decodeUri(Context context, String value) {
         if (!ArtworkPick.localUri(value) || context == null) return null;
         Uri uri = Uri.parse(value);

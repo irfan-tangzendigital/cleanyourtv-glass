@@ -72,13 +72,13 @@ If enabled_accessibility_services is ever null or missing InputKeyService, run t
 
 ## d) Wallpaper push
 
-The launcher reads still JPEGs/PNG/WebP from its app files dir, not from the APK:
+The launcher reads still JPEGs/PNG/WebP and animated .webp/.gif from its app files dir, not from the APK:
 
     /sdcard/Android/data/com.gathin.tvhome/files/wallpapers/
 
 That is Context.getExternalFilesDir(null) plus wallpapers/. ThemeProvider tells Home after each write, so the pictures appear without force-stopping the app (a force-stop drops InputKeyService; short Home then goes to launcherx until you re-enable the helper in section c). Rotation (30 min, shuffle, 30 percent dim, dock 70 percent opacity) is baked into config.xml. A config.json overlay is not required.
 
-Accepted files: .jpg .jpeg .png .webp, letters/digits/._- only, at most 10 MB each, at most 100 files. Keep them 1920x1080 JPEG; larger pictures are scaled to the screen, and a picture still over about 8.4 million pixels after that is skipped. Live or animated wallpaper is not supported.
+Accepted files: .jpg .jpeg .png .webp .gif, letters/digits/._- only, at most 10 MB each, at most 100 files. Keep stills 1920x1080 JPEG; larger pictures are scaled to the screen, and a picture still over about 8.4 million pixels after that is skipped. Animated .webp and .gif play while Home is on screen (first frame only on low memory). MP4 is not supported: it would compete with streaming apps for the hardware decoder.
 
 On Android 11 the shell often cannot create files the app can read under Android/data, so files are staged in /data/local/tmp and written through content://com.gathin.tvhome.theme (ThemeProvider), the same path tools\theme.ps1 uses.
 
@@ -95,6 +95,12 @@ adb shell "rm -f /sdcard/Android/data/com.gathin.tvhome/files/wallpapers/03-neon
 REM Your own photos: same two steps, filename like living-room.jpg (letters, digits, - _ . only).
 REM adb push C:\Users\User\Pictures\living-room.jpg /data/local/tmp/cyt-theme-wallpapers-living-room.jpg
 REM adb shell "rm -f /sdcard/Android/data/com.gathin.tvhome/files/wallpapers/living-room.jpg; content write --uri content://com.gathin.tvhome.theme/wallpapers/living-room.jpg < /data/local/tmp/cyt-theme-wallpapers-living-room.jpg; rm -f /data/local/tmp/cyt-theme-wallpapers-living-room.jpg"
+
+REM Animated wallpaper (.webp or .gif). Stage, then the same content write with the new filename.
+REM adb push C:\Users\User\Pictures\sky-loop.webp /data/local/tmp/cyt-theme-wallpapers-sky-loop.webp
+REM adb shell "rm -f /sdcard/Android/data/com.gathin.tvhome/files/wallpapers/sky-loop.webp; content write --uri content://com.gathin.tvhome.theme/wallpapers/sky-loop.webp < /data/local/tmp/cyt-theme-wallpapers-sky-loop.webp; rm -f /data/local/tmp/cyt-theme-wallpapers-sky-loop.webp"
+REM adb push C:\Users\User\Pictures\sky-loop.gif /data/local/tmp/cyt-theme-wallpapers-sky-loop.gif
+REM adb shell "rm -f /sdcard/Android/data/com.gathin.tvhome/files/wallpapers/sky-loop.gif; content write --uri content://com.gathin.tvhome.theme/wallpapers/sky-loop.gif < /data/local/tmp/cyt-theme-wallpapers-sky-loop.gif; rm -f /data/local/tmp/cyt-theme-wallpapers-sky-loop.gif"
 
 REM Do not force-stop. Home reloads wallpapers/ when ThemeProvider closes the write. Press Home on the real remote if the picture has not appeared after a second.
 
@@ -122,6 +128,6 @@ Then press Home. The stock home should come back. Re-enable the Glass helper wit
 - Switching Google profiles: long-press Home (passes through to launcherx) or turn the helper off (section e), switch, then turn the helper on again (section c). Never disable launcherx.
 - Do not disable com.google.android.tungsten.setupwraith on this TV: it owns the saved Wi-Fi network, and disabling it breaks casting after every reboot.
 - This set is Android 11, so Liquid Glass is off: the dock and pills are flat frosted glass.
-- Live or animated wallpaper is not supported. Stills only, in wallpapers/ as above.
+- Animated .webp and .gif play on Home; MP4 is not supported (it would compete with streaming apps for the hardware decoder).
 - Injected ADB keys never reach InputKeyService. Short Home, hold-Home and the YouTube button must be tried on the real remote.
 - Do not `am force-stop com.gathin.tvhome` to pick up wallpapers. That drops InputKeyService. Use the override line in section c) if the setting is ever null.

@@ -14,14 +14,16 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.View;
+import android.widget.ImageView;
+import android.widget.TextView;
 
 import java.io.File;
 import java.util.Random;
 
 /**
- * The clock screensaver's scene (layout dream_clock): the thin clock and date on black over a slow ambient
- * glow. Every minute the clock drifts to a new spot and the glow shifts colour, so nothing burns in.
- * Shared by ClockDream (the system screensaver) and ClockActivity (Home left idle).
+ * The clock screensaver's scene (layout dream_clock): the clock and date centred on the screen over a
+ * slow ambient glow. Weather from the Home cache sits under the date when there is any. Shared by
+ * ClockDream (the system screensaver) and ClockActivity (Home left idle).
  */
 final class ClockScene {
 
@@ -36,6 +38,9 @@ final class ClockScene {
     private final Random random = new Random();
     private final View content;
     private final View ambient;
+    private final View weatherRow;
+    private final ImageView weatherIcon;
+    private final TextView weatherText;
     private final GradientDrawable glow;
     private int colorIndex;
     private int glowColor;
@@ -51,7 +56,7 @@ final class ClockScene {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            moveClock();
+            placeClock();
             shiftGlow();
             handler.postDelayed(this, MOVE_MS);
         }
@@ -61,6 +66,9 @@ final class ClockScene {
     ClockScene(View root) {
         content = root.findViewById(R.id.dreamContent);
         ambient = root.findViewById(R.id.dreamAmbient);
+        weatherRow = root.findViewById(R.id.dreamWeather);
+        weatherIcon = root.findViewById(R.id.dreamWeatherIcon);
+        weatherText = root.findViewById(R.id.dreamWeatherText);
         glow = new GradientDrawable();
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         ambient.setBackground(glow);
@@ -113,6 +121,19 @@ final class ClockScene {
         wallpaperRes = ctx.getResources();
     }
 
+    /** Cached Open-Meteo snapshot under the date; hidden when there is none. */
+    void bindWeather(Weather.Snapshot snap) {
+        if (weatherRow == null) return;
+        if (snap == null) {
+            weatherRow.setVisibility(View.GONE);
+            return;
+        }
+        weatherText.setText(Weather.line(snap));
+        weatherIcon.setImageDrawable(WeatherWidget.dot(Weather.icon(snap.code)));
+        weatherRow.setVisibility(View.VISIBLE);
+        content.post(this::placeClock);
+    }
+
     private void loadWallpaper() {
         File file = wallpaperFile;
         int shade = wallpaperShade;
@@ -160,26 +181,15 @@ final class ClockScene {
         }
     }
 
-    private void moveClock() {
-        content.animate().alpha(0f).setDuration(900).withLayer().withEndAction(() -> {
-            placeClock();
-            content.animate().alpha(1f).setDuration(1200).withLayer().start();
-        }).start();
-    }
-
-    /** A random spot that keeps the whole clock on screen, with the glow centred behind it. */
+    /** The clock block sits in the middle of the screen; time and date are centred in it. */
     private void placeClock() {
         View parent = (View) content.getParent();
-        int maxX = Math.max(0, parent.getWidth() - content.getWidth());
-        int maxY = Math.max(0, parent.getHeight() - content.getHeight());
-        float x = maxX * (0.1f + 0.8f * random.nextFloat());
-        float y = maxY * (0.1f + 0.8f * random.nextFloat());
+        if (parent.getWidth() <= 0 || parent.getHeight() <= 0) return;
+        float x = (parent.getWidth() - content.getWidth()) / 2f;
+        float y = (parent.getHeight() - content.getHeight()) / 2f;
         content.setX(x);
         content.setY(y);
-        if (parent.getWidth() > 0 && parent.getHeight() > 0) {
-            glow.setGradientCenter((x + content.getWidth() / 2f) / parent.getWidth(),
-                    (y + content.getHeight() / 2f) / parent.getHeight());
-        }
+        glow.setGradientCenter(0.5f, 0.5f);
     }
 
     private void shiftGlow() {

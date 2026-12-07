@@ -392,6 +392,16 @@
             android:clipChildren="false"
             android:clipToPadding="false" />
 
+        <!-- Home widgets (weather). Not focusable; tiles keep the d-pad. GONE when empty. -->
+        <LinearLayout
+            android:id="@+id/widgetRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:focusable="false"
+            android:descendantFocusability="blocksDescendants" />
+
         <!-- The wrapper clips at the grid's edge; the grid itself must not clip so scaled tiles can overflow their cells.
              It reaches out over homeContent's side padding to the screen's edges, and the grid pads back in by as
              much, so the tiles stay put but a lifted first or last tile's shadow is no longer cut off in a hard line. -->

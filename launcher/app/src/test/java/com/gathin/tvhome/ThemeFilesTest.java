@@ -20,6 +20,7 @@ public class ThemeFilesTest {
     @Test public void collectionImagesAreAllowed() {
         assertEquals("wallpapers/dusk.jpg", ThemeFiles.path(Arrays.asList("wallpapers", "dusk.jpg")));
         assertEquals("wallpapers/Night_2.WEBP", ThemeFiles.path(Arrays.asList("wallpapers", "Night_2.WEBP")));
+        assertEquals("wallpapers/loop.gif", ThemeFiles.path(Arrays.asList("wallpapers", "loop.gif")));
     }
 
     @Test public void theCollectionsCaptionsAreAllowed() {

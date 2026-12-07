@@ -397,6 +397,15 @@
             android:clipChildren="false"
             android:clipToPadding="false" />
 
+        <LinearLayout
+            android:id="@+id/widgetRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:focusable="false"
+            android:descendantFocusability="blocksDescendants" />
+
         <!-- The wrapper clips at the grid's edge; the grid itself must not clip so scaled tiles can overflow their cells. -->
         <FrameLayout
             android:id="@+id/gridWrap"
