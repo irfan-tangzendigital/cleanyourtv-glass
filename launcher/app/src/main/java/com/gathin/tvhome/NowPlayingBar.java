@@ -8,6 +8,8 @@ final class NowPlayingBar {
 
     static final float PAD_DP = 12f;
     static final float TRACK_H_DP = 6f;
+    /** Gap from the track's bottom to the elapsed / duration labels. */
+    static final float TIME_GAP_DP = 6f;
 
     static final class Layout {
         final float left, top, right, bottom, radius, playedRight;
@@ -47,5 +49,27 @@ final class NowPlayingBar {
     /** True when the bar (and its parents) have no 3D tilt and are not scaled. */
     static boolean isFlat(float rotationX, float rotationY, float rotation, float scaleX, float scaleY) {
         return rotationX == 0f && rotationY == 0f && rotation == 0f && scaleX == 1f && scaleY == 1f;
+    }
+
+    /**
+     * Elapsed under the bar's left end, total duration under its right end. Duration is hidden when
+     * {@code durationMs} is unknown or &lt;= 0.
+     */
+    static final class Times {
+        final float elapsedLeft, elapsedTop, durationRight, durationTop;
+        final boolean durationVisible;
+
+        Times(float elapsedLeft, float elapsedTop, float durationRight, float durationTop, boolean durationVisible) {
+            this.elapsedLeft = elapsedLeft;
+            this.elapsedTop = elapsedTop;
+            this.durationRight = durationRight;
+            this.durationTop = durationTop;
+            this.durationVisible = durationVisible;
+        }
+    }
+
+    static Times times(Layout bar, float density, long durationMs) {
+        float top = bar.bottom + TIME_GAP_DP * Math.max(0f, density);
+        return new Times(bar.left, top, bar.right, top, durationMs > 0);
     }
 }

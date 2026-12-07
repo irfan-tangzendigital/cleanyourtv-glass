@@ -101,29 +101,39 @@
         </LinearLayout>
     </LinearLayout>
 
-    <FrameLayout
+    <LinearLayout
         android:id="@+id/npRibbonFrame"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
+        android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
+        android:orientation="vertical"
         android:clipChildren="false"
         android:clipToPadding="false">
-
-        <TextView
-            android:id="@+id/npElapsed"
-            style="@style/NowPlayingTime"
-            android:layout_gravity="top|start" />
-
-        <TextView
-            android:id="@+id/npRemaining"
-            style="@style/NowPlayingTime"
-            android:layout_gravity="top|end" />
 
         <com.gathin.tvhome.GlassCurrentView
             android:id="@+id/npRibbon"
             android:layout_width="match_parent"
             android:layout_height="40dp"
-            android:layout_gravity="bottom"
             android:contentDescription="@string/now_playing_position" />
-    </FrameLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp">
+
+            <TextView
+                android:id="@+id/npElapsed"
+                style="@style/NowPlayingTime"
+                android:layout_gravity="start"
+                android:layout_marginTop="0dp" />
+
+            <TextView
+                android:id="@+id/npRemaining"
+                style="@style/NowPlayingTime"
+                android:layout_gravity="end"
+                android:layout_marginTop="0dp" />
+        </FrameLayout>
+    </LinearLayout>
 </LinearLayout>

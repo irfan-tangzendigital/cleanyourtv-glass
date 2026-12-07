@@ -376,7 +376,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private final BroadcastReceiver nextWallpaper = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            wallpaperPlayer.next(!stopped);
+            wallpaperPlayer.next(true);
         }
     };
     /** ThemeProvider finished a write: pick up wallpapers/ without killing InputKeyService. */

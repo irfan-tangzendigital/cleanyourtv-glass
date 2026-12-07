@@ -13,10 +13,8 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Rect;
-import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.TransitionDrawable;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -41,10 +39,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Now playing on Home (config.xml now_playing). While an app's media session plays or is paused with a track, the
- * artwork, softly blurred, fills the screen behind Home, the dock band takes its colour, and the track sits in
- * homeContent under the clock (a LinearLayout row, not a FrameLayout overlay) with the controls that session
- * supports and a straight round-rect progress bar, which seeks 15 seconds per Left or Right while focused. Listen grows the
+ * Now playing on Home (config.xml now_playing). While an app's media session plays or is paused with a track, a
+ * light wash of the track colour sits on the wallpaper (the photo stays visible), the dock band takes its colour,
+ * and the track sits in homeContent under the clock with the controls that session supports and a straight
+ * round-rect progress bar, which seeks 15 seconds per Left or Right while focused. Listen grows the
  * artwork into a full-screen listening view; Back shrinks it back and returns focus to where it was.
  *
  * The sessions come from MediaSessionManager, which hands them only to an enabled notification listener
@@ -78,8 +76,6 @@ final class NowPlaying {
     private static final long TICK_MS = 200;
     private static final float HOME_ART_RADIUS_DP = 14f;
     private static final float LISTEN_ART_RADIUS_DP = 26f;
-    /** The blurred backdrop is worked on this small and stretched over the screen. */
-    private static final int BLUR_W = 160, BLUR_H = 90;
 
     private final Activity activity;
     private final FrameLayout root;
@@ -119,6 +115,8 @@ final class NowPlaying {
     /** The last control focused on Home, which Up from the ribbon goes back to. */
     private View lastControl;
     private String trackKey = "";
+    /** Bumps when metadata art is applied so a late URI decode cannot paint a previous track. */
+    private int artGeneration;
     private int dockTint;
     private long seekTarget = -1;
     private long seekAt;
@@ -189,12 +187,12 @@ final class NowPlaying {
         sessions = activity.getSystemService(MediaSessionManager.class);
         listener = MediaSessions.listener(activity);
 
-        // The backdrop and its scrim go just above the wallpaper, under everything Home draws.
+        // A light wash of the track colour sits just above the wallpaper; the photo stays the background.
         int at = root.indexOfChild(insertAbove);
         backdrop = new ImageView(activity);
-        backdrop.setScaleType(ImageView.ScaleType.FIT_XY);
         backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         backdrop.setVisibility(View.GONE);
+        backdrop.setAlpha(0f);
         root.addView(backdrop, at, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         scrim = new View(activity);
@@ -375,18 +373,33 @@ final class NowPlaying {
             if (!lastTrack.isEmpty()) cancelSeek();
             lastTrack = track;
         }
-        Bitmap cover = artwork(meta);
-        String key = t + '\n' + a + '\n' + album + '\n' + (cover != null);
+        Bitmap cover = MediaSessions.bitmapArt(meta);
+        String uri = MediaSessions.artUri(meta);
+        String key = t + '\n' + a + '\n' + album + '\n' + (cover != null) + '\n' + (uri == null ? "" : uri);
         if (key.equals(trackKey)) return;
         trackKey = key;
-        if (cover == null) cover = iconArt();
+        int gen = ++artGeneration;
+        if (cover != null) {
+            applyCover(cover);
+            return;
+        }
+        if (uri == null) {
+            applyCover(iconArt());
+            return;
+        }
+        MediaSessions.decodeUriAsync(activity, uri, handler, decoded -> {
+            if (gen != artGeneration) return;
+            applyCover(decoded != null ? decoded : iconArt());
+        });
+    }
+
+    /** Cover on the block; a light wash of its colour over the wallpaper, never an opaque blurred fill. */
+    private void applyCover(Bitmap cover) {
         art.setImageBitmap(cover);
         listenArt.setImageBitmap(cover);
         if (cover == null) return;
-        Bitmap blurred = blurred(cover);
-        int[] colours = colours(blurred);
-        setBackdrop(blurred);
-        scrim.setBackground(scrimFor(colours[2]));
+        int[] colours = colours(sample(cover));
+        scrim.setBackground(washFor(colours[0]));
         int accent = blend(colours[1], 0xFFFFFFFF, 0.55f);
         ribbon.setAccent(accent);
         listenRibbon.setAccent(accent);
@@ -476,10 +489,12 @@ final class NowPlaying {
         ribbon.setProgress(p);
         listenRibbon.setProgress(p);
         String e = clock(pos);
+        String total = d > 0 ? clock(d) : "";
         String r = d > 0 ? "-" + clock(d - pos) : "";
         setIfChanged(elapsed, e);
         setIfChanged(listenElapsed, e);
-        setIfChanged(remaining, r);
+        remaining.setVisibility(d > 0 ? View.VISIBLE : View.GONE);
+        setIfChanged(remaining, total);
         setIfChanged(listenRemaining, r);
     }
 
@@ -581,15 +596,15 @@ final class NowPlaying {
         block.animate().cancel();
         block.setAlpha(1f);
         block.setVisibility(View.VISIBLE);
-        for (View v : new View[] {backdrop, scrim}) {
-            v.animate().cancel();
-            v.setVisibility(View.VISIBLE);
-            if (animations) {
-                v.setAlpha(0f);
-                v.animate().alpha(1f).setDuration(600).setListener(null).start();
-            } else {
-                v.setAlpha(1f);
-            }
+        backdrop.setVisibility(View.GONE);
+        backdrop.setImageDrawable(null);
+        scrim.animate().cancel();
+        scrim.setVisibility(View.VISIBLE);
+        if (animations) {
+            scrim.setAlpha(0f);
+            scrim.animate().alpha(1f).setDuration(600).setListener(null).start();
+        } else {
+            scrim.setAlpha(1f);
         }
         host.setDockTint(dockTint);
         ribbon.setRunning(started && !inListening);
@@ -605,23 +620,24 @@ final class NowPlaying {
         block.animate().cancel();
         block.setVisibility(View.GONE);
         block.setAlpha(1f);
-        for (View v : new View[] {backdrop, scrim}) {
-            v.animate().cancel();
-            if (animations) {
-                v.animate().alpha(0f).setDuration(400).setListener(new AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(Animator animation) {
-                        if (!shown) v.setVisibility(View.GONE);
-                    }
-                }).start();
-            } else {
-                v.setVisibility(View.GONE);
-            }
+        backdrop.setVisibility(View.GONE);
+        backdrop.setImageDrawable(null);
+        scrim.animate().cancel();
+        if (animations) {
+            scrim.animate().alpha(0f).setDuration(400).setListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (!shown) scrim.setVisibility(View.GONE);
+                }
+            }).start();
+        } else {
+            scrim.setVisibility(View.GONE);
         }
         host.setDockTint(0);
         ribbon.setRunning(false);
         handler.removeCallbacks(tick);
         trackKey = "";
+        artGeneration++;
         if (hadFocus) host.focusDock();
     }
 
@@ -907,12 +923,7 @@ final class NowPlaying {
 
     // ---- artwork and colour ----------------------------------------------------------------------
 
-    /** The session's artwork: a bitmap in the metadata, else a local (content, file or resource) artwork URI. */
-    private Bitmap artwork(MediaMetadata meta) {
-        return MediaSessions.artwork(activity, meta);
-    }
-
-    /** No artwork: the app's icon, drawn into a square, so the block and the backdrop still have a picture. */
+    /** No artwork: the app's icon, drawn into a square, so the block still has a picture. */
     private Bitmap iconArt() {
         if (controller == null) return null;
         try {
@@ -930,78 +941,22 @@ final class NowPlaying {
         }
     }
 
-    private void setBackdrop(Bitmap blurred) {
-        Drawable next = new BitmapDrawable(activity.getResources(), blurred);
-        Drawable current = backdrop.getDrawable();
-        if (current instanceof TransitionDrawable) current = ((TransitionDrawable) current).getDrawable(1);
-        if (current == null || !animations || !shown) {
-            backdrop.setImageDrawable(next);
-            return;
-        }
-        TransitionDrawable fade = new TransitionDrawable(new Drawable[] {current, next});
-        fade.setCrossFadeEnabled(true);
-        backdrop.setImageDrawable(fade);
-        fade.startTransition(700);
-    }
-
-    /**
-     * The artwork as a soft full-screen blur: centre-cropped to 16:9, taken down to BLUR_W x BLUR_H and box-blurred
-     * three times (close to a Gaussian), then stretched over the screen by the ImageView's filtering. Colours and
-     * brightness are left as they are.
-     */
-    static Bitmap blurred(Bitmap src) {
+    /** A small copy of the cover for colour sampling; never stretched over the wallpaper. */
+    static Bitmap sample(Bitmap src) {
         if (src.getConfig() == Bitmap.Config.HARDWARE) src = src.copy(Bitmap.Config.ARGB_8888, false);
-        int sw = src.getWidth(), sh = src.getHeight();
-        int cw = sw, ch = Math.round(sw * 9f / 16f);
-        if (ch > sh) {
-            ch = sh;
-            cw = Math.round(sh * 16f / 9f);
-        }
-        Bitmap crop = Bitmap.createBitmap(src, (sw - cw) / 2, (sh - ch) / 2, Math.max(1, cw), Math.max(1, ch));
-        // Two steps down, so the small picture averages the artwork instead of sampling a few of its pixels.
-        Bitmap mid = Bitmap.createScaledBitmap(crop, BLUR_W * 2, BLUR_H * 2, true);
-        Bitmap small = Bitmap.createScaledBitmap(mid, BLUR_W, BLUR_H, true);
-        int[] px = new int[BLUR_W * BLUR_H];
-        small.getPixels(px, 0, BLUR_W, 0, 0, BLUR_W, BLUR_H);
-        int[] tmp = new int[px.length];
-        for (int pass = 0; pass < 3; pass++) {
-            boxBlur(px, tmp, BLUR_W, BLUR_H, 6, true);
-            boxBlur(tmp, px, BLUR_W, BLUR_H, 6, false);
-        }
-        return Bitmap.createBitmap(px, BLUR_W, BLUR_H, Bitmap.Config.ARGB_8888);
+        int w = Math.max(1, src.getWidth()), h = Math.max(1, src.getHeight());
+        return Bitmap.createScaledBitmap(src, Math.min(48, w), Math.min(27, h), true);
     }
 
-    /** One box-blur pass of radius r along rows (horizontal) or columns, edges clamped, from in to out. */
-    private static void boxBlur(int[] in, int[] out, int w, int h, int r, boolean horizontal) {
-        int lines = horizontal ? h : w, len = horizontal ? w : h;
-        int win = 2 * r + 1;
-        for (int line = 0; line < lines; line++) {
-            int sr = 0, sg = 0, sb = 0;
-            for (int i = -r; i <= r; i++) {
-                int c = in[index(line, Math.max(0, Math.min(len - 1, i)), w, horizontal)];
-                sr += (c >> 16) & 0xFF;
-                sg += (c >> 8) & 0xFF;
-                sb += c & 0xFF;
-            }
-            for (int i = 0; i < len; i++) {
-                out[index(line, i, w, horizontal)] = 0xFF000000 | (sr / win) << 16 | (sg / win) << 8 | (sb / win);
-                int add = in[index(line, Math.min(len - 1, i + r + 1), w, horizontal)];
-                int drop = in[index(line, Math.max(0, i - r), w, horizontal)];
-                sr += ((add >> 16) & 0xFF) - ((drop >> 16) & 0xFF);
-                sg += ((add >> 8) & 0xFF) - ((drop >> 8) & 0xFF);
-                sb += (add & 0xFF) - (drop & 0xFF);
-            }
-        }
-    }
-
-    private static int index(int line, int i, int w, boolean horizontal) {
-        return horizontal ? line * w + i : i * w + line;
+    /** Light wash of the track colour over the wallpaper (~16 %). */
+    static Drawable washFor(int rgb) {
+        int a = Math.round(WallpaperHome.WASH_ALPHA * 255f);
+        return new ColorDrawable((a << 24) | (rgb & 0xFFFFFF));
     }
 
     /**
-     * From the blurred picture: {its average colour, its most vivid colour, its average brightness 0 to 255}. The
-     * average tints the dock band, the vivid colour lights the ribbon, and the brightness sets how much scrim the
-     * text needs.
+     * From the cover: {its average colour, its most vivid colour, its average brightness 0 to 255}. The
+     * average tints the dock band and the wash; the vivid colour lights the ribbon.
      */
     private static int[] colours(Bitmap b) {
         int w = b.getWidth(), h = b.getHeight();
@@ -1028,18 +983,6 @@ final class NowPlaying {
         int lum = (int) ((r / n) * 0.299 + (g / n) * 0.587 + (bl / n) * 0.114);
         if (best < 0.12f) vivid = 0xFFFFFFFF;   // a grey cover: white light
         return new int[] {avg, vivid, lum};
-    }
-
-    /**
-     * Just enough shade for white text: a light cover gets more, a dark one hardly any, so the artwork keeps its
-     * colour and brightness. A little more at the bottom settles the dock into it.
-     */
-    private static Drawable scrimFor(int luminance) {
-        float s = Math.max(0.06f, Math.min(0.30f, 0.06f + (luminance - 80) / 175f * 0.24f));
-        int top = Math.round(s * 0.85f * 255), middle = Math.round(s * 0.55f * 255),
-                bottom = Math.round(Math.min(0.42f, s + 0.12f) * 255);
-        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {top << 24, middle << 24, bottom << 24});
     }
 
     private static int blend(int a, int b, float t) {

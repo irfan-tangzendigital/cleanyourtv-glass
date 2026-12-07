@@ -38,8 +38,7 @@ adb push C:\Users\User\Downloads\glass-tv.apk\glass-tv.apk /data/local/tmp/tvhom
 adb shell pm install -r /data/local/tmp/tvhome.apk
 adb shell rm -f /data/local/tmp/tvhome.apk
 
-REM Stop a half-updated Home, then start Glass so it is on screen. launcherx stays the system home.
-adb shell "s=$(settings get secure enabled_accessibility_services); a=$(settings get secure accessibility_enabled); am force-stop com.gathin.tvhome; case \"$s\" in *com.gathin.tvhome*) settings put secure enabled_accessibility_services \"\"; settings put secure enabled_accessibility_services \"$s\"; settings put secure accessibility_enabled \"$a\" ;; esac"
+REM Start Glass so it is on screen. launcherx stays the system home. Do not force-stop (that drops InputKeyService).
 adb shell am start -W -n com.gathin.tvhome/.MainActivity
 
 REM Grants from launcher\build-and-install.ps1 (location, restore helpers) and glass\install.ps1 (Bluetooth).

@@ -9,12 +9,16 @@ import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.net.Uri;
+import android.os.Handler;
 import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 /**
  * Which media session counts as "now playing", shared by Home's player ({@link NowPlaying}) and the Control Center's
@@ -26,6 +30,7 @@ final class MediaSessions {
     private static final String TAG = "MediaSessions";
     /** A paused session stays shown this long, then steps aside (apps like Spotify keep it for days). */
     static final long PAUSED_KEEP_MS = 10 * 60_000;
+    private static final Executor ART_IO = Executors.newSingleThreadExecutor();
 
     private MediaSessions() {
     }
@@ -108,29 +113,45 @@ final class MediaSessions {
         return Math.max(0, duration > 0 ? Math.min(pos, duration) : pos);
     }
 
-    /** The track's artwork from the metadata or a local URI; never fetched over the network (no INTERNET permission). */
-    static Bitmap artwork(Context context, MediaMetadata meta) {
-        for (String k : new String[] {MediaMetadata.METADATA_KEY_ART, MediaMetadata.METADATA_KEY_ALBUM_ART,
-                MediaMetadata.METADATA_KEY_DISPLAY_ICON}) {
+    /** Bitmap in the metadata: ART, then ALBUM_ART, then DISPLAY_ICON. */
+    static Bitmap bitmapArt(MediaMetadata meta) {
+        if (meta == null) return null;
+        for (String k : ArtworkPick.BITMAP_KEYS) {
             Bitmap b = meta.getBitmap(k);
-            if (b != null) return b;
-        }
-        for (String k : new String[] {MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
-                MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI}) {
-            String s = meta.getString(k);
-            if (s == null) continue;
-            Uri uri = Uri.parse(s);
-            String scheme = uri.getScheme();
-            if (!"content".equals(scheme) && !"file".equals(scheme) && !"android.resource".equals(scheme)) continue;
-            try (InputStream in = context.getContentResolver().openInputStream(uri)) {
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inSampleSize = 2;
-                Bitmap b = BitmapFactory.decodeStream(in, null, o);
-                if (b != null) return b;
-            } catch (Exception e) {
-                Log.i(TAG, "artwork " + uri + ": " + e);
-            }
+            if (b != null && !b.isRecycled()) return b;
         }
         return null;
+    }
+
+    /** First local artwork URI: ART_URI, ALBUM_ART_URI, DISPLAY_ICON_URI. */
+    static String artUri(MediaMetadata meta) {
+        if (meta == null) return null;
+        for (String k : ArtworkPick.URI_KEYS) {
+            String s = meta.getString(k);
+            if (ArtworkPick.localUri(s)) return s;
+        }
+        return null;
+    }
+
+    /** Decode a local artwork URI; never http(s) (no INTERNET permission). Call off the main thread. */
+    static Bitmap decodeUri(Context context, String value) {
+        if (!ArtworkPick.localUri(value) || context == null) return null;
+        Uri uri = Uri.parse(value);
+        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = 2;
+            return BitmapFactory.decodeStream(in, null, o);
+        } catch (Exception e) {
+            Log.i(TAG, "artwork " + uri + ": " + e);
+            return null;
+        }
+    }
+
+    /** Decode {@code uri} off the main thread and post the bitmap (or null) to {@code handler}. */
+    static void decodeUriAsync(Context context, String uri, Handler handler, Consumer<Bitmap> done) {
+        ART_IO.execute(() -> {
+            Bitmap b = decodeUri(context, uri);
+            handler.post(() -> done.accept(b));
+        });
     }
 }

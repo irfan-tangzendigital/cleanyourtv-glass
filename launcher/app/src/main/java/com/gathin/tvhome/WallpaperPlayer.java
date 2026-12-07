@@ -199,15 +199,15 @@ final class WallpaperPlayer {
     }
 
     /**
-     * The Control Center's Wallpaper tile: the next picture now, saved like a timed change so the rotation's timer
-     * starts again from it. {@code showNow} while Home is visible behind the panel (paused, so {@link #update} would
-     * wait); otherwise Home shows it when it next starts.
+     * The Control Center's Wallpaper tile: the next picture in filename order, shown at once even while Home is
+     * paused under the panel. Saved like a timed change so the rotation's timer starts again from it.
      */
     void next(boolean showNow) {
-        if (closed || loading || files.size() < 2) return;
+        if (closed || loading || files.isEmpty()) return;
         String previous = preferences.getString("image", "");
-        File selected = WallpaperRotation.pick(playable(), previous, order, random);
-        if (selected == null || selected.getName().equals(previous)) return;
+        File selected = WallpaperRotation.next(playable(), previous);
+        if (selected == null) return;
+        if (selected.getName().equals(previous) && playable().size() < 2) return;
         preferences.edit().putString("image", selected.getName())
                 .putLong("changed", System.currentTimeMillis()).apply();
         if (showNow) load(selected, true, null);
@@ -226,7 +226,18 @@ final class WallpaperPlayer {
                 }
                 if (bitmap == null) {
                     files.remove(next);
-                    Log.w("TvHome.Wallpaper", "Skipping unreadable image: " + next.getName());
+                    Log.w("TvHome.Wallpaper", "decode failed, skipping " + next.getName()
+                            + " (" + next.length() + " B); falling back to the next file or the solid base");
+                    if (files.isEmpty()) {
+                        image.setImageDrawable(null);
+                        if (current != null) {
+                            current.recycle();
+                            current = null;
+                        }
+                        root.setBackgroundColor(backgroundColor);
+                        displayed = "";
+                        return;
+                    }
                     if (evenIfStopped || active) {
                         File again = WallpaperRotation.pick(playable(), next.getName(), order, random);
                         if (again != null) load(again, evenIfStopped, shown);
@@ -313,9 +324,17 @@ final class WallpaperPlayer {
             options.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(file.getPath(), options);
             int width = options.outWidth, height = options.outHeight;
-            if (width <= 0 || height <= 0) return null;
+            if (width <= 0 || height <= 0) {
+                Log.w("TvHome.Wallpaper", "decode bounds failed for " + file.getName()
+                        + " (" + file.length() + " B, " + width + "x" + height + ")");
+                return null;
+            }
             int sample = WallpaperSize.sampleSize(width, height, this.width, this.height);
-            if (!WallpaperSize.accepted(width / sample, height / sample)) return null;
+            if (!WallpaperSize.accepted(width / sample, height / sample)) {
+                Log.w("TvHome.Wallpaper", "decode refused " + file.getName() + " as too large after sample "
+                        + sample + " (" + width + "x" + height + ")");
+                return null;
+            }
             options.inJustDecodeBounds = false;
             options.inSampleSize = sample;
             int[] scale = WallpaperSize.coverScale(width / sample, height / sample, this.width, this.height);
@@ -327,15 +346,15 @@ final class WallpaperPlayer {
             options.inPreferredConfig = bitmapConfig;
             options.inMutable = dimColor != 0;
             Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), options);
-            if (decoded == null) return null;
+            if (decoded == null) {
+                Log.w("TvHome.Wallpaper", "decodeFile returned null for " + file.getName());
+                return null;
+            }
             if (dimColor != 0) new Canvas(decoded).drawColor(dimColor);
-            // One copy in GPU memory instead of a software bitmap plus its texture; the decode stays off the UI
-            // thread for rotations, and Home's return no longer uploads 4-8 MB to the GPU.
-            Bitmap gpu = decoded.copy(Bitmap.Config.HARDWARE, false);
-            if (gpu == null) return decoded;
-            decoded.recycle();
-            return gpu;
+            // Software bitmap: a HARDWARE copy was invisible on some Android 11 TVs, so Home showed only the glow.
+            return decoded;
         } catch (Exception | OutOfMemoryError failure) {
+            Log.w("TvHome.Wallpaper", "decode threw for " + file.getName() + ": " + failure);
             return null;
         }
     }

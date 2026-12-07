@@ -37,4 +37,18 @@ public class NowPlayingBarTest {
         assertFalse(NowPlayingBar.isFlat(0f, 0f, 0f, 1.1f, 1f));
         assertFalse(NowPlayingBar.isFlat(0f, 0f, 0f, 1f, 0.9f));
     }
+
+    @Test
+    public void timestampsSitBelowTheBarAlignedToItsEnds() {
+        NowPlayingBar.Layout bar = NowPlayingBar.layout(960, 80, 2f, 0.5f);
+        NowPlayingBar.Times times = NowPlayingBar.times(bar, 2f, 180_000);
+        assertTrue("elapsed must sit under the bar", times.elapsedTop >= bar.bottom);
+        assertTrue("duration must sit under the bar", times.durationTop >= bar.bottom);
+        assertEquals(bar.left, times.elapsedLeft, 0.01f);
+        assertEquals(bar.right, times.durationRight, 0.01f);
+        assertTrue(times.durationVisible);
+        assertFalse(NowPlayingBar.times(bar, 2f, 0).durationVisible);
+        assertFalse(NowPlayingBar.times(bar, 2f, -1).durationVisible);
+        assertTrue(NowPlayingBar.isFlat(0f, 0f, 0f, 1f, 1f));
+    }
 }

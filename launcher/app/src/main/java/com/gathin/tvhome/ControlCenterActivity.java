@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.app.PendingIntent;
-import android.app.SearchManager;
 import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothClass;
@@ -322,7 +321,7 @@ public final class ControlCenterActivity extends Activity {
         });
         screensaverTile.set(R.drawable.ic_cc_moon, false, getString(R.string.cc_screensaver_hint));
 
-        circle(R.id.btnSearch, new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH));
+        circleSearch(R.id.btnSearch);
         circle(R.id.btnAccessibility, SystemSettings.intent(this, Settings.ACTION_ACCESSIBILITY_SETTINGS));
         circle(R.id.btnDisplay, SystemSettings.intent(this, Settings.ACTION_SOUND_SETTINGS));
         circle(R.id.btnSettings, SystemSettings.intent(this, Settings.ACTION_SETTINGS));
@@ -402,6 +401,32 @@ public final class ControlCenterActivity extends Activity {
             lift(v, focused, 1.1f);
         });
         button.setOnClickListener(v -> open(target));
+    }
+
+    /** Search: Assist, then Katniss, then global / long-press / web. Toast only if every one fails. */
+    private void circleSearch(int id) {
+        ImageView button = findViewById(id);
+        FrostDrawable glass = glass(26);
+        button.setBackground(glass);
+        button.setColorFilter(WHITE);
+        button.setOnFocusChangeListener((v, focused) -> {
+            glass.setFocused(focused);
+            button.setColorFilter(focused ? DARK : WHITE);
+            lift(v, focused, 1.1f);
+        });
+        button.setOnClickListener(v -> {
+            PackageManager pm = getPackageManager();
+            boolean started = SearchLaunch.start(
+                    intent -> {
+                        try {
+                            return pm.resolveActivity(intent, 0) != null;
+                        } catch (RuntimeException e) {
+                            return false;
+                        }
+                    },
+                    intent -> startActivity(intent));
+            if (!started) Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
+        });
     }
 
     @Override
@@ -627,27 +652,22 @@ public final class ControlCenterActivity extends Activity {
         if (!title.contentEquals(npTitle.getText())) npTitle.setText(title);
         if (!artist.contentEquals(npArtist.getText())) npArtist.setText(artist);
 
-        String key = title + '\n' + artist;
+        String uri = MediaSessions.artUri(meta);
+        Bitmap cover = MediaSessions.bitmapArt(meta);
+        String key = title + '\n' + artist + '\n' + (cover != null) + '\n' + (uri == null ? "" : uri);
         if (!key.equals(npArtKey)) {
             npArtKey = key;
-            Bitmap cover = MediaSessions.artwork(this, meta);
-            npArt.clearColorFilter();
             if (cover != null) {
-                npArt.setImageBitmap(cover);
-                npArt.setBackground(null);
-                npArt.setPadding(0, 0, 0, 0);
+                showCover(cover);
+            } else if (uri != null) {
+                final String forKey = key;
+                MediaSessions.decodeUriAsync(this, uri, handler, decoded -> {
+                    if (!forKey.equals(npArtKey)) return;
+                    if (decoded != null) showCover(decoded);
+                    else showAppIconArt();
+                });
             } else {
-                // No artwork: the app's icon on a dark square.
-                try {
-                    npArt.setImageDrawable(getPackageManager().getApplicationIcon(controller.getPackageName()));
-                } catch (PackageManager.NameNotFoundException e) {
-                    npArt.setImageDrawable(null);
-                }
-                GradientDrawable plate = new GradientDrawable();
-                plate.setColor(0xFF2C2C30);
-                npArt.setBackground(plate);
-                int pad = Math.round(10 * density);
-                npArt.setPadding(pad, pad, pad, pad);
+                showAppIconArt();
             }
         }
 
@@ -673,6 +693,32 @@ public final class ControlCenterActivity extends Activity {
         updateProgress();
         handler.removeCallbacks(progress);
         if (playing && !isFinishing()) handler.postDelayed(progress, PROGRESS_MS);
+    }
+
+    private void showCover(Bitmap cover) {
+        npArt.clearColorFilter();
+        npArt.setImageBitmap(cover);
+        npArt.setBackground(null);
+        npArt.setPadding(0, 0, 0, 0);
+    }
+
+    /** App icon only when the session has no track art. */
+    private void showAppIconArt() {
+        npArt.clearColorFilter();
+        try {
+            if (controller != null) {
+                npArt.setImageDrawable(getPackageManager().getApplicationIcon(controller.getPackageName()));
+            } else {
+                npArt.setImageDrawable(null);
+            }
+        } catch (PackageManager.NameNotFoundException e) {
+            npArt.setImageDrawable(null);
+        }
+        GradientDrawable plate = new GradientDrawable();
+        plate.setColor(0xFF2C2C30);
+        npArt.setBackground(plate);
+        int pad = Math.round(10 * density);
+        npArt.setPadding(pad, pad, pad, pad);
     }
 
     /**

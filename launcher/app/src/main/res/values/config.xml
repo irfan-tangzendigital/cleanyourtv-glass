@@ -333,10 +333,10 @@
          shrink to fit from 5 up (about 144dp at 5, 117dp at 6 on a 1080p TV). -->
     <integer name="columns">5</integer>
 
-    <!-- While an app plays media (Spotify, YouTube Music...), Home shows it: the artwork blurred over the whole screen,
-         the track and its controls above the dock, and the Glass Current progress ribbon; Listen opens a full-screen
-         view. Needs notification access for MediaListener, which only unlocks the media sessions:
-         cmd notification allow_listener com.gathin.tvhome/com.gathin.tvhome.MediaListener -->
+    <!-- While an app plays media (Spotify, YouTube Music...), Home shows it: a light wash of the track colour over
+         the wallpaper (the photo stays visible), the track and its controls under the clock, and a straight progress
+         bar; Listen opens a full-screen view. Needs notification access for MediaListener, which only unlocks the
+         media sessions: cmd notification allow_listener com.gathin.tvhome/com.gathin.tvhome.MediaListener -->
     <bool name="now_playing">true</bool>
 
     <!-- Liquid Glass, as on tvOS 26: the dock band and the pills at rest show the wallpaper or the artwork through
