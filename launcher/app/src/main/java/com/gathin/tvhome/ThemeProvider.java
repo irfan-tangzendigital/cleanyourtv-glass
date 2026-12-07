@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 
 /**
  * Lets tools/theme.sh write the theme files into {@link Config#dir} on firmware where the adb shell is
@@ -38,9 +39,15 @@ public class ThemeProvider extends ContentProvider {
         File f = file(uri);
         if (mode.contains("w")) {
             String path = ThemeFiles.path(uri.getPathSegments());
-            return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_WRITE_ONLY
-                    | ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_TRUNCATE,
-                    new Handler(Looper.getMainLooper()), e -> ThemeReload.notify(getContext(), path));
+            try {
+                return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_WRITE_ONLY
+                        | ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_TRUNCATE,
+                        new Handler(Looper.getMainLooper()), e -> ThemeReload.notify(getContext(), path));
+            } catch (IOException e) {
+                FileNotFoundException missing = new FileNotFoundException(String.valueOf(uri));
+                missing.initCause(e);
+                throw missing;
+            }
         }
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
     }
