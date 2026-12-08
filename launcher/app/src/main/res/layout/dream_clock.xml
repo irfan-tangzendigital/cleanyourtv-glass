@@ -64,30 +64,12 @@
             android:letterSpacing="0.14"
             android:textAllCaps="true" />
 
-        <LinearLayout
+        <include
             android:id="@+id/dreamWeather"
-            android:layout_width="wrap_content"
+            layout="@layout/weather_card"
+            android:layout_width="320dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:visibility="gone">
-
-            <ImageView
-                android:id="@+id/dreamWeatherIcon"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_marginEnd="10dp"
-                android:importantForAccessibility="no" />
-
-            <TextView
-                android:id="@+id/dreamWeatherText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#E6FFFFFF"
-                android:textSize="18sp"
-                android:fontFamily="@string/font_regular"
-                android:letterSpacing="0.06" />
-        </LinearLayout>
+            android:layout_marginTop="18dp"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

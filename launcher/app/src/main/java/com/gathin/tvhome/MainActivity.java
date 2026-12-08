@@ -474,7 +474,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             try {
                 double lat = Double.parseDouble(getString(R.string.weather_latitude).trim());
                 double lon = Double.parseDouble(getString(R.string.weather_longitude).trim());
-                widgets = new Widgets(this, widgetRow, lat, lon, getString(R.string.weather_timezone));
+                widgets = new Widgets(this, widgetRow, lat, lon, getString(R.string.weather_timezone),
+                        getString(R.string.weather_place));
             } catch (NumberFormatException e) {
                 widgetRow.setVisibility(View.GONE);
             }
@@ -1361,9 +1362,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        // HOME is handled by InputKeyService. A leaked down or up must not click Settings,
-        // Control Center, or the top-menu gear (the bedroom-TV double-handling).
-        if (event.getKeyCode() == KeyEvent.KEYCODE_HOME) return true;
         if (nowPlaying != null && nowPlaying.dispatchKey(event)) return true;
         if (handleSettingsKey(event)) return true;
         if (tileMenuEnabled && !reordering && openPopup == null && cardPrompt == null

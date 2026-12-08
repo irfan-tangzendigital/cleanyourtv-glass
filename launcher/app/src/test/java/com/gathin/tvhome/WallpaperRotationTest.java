@@ -95,6 +95,16 @@ public class WallpaperRotationTest {
     }
 
     @Test
+    public void currentPrefersTheSavedRotationName() {
+        List<File> collection = Arrays.asList(new File("a.jpg"), new File("b.webp"), new File("c.gif"));
+        File single = new File("wallpaper.jpg");
+        assertEquals("b.webp", WallpaperRotation.current(collection, single, "b.webp").getName());
+        assertEquals("a.jpg", WallpaperRotation.current(collection, single, "gone.jpg").getName());
+        assertEquals("wallpaper.jpg", WallpaperRotation.current(Collections.emptyList(), single, "").getName());
+        assertNull(WallpaperRotation.current(Collections.emptyList(), null, "a.jpg"));
+    }
+
+    @Test
     public void anOnTvPickReplacesTheRotation() {
         List<File> collection = Arrays.asList(new File("a.jpg"), new File("b.jpg"), new File("c.jpg"));
         File single = new File("wallpaper.jpg");

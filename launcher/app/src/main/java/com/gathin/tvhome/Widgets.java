@@ -14,11 +14,12 @@ final class Widgets {
     private final LinearLayout row;
     private final List<HomeWidget> items = new ArrayList<>();
 
-    Widgets(Context context, LinearLayout row, double latitude, double longitude, String timezone) {
+    Widgets(Context context, LinearLayout row, double latitude, double longitude, String timezone,
+            String place) {
         this.row = row;
         row.setFocusable(false);
         row.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        items.add(new WeatherWidget(context, latitude, longitude, timezone));
+        items.add(new WeatherWidget(context, latitude, longitude, timezone, place));
         for (HomeWidget w : items) {
             row.addView(w.view(), new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -38,6 +39,7 @@ final class Widgets {
     static Weather.Snapshot cachedWeather(Context context) {
         android.content.SharedPreferences p = context.getSharedPreferences(Weather.PREFS, Context.MODE_PRIVATE);
         Weather.Snapshot snap = Weather.parse(p.getString(Weather.KEY_JSON, null), p.getLong(Weather.KEY_AT, 0));
-        return Weather.fresh(snap, System.currentTimeMillis()) ? snap : null;
+        if (!Weather.fresh(snap, System.currentTimeMillis())) return null;
+        return snap.withAqi(Weather.parseAqi(p.getString(Weather.KEY_AQ, null)));
     }
 }

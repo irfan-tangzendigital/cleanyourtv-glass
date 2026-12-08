@@ -25,17 +25,19 @@ public class HomeOverrideTest {
         assertTrue(HomeOverride.shouldLaunch(HomeOverride.ACTION_UP, false, 1_000, 1_120, TIMEOUT));
         assertFalse(HomeOverride.consume(false));
         assertFalse(HomeOverride.consumeDown(false));
+        assertFalse(HomeOverride.consumeDown(true));
         assertFalse(HomeOverride.consumeUp(false, false));
+        assertFalse(HomeOverride.consumeUp(true, false));
     }
 
     @Test
-    public void longPressPassesThrough() {
+    public void longPressPassesThroughToLauncherxEvenWhenGlassIsInFront() {
         assertFalse(HomeOverride.shouldLaunch(HomeOverride.ACTION_UP, false, 1_000, 1_400, TIMEOUT));
         assertFalse(HomeOverride.consume(false));
         assertEquals(HomeOverride.PASS, HomeOverride.decision(false, true));
         assertEquals(HomeOverride.PASS, HomeOverride.decision(false, false));
-        assertFalse(HomeOverride.consumeDown(false));
-        assertFalse(HomeOverride.consumeUp(false, false));
+        assertFalse(HomeOverride.consumeDown(true));
+        assertFalse(HomeOverride.consumeUp(true, false));
     }
 
     @Test
@@ -54,30 +56,8 @@ public class HomeOverrideTest {
         assertEquals(HomeOverride.RESET, HomeOverride.withLaunch(want, true));
         assertTrue(HomeOverride.consume(HomeOverride.withLaunch(want, true)));
         assertEquals(HomeOverride.PASS, HomeOverride.withLaunch(want, false));
-        assertTrue(HomeOverride.consumeDown(true));
         assertTrue(HomeOverride.consumeUp(true, true));
-        // Down was consumed: up stays consumed even if startActivity threw (accessibility symmetry).
-        assertTrue(HomeOverride.consumeUp(true, false));
-    }
-
-    @Test
-    public void resetFromALowerRowDoesNotOpenTheSidebar() {
-        assertTrue(HomeOverride.shouldLaunch(HomeOverride.ACTION_UP, false, 1_000, 1_120, TIMEOUT));
-        int want = HomeOverride.decision(true, true);
-        assertEquals(HomeOverride.RESET, want);
-        assertFalse(HomeOverride.opensSidebar(want));
-        assertFalse(HomeOverride.opensSidebarFromLowerRow());
-        assertTrue(HomeOverride.consumeDown(true));
-        assertTrue(HomeOverride.consumeUp(true, true));
-        assertTrue(HomeOverride.swallowHomeInActivity());
-    }
-
-    @Test
-    public void downIsConsumedOnlyWhenGlassIsInFront() {
-        assertTrue(HomeOverride.consumeDown(true));
-        assertFalse(HomeOverride.consumeDown(false));
-        assertTrue(HomeOverride.consumeUp(false, true));
-        assertFalse(HomeOverride.consumeUp(false, false));
+        assertFalse(HomeOverride.consumeUp(true, false));
     }
 
     @Test

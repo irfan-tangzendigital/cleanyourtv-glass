@@ -253,12 +253,22 @@ public final class ControlCenterActivity extends Activity {
     private static ControlCenterActivity current;
 
     /**
-     * Opens the panel, or closes it when it is already up (Home held again). With liquid_glass on, InputKeyService
-     * first takes the screenshot its glass bends (ScreenGlass), which adds a few frames before it appears.
+     * Top-bar button: open the panel, or bring it forward so onNewIntent can close it. HOME-hold uses
+     * {@link #open} and never this, so a race cannot toggle it shut.
      */
     static void toggle(Context context) {
+        if (shown) {
+            start(context);
+            return;
+        }
+        open(context);
+    }
+
+    /** Open only. A HOME-hold race must not close a panel that is already up. */
+    static void open(Context context) {
+        if (shown) return;
         InputKeyService keys = InputKeyService.running;
-        if (!shown && keys != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        if (keys != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && context.getResources().getBoolean(R.bool.liquid_glass)) {
             keys.capture(() -> start(context));
         } else {

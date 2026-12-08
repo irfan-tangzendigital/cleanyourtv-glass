@@ -11,6 +11,7 @@ import android.hardware.HardwareBuffer;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Display;
 import android.view.KeyEvent;
 import android.view.ViewConfiguration;
@@ -29,13 +30,12 @@ import java.util.Map;
  * input_key_keycodes (config.xml or a theme) open the input switcher the same way, and app_keys start an app (a
  * YouTube button that only the stock launcher answered).
  *
- * A short HOME starts Glass (launcherx stays the system home). When Glass is already in front,
- * both the down and the up are consumed so Home never clicks Settings or Control Center; that
- * start resets Home (close panels, first tile). When another app is in front, down still passes
- * and up is consumed only after that start succeeds; a failed start, a throw, or a long-press
- * HOME passes through so launcherx still gets Home. A long-press HOME is also watched for the
- * Control Center. Any exception in onKeyEvent returns false. Opt-in: INPUT_KEY_SERVICE=1
- * build-and-install.sh (or -InputKeyService on Windows).
+ * A short HOME starts Glass (launcherx stays the system home). Down is never consumed, so a
+ * long HOME still reaches launcherx, including while Glass is in front. A short up resets Home
+ * (close panels, first tile) and is posted so the hold timer is cleared first. home_hold_panel
+ * opens Control Center only on a genuine hold while another app is in front. Any exception in
+ * onKeyEvent returns false. Opt-in: INPUT_KEY_SERVICE=1 build-and-install.sh
+ * (or -InputKeyService on Windows).
  */
 public class InputKeyService extends AccessibilityService {
 
@@ -59,8 +59,14 @@ public class InputKeyService extends AccessibilityService {
     private GamepadPassthrough gamepads;
     /** home_hold_panel: a held Home opens the Control Center; a short press opens Glass. */
     private boolean homeHoldPanel;
+    private final HomeHold homeHold = new HomeHold();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable openControlCenter = () -> ControlCenterActivity.toggle(this);
+    private final Runnable openControlCenter = () -> {
+        if (!homeHold.shouldOpen(SystemClock.uptimeMillis(), MainActivity.inFront, RemoteKeys.HOLD_MS)) {
+            return;
+        }
+        ControlCenterActivity.open(this);
+    };
     /** ACTION_SCREEN_ON is not a manifest broadcast; registered here while the helper is bound. */
     private BroadcastReceiver screenOn;
 
@@ -126,15 +132,13 @@ public class InputKeyService extends AccessibilityService {
     }
 
     /**
-     * DPAD, BACK and ENTER always pass through. Short HOME launches Glass. Glass in front: down
-     * and up are both consumed. Another app in front: consumed only after a successful start.
-     * Mapped buttons (YouTube) and the Input key are consumed only when this helper is sure they
-     * are its own.
+     * DPAD, BACK and ENTER always pass through. Short HOME launches Glass and is consumed on up.
+     * Down and a long HOME pass through so launcherx still gets Home. Mapped buttons (YouTube)
+     * and the Input key are consumed only when this helper is sure they are its own.
      */
     private boolean filterKey(KeyEvent event) {
         int code = event.getKeyCode();
         if (code == KeyEvent.KEYCODE_HOME) {
-            if (homeHoldPanel) watchHomeHold(event);
             return onHome(event);
         }
         if (KeyFilter.passthrough(code)) return false;
@@ -156,42 +160,41 @@ public class InputKeyService extends AccessibilityService {
     }
 
     /**
-     * Short HOME: start Glass. Glass already in front: consume down and up (reset, never a sidebar).
-     * Another app in front: consume up only if that start returned. Long press, canceled, or a throw
-     * while another app is in front leaves the key for launcherx.
+     * Short HOME: clear the hold timer, then post the Glass reset so startActivity does not run
+     * on this key callback. Long press, canceled, or a throw leaves the key for launcherx.
      */
     private boolean onHome(KeyEvent event) {
         boolean inFront = MainActivity.inFront;
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() == 0) {
+                homeHold.onDown(event.getDownTime());
+                handler.removeCallbacks(openControlCenter);
+                // While Glass is in front a long HOME goes to launcherx, not Control Center.
+                if (homeHoldPanel && !inFront) {
+                    handler.postDelayed(openControlCenter, RemoteKeys.HOLD_MS);
+                }
+            }
             return HomeOverride.consumeDown(inFront);
         }
-        boolean should = HomeOverride.shouldLaunch(event.getAction(), event.isCanceled(), event.getDownTime(),
+        handler.removeCallbacks(openControlCenter);
+        boolean canceled = event.isCanceled();
+        if (canceled) homeHold.onCancel();
+        else homeHold.onUp();
+        boolean should = HomeOverride.shouldLaunch(event.getAction(), canceled, event.getDownTime(),
                 event.getEventTime(), ViewConfiguration.getLongPressTimeout());
-        int want = HomeOverride.decision(should, inFront);
-        boolean launched = false;
-        if (want != HomeOverride.PASS) {
-            launched = HomeOverride.startGlass(this, true);
+        if (homeHold.shouldDismissOnUp(should)) {
+            handler.post(() -> {
+                ControlCenterActivity.dismissIfShown();
+                HomeOverride.startGlass(this, true);
+            });
+            return HomeOverride.consumeUp(inFront, true);
         }
-        return HomeOverride.consumeUp(inFront, launched);
-    }
-
-    /**
-     * home_hold_panel: watch HOME without consuming the long press, so the firmware still gets it.
-     * Key repeats never reach an accessibility filter, so a timer started on the press opens the Control
-     * Center after HOLD_MS. Cleared on up, unbind, interrupt and destroy, and never left armed across a rebind.
-     */
-    private void watchHomeHold(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            if (event.getRepeatCount() > 0) return;
-            handler.removeCallbacks(openControlCenter);
-            handler.postDelayed(openControlCenter, RemoteKeys.HOLD_MS);
-        } else if (event.getAction() == KeyEvent.ACTION_UP) {
-            handler.removeCallbacks(openControlCenter);
-        }
+        return HomeOverride.consumeUp(inFront, false);
     }
 
     private void clearHomeHold() {
         handler.removeCallbacks(openControlCenter);
+        homeHold.onUnbind();
     }
 
     /**

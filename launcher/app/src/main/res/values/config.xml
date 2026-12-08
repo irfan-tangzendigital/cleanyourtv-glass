@@ -415,6 +415,8 @@
     <string name="weather_latitude" translatable="false">1.29</string>
     <string name="weather_longitude" translatable="false">103.85</string>
     <string name="weather_timezone" translatable="false">Asia/Singapore</string>
+    <!-- Place name on the weather card (Open-Meteo has no reverse-geocode). -->
+    <string name="weather_place" translatable="false">Singapore</string>
     <!-- Tiny weather row on Home (Open-Meteo, INTERNET). Off hides it. -->
     <bool name="weather_widget">true</bool>
 

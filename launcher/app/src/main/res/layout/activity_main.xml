@@ -392,13 +392,14 @@
             android:clipChildren="false"
             android:clipToPadding="false" />
 
-        <!-- Home widgets (weather). Not focusable; tiles keep the d-pad. GONE when empty. -->
+        <!-- Home widgets (compact weather card). Not focusable; tiles keep the d-pad. GONE when empty. -->
         <LinearLayout
             android:id="@+id/widgetRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal"
-            android:gravity="center_vertical"
+            android:gravity="start|center_vertical"
             android:focusable="false"
             android:descendantFocusability="blocksDescendants" />
 

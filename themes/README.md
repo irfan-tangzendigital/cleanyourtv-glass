@@ -133,6 +133,7 @@ A new key needs one there in the same pull request.
 | `weather_latitude` | string, config.xml only | Decimal latitude for that Open-Meteo forecast (`1.29` here, Singapore). Separate from the sky's place |
 | `weather_longitude` | string, config.xml only | Decimal longitude for that Open-Meteo forecast (`103.85` here) |
 | `weather_timezone` | string, config.xml only | IANA timezone for that Open-Meteo forecast (`Asia/Singapore` here). Not read from a theme |
+| `weather_place` | string, config.xml only | Place name on the frosted weather card (`Singapore` here). Open-Meteo has no reverse-geocode; the card is hidden when there is no forecast |
 | `cinematic_home` | bool | Cinematic top shelf: the focused dock app's artwork, softened, fills the top of the screen in its colour, with a larger name, "Last opened" (apps opened from Home), dock position dots, a focus glow in the app's colour and a translucent dock band; off by default |
 | `cinematic_dots` | bool | With `cinematic_home`, the dock position dots under the app's name (`true` by default); `false` leaves them out |
 | `cinematic_white_focus` | bool | With `cinematic_home`, the focus highlight stays white on the dock instead of taking the focused app's colour (`false` by default); `app_glow` still colours every tile |

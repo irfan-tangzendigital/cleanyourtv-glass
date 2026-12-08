@@ -1,5 +1,7 @@
 package com.gathin.tvhome;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -12,8 +14,22 @@ final class Weather {
     static final long CACHE_MS = 3 * 60 * 60_000L;
     static final String PREFS = "weather";
     static final String KEY_JSON = "json";
+    static final String KEY_AQ = "aq";
     static final String KEY_AT = "at";
     static final String DEFAULT_TIMEZONE = "Asia/Singapore";
+    static final int HOURS = 5;
+
+    static final class Hour {
+        final String label;
+        final int tempC;
+        final int code;
+
+        Hour(String label, int tempC, int code) {
+            this.label = label;
+            this.tempC = tempC;
+            this.code = code;
+        }
+    }
 
     static final class Snapshot {
         final int tempC;
@@ -21,13 +37,37 @@ final class Weather {
         final int highC;
         final int lowC;
         final long fetchedAt;
+        final boolean day;
+        final String observedAt;
+        final Integer windKmh;
+        final Integer humidityPct;
+        final Integer visibilityKm;
+        final Integer usAqi;
+        final Hour[] hours;
 
         Snapshot(int tempC, int code, int highC, int lowC, long fetchedAt) {
+            this(tempC, code, highC, lowC, fetchedAt, true, null, null, null, null, null, new Hour[0]);
+        }
+
+        Snapshot(int tempC, int code, int highC, int lowC, long fetchedAt, boolean day, String observedAt,
+                 Integer windKmh, Integer humidityPct, Integer visibilityKm, Integer usAqi, Hour[] hours) {
             this.tempC = tempC;
             this.code = code;
             this.highC = highC;
             this.lowC = lowC;
             this.fetchedAt = fetchedAt;
+            this.day = day;
+            this.observedAt = observedAt;
+            this.windKmh = windKmh;
+            this.humidityPct = humidityPct;
+            this.visibilityKm = visibilityKm;
+            this.usAqi = usAqi;
+            this.hours = hours == null ? new Hour[0] : hours;
+        }
+
+        Snapshot withAqi(Integer aqi) {
+            return new Snapshot(tempC, code, highC, lowC, fetchedAt, day, observedAt,
+                    windKmh, humidityPct, visibilityKm, aqi, hours);
         }
     }
 
@@ -38,18 +78,29 @@ final class Weather {
         String tz = timezone == null || timezone.isEmpty() ? DEFAULT_TIMEZONE : timezone;
         return String.format(Locale.ROOT,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f"
-                        + "&current=temperature_2m,weather_code"
+                        + "&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m,is_day"
+                        + "&hourly=temperature_2m,weather_code,visibility&forecast_hours=6"
                         + "&daily=temperature_2m_max,temperature_2m_min&timezone=%s",
                 latitude, longitude, tz);
+    }
+
+    static String aqUrl(double latitude, double longitude) {
+        return String.format(Locale.ROOT,
+                "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%.2f&longitude=%.2f&current=us_aqi",
+                latitude, longitude);
     }
 
     /** Current temp, WMO code and today's high/low, or null when the body is not a forecast. */
     static Snapshot parse(String json, long fetchedAt) {
         if (json == null) return null;
         int currentAt = json.indexOf("\"current\"");
+        int hourlyAt = json.indexOf("\"hourly\"");
         int dailyAt = json.indexOf("\"daily\"");
         if (currentAt < 0) return null;
-        String current = json.substring(currentAt, dailyAt > currentAt ? dailyAt : json.length());
+        int currentEnd = json.length();
+        if (hourlyAt > currentAt) currentEnd = Math.min(currentEnd, hourlyAt);
+        if (dailyAt > currentAt) currentEnd = Math.min(currentEnd, dailyAt);
+        String current = json.substring(currentAt, currentEnd);
         Double temp = numberAfter(current, "temperature_2m");
         Double code = numberAfter(current, "weather_code");
         if (temp == null || code == null) return null;
@@ -61,7 +112,28 @@ final class Weather {
             if (max != null) high = (int) Math.round(max);
             if (min != null) low = (int) Math.round(min);
         }
-        return new Snapshot((int) Math.round(temp), (int) Math.round(code), high, low, fetchedAt);
+        Integer wind = roundOrNull(numberAfter(current, "wind_speed_10m"));
+        Integer humidity = roundOrNull(numberAfter(current, "relative_humidity_2m"));
+        Double isDay = numberAfter(current, "is_day");
+        boolean day = isDay == null || isDay >= 0.5;
+        String observedAt = hm(stringAfter(current, "time"));
+        Hour[] hours = new Hour[0];
+        Integer visibilityKm = null;
+        if (hourlyAt >= 0) {
+            int hourlyEnd = dailyAt > hourlyAt ? dailyAt : json.length();
+            String hourly = json.substring(hourlyAt, hourlyEnd);
+            hours = sliceHours(hourly, stringAfter(current, "time"), HOURS);
+            visibilityKm = visibilityKm(hourly);
+        }
+        return new Snapshot((int) Math.round(temp), (int) Math.round(code), high, low, fetchedAt,
+                day, observedAt, wind, humidity, visibilityKm, null, hours);
+    }
+
+    static Integer parseAqi(String json) {
+        if (json == null) return null;
+        int currentAt = json.indexOf("\"current\"");
+        if (currentAt < 0) return null;
+        return roundOrNull(numberAfter(json.substring(currentAt), "us_aqi"));
     }
 
     static boolean fresh(Snapshot snap, long now) {
@@ -92,14 +164,30 @@ final class Weather {
         }
     }
 
-    /** sun, cloud, rain, snow, storm or fog — for the widget/clock icon. */
+    /** sun, moon, cloud, rain, snow, storm or fog — for the widget/clock icon. */
     static String icon(int code) {
+        return icon(code, true);
+    }
+
+    static String icon(int code, boolean day) {
         if (code == 45 || code == 48) return "fog";
         if (code >= 95) return "storm";
         if ((code >= 71 && code <= 77) || code == 85 || code == 86) return "snow";
         if (code >= 51) return "rain";
         if (code >= 2) return "cloud";
-        return "sun";
+        return day ? "sun" : "moon";
+    }
+
+    static int iconRes(int code, boolean day) {
+        switch (icon(code, day)) {
+            case "moon": return R.drawable.ic_wx_moon;
+            case "cloud": return R.drawable.ic_wx_cloud;
+            case "rain": return R.drawable.ic_wx_rain;
+            case "snow": return R.drawable.ic_wx_snow;
+            case "storm": return R.drawable.ic_wx_storm;
+            case "fog": return R.drawable.ic_wx_fog;
+            default: return R.drawable.ic_wx_sun;
+        }
     }
 
     static String line(Snapshot snap) {
@@ -107,8 +195,15 @@ final class Weather {
         return snap.tempC + "°  " + label(snap.code) + "  " + snap.highC + "°/" + snap.lowC + "°";
     }
 
+    static String conditionLine(Snapshot snap) {
+        if (snap == null) return "";
+        String cond = label(snap.code);
+        if (snap.observedAt == null || snap.observedAt.isEmpty()) return cond;
+        return cond + " · " + snap.observedAt;
+    }
+
     static int iconColor(String kind) {
-        if ("sun".equals(kind)) return 0xFFFFC14A;
+        if ("sun".equals(kind) || "moon".equals(kind)) return 0xFFFFC14A;
         if ("rain".equals(kind)) return 0xFF6EC1FF;
         if ("snow".equals(kind)) return 0xFFE8F4FF;
         if ("storm".equals(kind)) return 0xFFB388FF;
@@ -116,10 +211,49 @@ final class Weather {
         return 0xFFC5CDD6;
     }
 
-    /** True for every kind {@link WeatherIcon} draws as a glyph, not a plain oval. */
+    /** True for every kind that has a vector drawable (ic_wx_*). */
     static boolean hasGlyph(String kind) {
-        return "sun".equals(kind) || "cloud".equals(kind) || "rain".equals(kind)
+        return "sun".equals(kind) || "moon".equals(kind) || "cloud".equals(kind) || "rain".equals(kind)
                 || "snow".equals(kind) || "storm".equals(kind) || "fog".equals(kind);
+    }
+
+    static Hour[] sliceHours(String hourly, String currentTime, int count) {
+        String[] times = stringsArray(hourly, "time");
+        double[] temps = numbersArray(hourly, "temperature_2m");
+        double[] codes = numbersArray(hourly, "weather_code");
+        if (times.length == 0 || temps.length == 0 || codes.length == 0) return new Hour[0];
+        int start = 0;
+        if (currentTime != null) {
+            for (int i = 0; i < times.length; i++) {
+                if (times[i].compareTo(currentTime) <= 0) start = i + 1;
+            }
+        }
+        List<Hour> out = new ArrayList<>();
+        int n = Math.min(times.length, Math.min(temps.length, codes.length));
+        for (int i = start; i < n && out.size() < count; i++) {
+            String label = hm(times[i]);
+            if (label.length() >= 2) label = label.substring(0, 2);
+            out.add(new Hour(label, (int) Math.round(temps[i]), (int) Math.round(codes[i])));
+        }
+        return out.toArray(new Hour[0]);
+    }
+
+    private static Integer visibilityKm(String hourly) {
+        double[] vis = numbersArray(hourly, "visibility");
+        if (vis.length == 0) return null;
+        double metres = vis[0];
+        return (int) Math.round(metres >= 100 ? metres / 1000.0 : metres);
+    }
+
+    static String hm(String iso) {
+        if (iso == null) return "";
+        int t = iso.indexOf('T');
+        if (t < 0 || t + 6 > iso.length()) return "";
+        return iso.substring(t + 1, t + 6);
+    }
+
+    private static Integer roundOrNull(Double value) {
+        return value == null ? null : (int) Math.round(value);
     }
 
     private static Double numberAfter(String json, String key) {
@@ -146,5 +280,71 @@ final class Weather {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    private static String stringAfter(String json, String key) {
+        int at = json.indexOf("\"" + key + "\"");
+        if (at < 0) return null;
+        int colon = json.indexOf(':', at + key.length() + 2);
+        if (colon < 0) return null;
+        int q = json.indexOf('"', colon + 1);
+        if (q < 0) return null;
+        int end = json.indexOf('"', q + 1);
+        if (end < 0) return null;
+        return json.substring(q + 1, end);
+    }
+
+    static double[] numbersArray(String json, String key) {
+        String body = arrayBody(json, key);
+        if (body == null) return new double[0];
+        List<Double> values = new ArrayList<>();
+        int i = 0;
+        while (i < body.length()) {
+            char c = body.charAt(i);
+            if (c == '-' || c == '.' || (c >= '0' && c <= '9')) {
+                int end = i + 1;
+                while (end < body.length()) {
+                    char d = body.charAt(end);
+                    if ((d >= '0' && d <= '9') || d == '.' || d == '-') end++;
+                    else break;
+                }
+                try {
+                    values.add(Double.parseDouble(body.substring(i, end)));
+                } catch (NumberFormatException ignored) {
+                }
+                i = end;
+            } else {
+                i++;
+            }
+        }
+        double[] out = new double[values.size()];
+        for (int n = 0; n < values.size(); n++) out[n] = values.get(n);
+        return out;
+    }
+
+    static String[] stringsArray(String json, String key) {
+        String body = arrayBody(json, key);
+        if (body == null) return new String[0];
+        List<String> values = new ArrayList<>();
+        int i = 0;
+        while (i < body.length()) {
+            int q = body.indexOf('"', i);
+            if (q < 0) break;
+            int end = body.indexOf('"', q + 1);
+            if (end < 0) break;
+            values.add(body.substring(q + 1, end));
+            i = end + 1;
+        }
+        return values.toArray(new String[0]);
+    }
+
+    private static String arrayBody(String json, String key) {
+        int at = json.indexOf("\"" + key + "\"");
+        if (at < 0) return null;
+        int bracket = json.indexOf('[', at + key.length() + 2);
+        if (bracket < 0) return null;
+        int end = json.indexOf(']', bracket + 1);
+        if (end < 0) return null;
+        return json.substring(bracket + 1, end);
     }
 }

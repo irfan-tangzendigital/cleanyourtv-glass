@@ -14,15 +14,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.View;
-import android.widget.ImageView;
-import android.widget.TextView;
 
 import java.io.File;
 import java.util.Random;
 
 /**
- * The clock screensaver's scene (layout dream_clock): the clock and date centred on the screen over a
- * slow ambient glow. Weather from the Home cache sits under the date when there is any. Shared by
+ * The clock screensaver's scene (layout dream_clock): the clock and date centred on the screen over
+ * Home's current wallpaper. A frosted weather card sits under the date when there is any. Shared by
  * ClockDream (the system screensaver) and ClockActivity (Home left idle).
  */
 final class ClockScene {
@@ -39,8 +37,7 @@ final class ClockScene {
     private final View content;
     private final View ambient;
     private final View weatherRow;
-    private final ImageView weatherIcon;
-    private final TextView weatherText;
+    private final String weatherPlace;
     private final GradientDrawable glow;
     private int colorIndex;
     private int glowColor;
@@ -67,11 +64,18 @@ final class ClockScene {
         content = root.findViewById(R.id.dreamContent);
         ambient = root.findViewById(R.id.dreamAmbient);
         weatherRow = root.findViewById(R.id.dreamWeather);
-        weatherIcon = root.findViewById(R.id.dreamWeatherIcon);
-        weatherText = root.findViewById(R.id.dreamWeatherText);
+        String place;
+        try {
+            place = root.getResources().getString(R.string.weather_place);
+        } catch (Resources.NotFoundException e) {
+            place = "";
+        }
+        weatherPlace = place;
+        if (weatherRow != null) WeatherCard.frost(weatherRow);
         glow = new GradientDrawable();
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        ambient.setBackground(glow);
+        // Black until useHomeWallpaper attaches Home's picture. Never the pink glow (PALETTE[4]).
+        ambient.setBackground(new ColorDrawable(0xFF000000));
         ambient.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
                 glow.setGradientRadius((r - l) * 0.55f));
         colorIndex = random.nextInt(PALETTE.length);
@@ -96,41 +100,37 @@ final class ClockScene {
     }
 
     /**
-     * clock_wallpaper: put Home's wallpaper (the theme's single picture, or the first of its collection) behind
-     * the clock, darkened by clock_wallpaper_dim, in place of the glow. Decoded off the main thread at screen size
-     * in RGB_565 (4 MB at 1080p), like Home's own; until then, or if it cannot be read, the glow stays.
-     * Call before start(), which starts the decode (again after a stop() that dropped an unfinished one).
+     * Put the wallpaper Home is showing (rotation's current file, first frame of a gif/webp) behind
+     * the clock, with a light dim so the text reads. Never album art, never the coloured glow when
+     * a picture exists. Call before start().
      */
     void useHomeWallpaper(Context ctx) {
         Config cfg;
         try {
             cfg = Config.load(ctx);
         } catch (RuntimeException e) {
+            ambient.setBackground(new ColorDrawable(0xFF000000));
+            wallpaperShown = true;
             return;
         }
-        if (!cfg.clockWallpaper) {
-            // clock_glow false: plain black behind the clock (OLED); the clock itself still moves every minute.
-            if (!cfg.clockGlow) {
-                wallpaperShown = true;   // also stops the glow's colour cycle
-                ambient.setBackground(null);
-            }
-            return;
-        }
-        wallpaperFile = cfg.wallpaper != null ? cfg.wallpaper : cfg.wallpapers.isEmpty() ? null : cfg.wallpapers.get(0);
-        wallpaperShade = (cfg.clockWallpaperDim * 255 / 100) << 24;
+        String saved = ctx.getSharedPreferences("wallpaper_rotation", Context.MODE_PRIVATE)
+                .getString("image", "");
+        wallpaperFile = WallpaperRotation.current(cfg.wallpapers, cfg.wallpaper, saved);
+        int dimPct = cfg.clockWallpaper ? cfg.clockWallpaperDim : 40;
+        if (dimPct < 25) dimPct = 25;
+        if (dimPct > 70) dimPct = 70;
+        wallpaperShade = (dimPct * 255 / 100) << 24;
         wallpaperRes = ctx.getResources();
+        ambient.setBackground(new ColorDrawable(0xFF000000));
+        if (wallpaperFile == null) {
+            wallpaperShown = true;
+        }
     }
 
     /** Cached Open-Meteo snapshot under the date; hidden when there is none. */
     void bindWeather(Weather.Snapshot snap) {
         if (weatherRow == null) return;
-        if (snap == null) {
-            weatherRow.setVisibility(View.GONE);
-            return;
-        }
-        weatherText.setText(Weather.line(snap));
-        weatherIcon.setImageDrawable(WeatherIcon.create(Weather.icon(snap.code)));
-        weatherRow.setVisibility(View.VISIBLE);
+        WeatherCard.bind(weatherRow, snap, weatherPlace, false);
         content.post(this::placeClock);
     }
 

@@ -3,8 +3,8 @@ package com.gathin.tvhome;
 import android.service.dreams.DreamService;
 
 /**
- * Screensaver: the launcher's thin clock and date on black, over a slow ambient glow (ClockScene).
- * No network, no images: cheap enough for a 1 GB TV.
+ * Screensaver: the launcher's thin clock and date over Home's current wallpaper (ClockScene).
+ * Weather is the last Open-Meteo cache, never a live fetch from the dream.
  */
 public class ClockDream extends DreamService {
 

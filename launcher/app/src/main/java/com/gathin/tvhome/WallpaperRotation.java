@@ -40,6 +40,20 @@ final class WallpaperRotation {
         return null;
     }
 
+    /**
+     * The picture Home is showing: the rotation's saved name if it is still in the collection,
+     * otherwise the first of the collection, otherwise the theme's single file.
+     */
+    static File current(List<File> collection, File single, String savedName) {
+        File found = find(collection, savedName);
+        if (found != null) return found;
+        if (single != null && (savedName == null || savedName.isEmpty()
+                || savedName.equals(single.getName()))) {
+            return single;
+        }
+        return collection == null || collection.isEmpty() ? single : collection.get(0);
+    }
+
     /** The on-TV choice (Launcher settings, Wallpaper) that turns the wallpaper off. */
     static final String CHOICE_NONE = "none";
 
