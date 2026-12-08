@@ -16,7 +16,8 @@ import java.util.concurrent.Executors;
 
 /**
  * Open-Meteo now + hourly + air quality. Fetches on a background thread with HttpURLConnection,
- * only while Home is visible, every 30 minutes. Offline: last cache under 3 hours, else hidden.
+ * only while Home is visible, every 30 minutes. Offline: last cache under 3 hours, else a loading
+ * label so the Home strip page is never blank.
  */
 final class WeatherWidget implements HomeWidget {
 
@@ -33,7 +34,6 @@ final class WeatherWidget implements HomeWidget {
     private final String place;
     private boolean homeVisible;
     private boolean fetching;
-    private boolean hasData;
     private final Runnable tick = this::refresh;
 
     WeatherWidget(Context context, Widgets widgets, double latitude, double longitude, String timezone, String place) {
@@ -80,7 +80,7 @@ final class WeatherWidget implements HomeWidget {
 
     @Override
     public boolean hasContent() {
-        return hasData;
+        return card.findViewById(R.id.wxPlace) != null;
     }
 
     private void refresh() {
@@ -160,9 +160,7 @@ final class WeatherWidget implements HomeWidget {
     private void apply(View target, Weather.Snapshot snap) {
         try {
             WeatherCard.bind(target, snap, place, true);
-            hasData = target.getVisibility() == View.VISIBLE;
-        } catch (RuntimeException e) {
-            hasData = false;
+        } catch (RuntimeException ignored) {
         }
         if (widgets != null) widgets.applySlot();
     }

@@ -87,6 +87,10 @@ final class WeatherCard {
                 return;
             }
             if (snap == null) {
+                if (compact) {
+                    bindLoading(card, place);
+                    return;
+                }
                 card.setVisibility(View.GONE);
                 return;
             }
@@ -106,6 +110,30 @@ final class WeatherCard {
         } catch (RuntimeException e) {
             card.setVisibility(View.GONE);
         }
+    }
+
+    /** Home strip: keep the page visible with a loading label until Open-Meteo arrives. */
+    private static void bindLoading(View card, String place) {
+        lockFocus(card);
+        TextView placeView = card.findViewById(R.id.wxPlace);
+        if (placeView != null) {
+            placeView.setText(place == null || place.isEmpty() ? "" : place);
+        }
+        String loading;
+        try {
+            loading = card.getResources().getString(R.string.wx_loading);
+        } catch (RuntimeException e) {
+            loading = "…";
+        }
+        TextView condition = card.findViewById(R.id.wxCondition);
+        if (condition != null) condition.setText(loading);
+        TextView temp = card.findViewById(R.id.wxTemp);
+        if (temp != null) temp.setText(loading);
+        View stats = card.findViewById(R.id.wxStats);
+        if (stats != null) stats.setVisibility(View.GONE);
+        LinearLayout hours = card.findViewById(R.id.wxHours);
+        if (hours != null) hours.removeAllViews();
+        card.setVisibility(View.VISIBLE);
     }
 
     private static void setStat(View card, int wrapId, int textId, Integer value, boolean compact,

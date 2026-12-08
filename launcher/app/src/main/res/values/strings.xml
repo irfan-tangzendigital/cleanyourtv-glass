@@ -20,6 +20,7 @@
     <string name="offline">Offline</string>
     <string name="not_available">Not available on this TV</string>
     <string name="wx_celsius" translatable="false">°C</string>
+    <string name="wx_loading" translatable="false">…</string>
     <string name="cant_open">Can\'t open %1$s</string>
     <string name="date_format">EEEE  d MMMM yyyy</string>
     <!-- Date next to the clock on Home; a locale can split it over two lines with \n. -->

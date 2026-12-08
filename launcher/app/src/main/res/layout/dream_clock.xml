@@ -23,23 +23,40 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:baselineAligned="true">
+            android:baselineAligned="false">
 
-            <TextClock
-                android:id="@+id/dreamClock"
+            <!-- Shadow sits behind the digits (offset, ~15% black). A TextView shadowLayer
+                 is drawn under the glyph, so translucent fill would show the shadow, not wallpaper. -->
+            <FrameLayout
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:format12Hour="h:mm"
-                android:format24Hour="HH:mm"
-                android:textColor="#C7FFFFFF"
-                android:textSize="120sp"
-                android:fontFamily="@string/font_extralight"
-                android:letterSpacing="-0.04"
-                android:includeFontPadding="false"
-                android:shadowColor="#59000000"
-                android:shadowDx="0"
-                android:shadowDy="2"
-                android:shadowRadius="12" />
+                android:layout_height="wrap_content">
+
+                <TextClock
+                    android:id="@+id/dreamClockShadow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:format12Hour="h:mm"
+                    android:format24Hour="HH:mm"
+                    android:textColor="#26000000"
+                    android:textSize="120sp"
+                    android:fontFamily="@string/font_extralight"
+                    android:letterSpacing="-0.04"
+                    android:includeFontPadding="false"
+                    android:translationY="2dp"
+                    android:importantForAccessibility="no" />
+
+                <TextClock
+                    android:id="@+id/dreamClock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:format12Hour="h:mm"
+                    android:format24Hour="HH:mm"
+                    android:textColor="#99FFFFFF"
+                    android:textSize="120sp"
+                    android:fontFamily="@string/font_extralight"
+                    android:letterSpacing="-0.04"
+                    android:includeFontPadding="false" />
+            </FrameLayout>
 
             <TextClock
                 android:layout_width="wrap_content"

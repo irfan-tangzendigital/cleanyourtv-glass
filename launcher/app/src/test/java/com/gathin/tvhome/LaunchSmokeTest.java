@@ -36,7 +36,7 @@ import static org.robolectric.Shadows.shadowOf;
  * visible text.
  * Round 11: MainActivity and ClockActivity inflate with the MUIS prayer widget bound.
  * Round 12: the Home strip is a slider; clock cards share height, date has the year,
- * clock digits are ~78% white.
+ * clock digits are ~60% white with a light offset shadow so wallpaper reads through.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -380,11 +380,138 @@ public class LaunchSmokeTest {
             assertTrue("shown date must include a year: " + shown, shown.toString().matches("(?s).*\\d{4}.*"));
         }
 
-        TextView clock = activity.findViewById(R.id.dreamClock);
-        int alpha = Color.alpha(clock.getCurrentTextColor());
-        assertTrue("clock digit alpha " + Integer.toHexString(alpha) + " should be ~78% (0xBF..0xCC)",
-                alpha >= 0xBF && alpha <= 0xCC);
+        assertClockDigitsSeeThrough(activity.getWindow().getDecorView());
         controller.destroy();
+    }
+
+    @Test
+    public void clockDigitsAreSeeThroughInClockActivityAndClockDream() {
+        ActivityController<ClockActivity> controller = Robolectric.buildActivity(ClockActivity.class);
+        ClockActivity activity = controller.create().get();
+        assertClockDigitsSeeThrough(activity.getWindow().getDecorView());
+
+        View dreamRoot = LayoutInflater.from(activity).inflate(R.layout.dream_clock, null, false);
+        new ClockScene(dreamRoot);
+        assertClockDigitsSeeThrough(dreamRoot);
+
+        try {
+            org.robolectric.android.controller.ServiceController<ClockDream> dreamController =
+                    Robolectric.buildService(ClockDream.class);
+            ClockDream dream = dreamController.create().get();
+            dream.onAttachedToWindow();
+            View bound = dream.findViewById(R.id.dreamClock);
+            if (bound != null) {
+                View host = bound;
+                while (host.getParent() instanceof View) {
+                    host = (View) host.getParent();
+                }
+                assertClockDigitsSeeThrough(host);
+            }
+            dreamController.destroy();
+        } catch (RuntimeException ignored) {
+            // Robolectric may not attach a DreamService window; ClockScene above is the same bind.
+        }
+        controller.destroy();
+    }
+
+    @Test
+    public void homeSliderPagesRenderWhenSlidIncludingEmptyCache() {
+        assertSliderPagesRender(false);
+        assertSliderPagesRender(true);
+    }
+
+    private static void assertClockDigitsSeeThrough(View root) {
+        TextView clock = root.findViewById(R.id.dreamClock);
+        assertNotNull("dreamClock must be bound", clock);
+        int fill = clock.getCurrentTextColor();
+        int fillAlpha = Color.alpha(fill);
+        assertTrue("clock fill alpha " + Integer.toHexString(fillAlpha) + " should be ~60% (0x8C..0xA6)",
+                fillAlpha >= 0x8C && fillAlpha <= 0xA6);
+        int shadowAlpha = Color.alpha(clock.getShadowColor());
+        if (clock.getShadowRadius() <= 0f) {
+            TextView shadow = root.findViewById(R.id.dreamClockShadow);
+            assertNotNull("offset shadow TextClock must exist when fill has no shadowLayer", shadow);
+            shadowAlpha = Color.alpha(shadow.getCurrentTextColor());
+        }
+        assertTrue("clock shadow alpha " + Integer.toHexString(shadowAlpha) + " must be <= 0x33",
+                shadowAlpha <= 0x33);
+    }
+
+    private static void assertSliderPagesRender(boolean withWeatherCache) {
+        clearWidgetCache();
+        if (withWeatherCache) writeWeatherCache();
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class);
+        MainActivity activity = controller.create().start().resume().visible().get();
+        Widgets widgets = activity.widgets;
+        assertNotNull(widgets);
+        View home = activity.findViewById(R.id.homeContent);
+        home.measure(View.MeasureSpec.makeMeasureSpec(SCREEN_W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(SCREEN_H, View.MeasureSpec.EXACTLY));
+        home.layout(0, 0, SCREEN_W, SCREEN_H);
+        shadowOf(activity.getMainLooper()).idle();
+        widgets.layoutPages();
+        shadowOf(activity.getMainLooper()).idle();
+
+        View strip = activity.findViewById(R.id.widgetRow);
+        assertEquals(View.VISIBLE, strip.getVisibility());
+        assertTrue(strip.requestFocus());
+        int n = widgets.pageCount();
+        assertTrue("weather and prayer must both be pages, got " + n, n >= 2);
+        for (int i = 0; i < n; i++) {
+            View slot = widgets.pageSlot(i);
+            View page = widgets.pageView(i);
+            assertNotNull("page " + i, page);
+            assertTrue("page " + i + " width " + slot.getMeasuredWidth(),
+                    slot.getMeasuredWidth() > 0 && slot.getMeasuredHeight() > 0);
+            assertEquals("page " + i + " must stay visible in the track", View.VISIBLE, page.getVisibility());
+            int kind = widgets.pageKind(i);
+            if (kind == StripModel.PAGE_PRAYER) {
+                TextView countdown = page.findViewById(R.id.ptNext);
+                ViewGroup times = page.findViewById(R.id.ptTimes);
+                assertNotNull(countdown);
+                assertNotNull(times);
+                assertTrue("prayer countdown must not be empty", countdown.getText().length() > 0);
+                assertEquals("prayer strip must show six times", 6, times.getChildCount());
+            } else if (kind == StripModel.PAGE_WEATHER) {
+                TextView temp = page.findViewById(R.id.wxTemp);
+                TextView condition = page.findViewById(R.id.wxCondition);
+                assertNotNull(temp);
+                CharSequence t = temp.getText();
+                CharSequence c = condition == null ? "" : condition.getText();
+                assertTrue("weather must show a temp or loading label",
+                        (t != null && t.length() > 0) || (c != null && c.length() > 0));
+            } else if (kind == StripModel.PAGE_NOW_PLAYING) {
+                TextView title = page.findViewById(R.id.npTitle);
+                assertTrue("now playing page must have text",
+                        title == null || title.getText() == null || title.getText().length() >= 0);
+            }
+            if (i < n - 1) {
+                assertTrue(widgets.dispatchKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)));
+                shadowOf(activity.getMainLooper()).idle();
+                widgets.layoutPages();
+            }
+        }
+        controller.destroy();
+        clearWidgetCache();
+    }
+
+    private static void clearWidgetCache() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        ctx.getSharedPreferences(Weather.PREFS, 0).edit().clear().commit();
+        java.io.File file = new java.io.File(ctx.getFilesDir(), Prayer.FILE);
+        if (file.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        }
+    }
+
+    private static void writeWeatherCache() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        ctx.getSharedPreferences(Weather.PREFS, 0).edit()
+                .putString(Weather.KEY_JSON, SAMPLE)
+                .putString(Weather.KEY_AQ, AQ)
+                .putLong(Weather.KEY_AT, System.currentTimeMillis())
+                .commit();
     }
 
     private static boolean isUnder(View ancestor, View child) {

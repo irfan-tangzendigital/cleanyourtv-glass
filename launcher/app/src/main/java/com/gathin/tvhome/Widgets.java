@@ -38,6 +38,7 @@ final class Widgets {
     private boolean ready;
     private float touchDownX;
     private int lastPages = -1;
+    private boolean layoutRetry;
     private final Runnable rotateTick = this::onRotateTick;
 
     Widgets(Context context, ViewGroup strip, double latitude, double longitude, String timezone,
@@ -75,7 +76,7 @@ final class Widgets {
         dlp.topMargin = Math.round(6 * dp);
         strip.addView(dots, dlp);
         viewport.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (r - l != or - ol) layoutPages();
+            if (r - l != or - ol) viewport.post(this::layoutPages);
         });
         strip.setOnFocusChangeListener((v, has) -> {
             model.setFocused(has || model.inner, SystemClock.elapsedRealtime());
@@ -186,6 +187,7 @@ final class Widgets {
             case StripModel.ACT_LEAVE:
                 return false;
             case StripModel.ACT_SLIDE:
+                layoutPages();
                 slideTo(model.index, true);
                 paintDots();
                 return true;
@@ -264,36 +266,95 @@ final class Widgets {
         if (page.getParent() instanceof ViewGroup) {
             ((ViewGroup) page.getParent()).removeView(page);
         }
+        page.setVisibility(View.VISIBLE);
+        FrameLayout slot = new FrameLayout(context);
+        slot.setClipChildren(true);
+        slot.addView(page, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                Math.max(1, viewport.getWidth()), ViewGroup.LayoutParams.WRAP_CONTENT);
-        track.addView(page, lp);
+                pageWidth(), ViewGroup.LayoutParams.WRAP_CONTENT);
+        track.addView(slot, lp);
     }
 
-    private void layoutPages() {
-        int w = viewport.getWidth();
-        if (w <= 0) w = strip.getWidth();
-        if (w <= 0) return;
-        for (int i = 0; i < track.getChildCount(); i++) {
+    void layoutPages() {
+        int w = pageWidth();
+        int n = track.getChildCount();
+        if (n == 0) return;
+        if (viewport.getWidth() <= 0 && strip.getWidth() <= 0) {
+            if (!layoutRetry) {
+                layoutRetry = true;
+                viewport.post(() -> {
+                    layoutRetry = false;
+                    layoutPages();
+                });
+            }
+        } else {
+            layoutRetry = false;
+        }
+        for (int i = 0; i < n; i++) {
             View child = track.getChildAt(i);
+            child.setVisibility(View.VISIBLE);
             ViewGroup.LayoutParams lp = child.getLayoutParams();
             if (lp == null) {
                 lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
             } else {
                 lp.width = w;
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
             }
             child.setLayoutParams(lp);
+            int hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+            child.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), hSpec);
+            int h = Math.max(child.getMeasuredHeight(), 1);
+            child.layout(i * w, 0, (i + 1) * w, h);
+        }
+        ViewGroup.LayoutParams tlp = track.getLayoutParams();
+        if (tlp != null) {
+            tlp.width = w * n;
+            tlp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            track.setLayoutParams(tlp);
         }
         track.setTranslationX(-model.index * w);
     }
 
     private void slideTo(int index, boolean animate) {
-        int w = viewport.getWidth();
-        if (w <= 0) w = strip.getWidth();
-        float x = -index * (w > 0 ? w : 0);
+        layoutPages();
+        int w = pageWidth();
+        float x = -index * w;
         track.animate().cancel();
         long ms = (animate && !reducedMotion) ? StripModel.SLIDE_MS : 0;
         if (ms == 0) track.setTranslationX(x);
         else track.animate().translationX(x).setDuration(ms).start();
+    }
+
+    private int pageWidth() {
+        int w = viewport.getWidth();
+        if (w <= 0) w = strip.getWidth();
+        if (w <= 0) w = strip.getResources().getDisplayMetrics().widthPixels;
+        return Math.max(1, w);
+    }
+
+    int pageCount() {
+        return model.pageCount();
+    }
+
+    int pageIndex() {
+        return model.index;
+    }
+
+    int pageKind(int i) {
+        return model.pageAt(i);
+    }
+
+    View pageView(int i) {
+        View slot = track.getChildAt(i);
+        if (slot instanceof ViewGroup && ((ViewGroup) slot).getChildCount() > 0) {
+            return ((ViewGroup) slot).getChildAt(0);
+        }
+        return slot;
+    }
+
+    View pageSlot(int i) {
+        return track.getChildAt(i);
     }
 
     private void paintDots() {

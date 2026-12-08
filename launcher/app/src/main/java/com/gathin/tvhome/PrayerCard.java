@@ -71,8 +71,12 @@ final class PrayerCard {
                 return;
             }
             if (day == null || day.minutes == null) {
-                card.setVisibility(View.GONE);
-                return;
+                if (compact) {
+                    day = Prayer.estimate(Prayer.todayDate(System.currentTimeMillis()));
+                } else {
+                    card.setVisibility(View.GONE);
+                    return;
+                }
             }
             WeatherCard.lockFocus(card);
             int nextIdx = next == null || next.tomorrow ? -1 : next.index;

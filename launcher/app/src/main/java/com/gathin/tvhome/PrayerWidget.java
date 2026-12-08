@@ -35,7 +35,6 @@ final class PrayerWidget implements HomeWidget {
     private final File file;
     private boolean homeVisible;
     private boolean fetching;
-    private boolean hasData;
     private Prayer.Day today;
     private Prayer.Day tomorrow;
     private final Runnable tick = this::onTick;
@@ -72,7 +71,7 @@ final class PrayerWidget implements HomeWidget {
 
     @Override
     public boolean hasContent() {
-        return hasData;
+        return card.findViewById(R.id.ptNext) != null || card.findViewById(R.id.ptGrid) != null;
     }
 
     @Override
@@ -165,9 +164,7 @@ final class PrayerWidget implements HomeWidget {
             boolean h24 = DateFormat.is24HourFormat(context);
             Prayer.Next next = Prayer.next(today, tomorrow, Prayer.nowMinutes(System.currentTimeMillis()));
             PrayerCard.bind(card, day, next, true, h24);
-            hasData = card.getVisibility() == View.VISIBLE;
-        } catch (RuntimeException e) {
-            hasData = false;
+        } catch (RuntimeException ignored) {
         }
         if (widgets != null) widgets.applySlot();
     }

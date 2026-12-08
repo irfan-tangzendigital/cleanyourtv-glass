@@ -280,7 +280,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Tile-menu Move: OK drops and ends; Back cancels. */
     private boolean moveOneShot;
     private ReorderModel reorder;
-    private Widgets widgets;
+    Widgets widgets;
     /** Key of the tile being carried in reorder mode, or null. */
     private String movingKey;
     /** Tile order when reorder mode started, to save only when something moved. */

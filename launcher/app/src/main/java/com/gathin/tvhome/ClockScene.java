@@ -27,6 +27,11 @@ import java.util.Random;
  */
 final class ClockScene {
 
+    /** ~60% white so the wallpaper reads through the glyphs. */
+    static final int DIGIT_FILL = 0x99FFFFFF;
+    /** Offset duplicate behind the digits; low alpha so it cannot fill the glyph interior. */
+    static final int DIGIT_SHADOW = 0x26000000;
+
     private static final long MOVE_MS = 60_000L;
     /** The glow's colour change: 16 steps over 8 s. Animated per frame it redrew the full-screen gradient ~480 times. */
     private static final int GLOW_STEPS = 16;
@@ -65,6 +70,7 @@ final class ClockScene {
 
     /** root is the inflated dream_clock layout. */
     ClockScene(View root) {
+        paintDigits(root);
         content = root.findViewById(R.id.dreamContent);
         ambient = root.findViewById(R.id.dreamAmbient);
         weatherRow = root.findViewById(R.id.dreamWeather);
@@ -258,5 +264,24 @@ final class ClockScene {
         glowColor = color;
         int c = color & 0x00FFFFFF;
         glow.setColors(new int[]{0x40000000 | c, 0x14000000 | c, 0x00000000 | c});
+    }
+
+    /**
+     * ClockDream and ClockActivity share this layout. Runtime paint wins over the theme's
+     * textColorPrimary (opaque white) and over a TextView shadowLayer, which Android draws
+     * under the glyph so a translucent fill would show the shadow instead of the wallpaper.
+     */
+    static void paintDigits(View root) {
+        if (root == null) return;
+        TextView clock = root.findViewById(R.id.dreamClock);
+        if (clock != null) {
+            clock.setTextColor(DIGIT_FILL);
+            clock.setShadowLayer(0f, 0f, 0f, 0);
+        }
+        TextView shadow = root.findViewById(R.id.dreamClockShadow);
+        if (shadow != null) {
+            shadow.setTextColor(DIGIT_SHADOW);
+            shadow.setShadowLayer(0f, 0f, 0f, 0);
+        }
     }
 }
