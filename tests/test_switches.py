@@ -39,6 +39,7 @@ SCREENSHOT_WANTED = {
     # Glass edition keys (this fork): no docs/switches.md stills yet.
     "liquid_glass", "now_playing", "home_hold_panel", "control_center_button", "icon_only_settings",
     "weather_widget", "weather_latitude", "weather_longitude", "weather_timezone", "weather_place",
+    "prayer_widget",
 }
 
 

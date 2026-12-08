@@ -16,4 +16,9 @@ interface HomeWidget {
     /** Now Playing is showing in the shared slot: hide this widget until playback stops. */
     default void setMediaPlaying(boolean playing) {
     }
+
+    /** Something to show in the shared slot (not Now Playing). {@link Widgets} rotates among these. */
+    default boolean hasContent() {
+        return view() != null && view().getVisibility() == View.VISIBLE;
+    }
 }

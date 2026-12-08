@@ -402,7 +402,7 @@
                 android:importantForAccessibility="no" />
         </RelativeLayout>
 
-        <!-- Now playing and the short weather strip share this slot. Only one is VISIBLE; GONE collapses it. -->
+        <!-- Now playing and the widget strip share this slot. Only one is VISIBLE; GONE collapses it. -->
         <LinearLayout
             android:id="@+id/nowPlayingSlot"
             android:layout_width="match_parent"
@@ -412,13 +412,11 @@
             android:clipChildren="false"
             android:clipToPadding="false">
 
-            <LinearLayout
+            <FrameLayout
                 android:id="@+id/widgetRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
                 android:focusable="false"
                 android:focusableInTouchMode="false"
                 android:descendantFocusability="blocksDescendants"

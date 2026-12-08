@@ -24,6 +24,7 @@ public class ClockActivity extends Activity {
         scene = new ClockScene(getWindow().getDecorView());
         scene.useHomeWallpaper(this);
         scene.bindWeather(Widgets.cachedWeather(this));
+        scene.bindPrayer(this);
     }
 
     @Override

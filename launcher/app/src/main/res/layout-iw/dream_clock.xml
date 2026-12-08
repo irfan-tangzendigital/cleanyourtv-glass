@@ -67,12 +67,42 @@
             android:letterSpacing="0.14"
             android:textAllCaps="true" />
 
-        <include
-            android:id="@+id/dreamWeather"
-            layout="@layout/weather_card"
-            android:layout_width="320dp"
+        <TextView
+            android:id="@+id/dreamHijri"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layoutDirection="ltr"
+            android:gravity="center_horizontal"
+            android:textColor="#73FFFFFF"
+            android:textSize="14sp"
+            android:fontFamily="@string/font_regular"
+            android:includeFontPadding="false"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/dreamCards"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:visibility="gone" />
+            android:orientation="horizontal"
+            android:layoutDirection="ltr"
+            android:gravity="center">
+
+            <include
+                android:id="@+id/dreamWeather"
+                layout="@layout/weather_card"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:visibility="gone" />
+
+            <include
+                android:id="@+id/dreamPrayer"
+                layout="@layout/prayer_card"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

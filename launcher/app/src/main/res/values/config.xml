@@ -419,6 +419,9 @@
     <string name="weather_place" translatable="false">Singapore</string>
     <!-- Tiny weather row on Home (Open-Meteo, INTERNET). Off hides it. -->
     <bool name="weather_widget">true</bool>
+    <!-- MUIS prayer strip on Home (data.gov.sg, INTERNET). Off hides it. Shares the weather slot:
+         15 s crossfade when both are on. Clock shows a 3×2 card. -->
+    <bool name="prayer_widget">true</bool>
 
     <!-- Cinematic top shelf: the focused dock app's artwork, softened, fills the top of the screen in its
          colour; the shelf gets a larger name, a "Last opened" line (from the apps Home opened) and dock position

@@ -31,6 +31,7 @@ import static org.robolectric.Shadows.shadowOf;
  * stay visible, and the clock card is wrap_content under 45% of a 1080 px screen.
  * Round 10: no dock shelf, tiles are 0.9× the previous 180×101 design, top-bar buttons have no
  * visible text.
+ * Round 11: MainActivity and ClockActivity inflate with the MUIS prayer widget bound.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -91,6 +92,12 @@ public class LaunchSmokeTest {
         assertEquals(activity.findViewById(R.id.nowPlayingSlot),
                 activity.findViewById(R.id.widgetRow).getParent());
         shadowOf(activity.getMainLooper()).idle();
+        View prayer = findPrayer(activity.findViewById(R.id.widgetRow));
+        assertNotNull("MainActivity must bind the prayer strip through Widgets", prayer);
+        assertNotNull(prayer.findViewById(R.id.ptNext));
+        assertFalse(prayer.isFocusable());
+        assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS,
+                ((ViewGroup) prayer).getDescendantFocusability());
         controller.destroy();
     }
 
@@ -105,6 +112,12 @@ public class LaunchSmokeTest {
         ViewGroup.LayoutParams lp = weather.getLayoutParams();
         assertNotNull("clock include has a parent, so LayoutParams exist", lp);
         assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, lp.height);
+        View prayer = activity.findViewById(R.id.dreamPrayer);
+        assertNotNull(prayer);
+        assertNotNull(activity.findViewById(R.id.dreamHijri));
+        assertEquals(View.VISIBLE, prayer.getVisibility());
+        assertNotNull(prayer.findViewById(R.id.ptGrid));
+        assertFalse(prayer.isFocusable());
         controller.destroy();
     }
 
@@ -116,8 +129,12 @@ public class LaunchSmokeTest {
         assertEquals(home.findViewById(R.id.nowPlayingSlot), home.findViewById(R.id.widgetRow).getParent());
         View clock = LayoutInflater.from(activity).inflate(R.layout.dream_clock, null, false);
         assertNotNull(clock.findViewById(R.id.dreamWeather));
+        assertNotNull(clock.findViewById(R.id.dreamPrayer));
+        assertNotNull(clock.findViewById(R.id.dreamHijri));
         assertNotNull(LayoutInflater.from(activity).inflate(R.layout.weather_card, null, false));
         assertNotNull(LayoutInflater.from(activity).inflate(R.layout.weather_card_home, null, false));
+        assertNotNull(LayoutInflater.from(activity).inflate(R.layout.prayer_card, null, false));
+        assertNotNull(LayoutInflater.from(activity).inflate(R.layout.prayer_card_home, null, false));
     }
 
     @Test
@@ -185,6 +202,44 @@ public class LaunchSmokeTest {
     }
 
     @Test
+    public void boundPrayerCardsInflateOnApi30AndStayCompact() {
+        ActivityController<MainActivity> home = Robolectric.buildActivity(MainActivity.class);
+        MainActivity activity = home.create().get();
+        View strip = findPrayer(activity.findViewById(R.id.widgetRow));
+        assertNotNull(strip);
+        Prayer.Day day = Prayer.parseRecord("{\"Date\":\"2026-12-08\",\"Subuh\":\"05:33\","
+                + "\"Syuruk\":\"06:56\",\"Zohor\":\"12:58\",\"Asar\":\"16:22\","
+                + "\"Maghrib\":\"18:59\",\"Isyak\":\"20:14\"}");
+        Prayer.Next next = Prayer.next(day, day, 15 * 60 + 10);
+        PrayerCard.bind(strip, day, next, true, true);
+        assertEquals(View.VISIBLE, strip.getVisibility());
+        assertEquals("Asar in 1h 12m", ((TextView) strip.findViewById(R.id.ptNext)).getText());
+        assertFalse(strip.isFocusable());
+        measure(strip, SCREEN_W, SCREEN_H);
+        float d = activity.getResources().getDisplayMetrics().density;
+        int cap = Math.round(120 * d);
+        assertTrue("home prayer strip " + strip.getMeasuredHeight() + "px must stay under " + cap + "px",
+                strip.getMeasuredHeight() > 0 && strip.getMeasuredHeight() <= cap);
+
+        ActivityController<ClockActivity> clock = Robolectric.buildActivity(ClockActivity.class);
+        ClockActivity clockActivity = clock.create().get();
+        View card = clockActivity.findViewById(R.id.dreamPrayer);
+        PrayerCard.bind(card, day, next, false, true);
+        assertEquals(View.VISIBLE, card.getVisibility());
+        assertEquals("3×2 grid is two rows of three", 2,
+                ((ViewGroup) card.findViewById(R.id.ptGrid)).getChildCount());
+        View root = (View) clockActivity.findViewById(R.id.dreamContent).getParent();
+        measure(root, SCREEN_W, SCREEN_H);
+        root.layout(0, 0, SCREEN_W, SCREEN_H);
+        assertTrue("clock prayer " + card.getMeasuredHeight() + "px must stay under 45% of 1080",
+                card.getMeasuredHeight() > 0 && card.getMeasuredHeight() < Math.round(SCREEN_H * 0.45f));
+        assertTrue("clock cards must fit 1080p width",
+                clockActivity.findViewById(R.id.dreamCards).getMeasuredWidth() <= SCREEN_W);
+        clock.destroy();
+        home.destroy();
+    }
+
+    @Test
     public void tilesArePointNineOfPreviousDesignSize() {
         assertEquals(Math.round(180 * 0.9f), Math.round(AppAdapter.DESIGN_W_DP));
         assertEquals(Math.round(101 * 0.9f), Math.round(AppAdapter.DESIGN_H_DP));
@@ -237,5 +292,15 @@ public class LaunchSmokeTest {
     private static void measure(View view, int w, int h) {
         view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.AT_MOST));
+    }
+
+    private static View findPrayer(View row) {
+        if (!(row instanceof ViewGroup)) return null;
+        ViewGroup g = (ViewGroup) row;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View child = g.getChildAt(i);
+            if (child.findViewById(R.id.ptNext) != null) return child;
+        }
+        return null;
     }
 }

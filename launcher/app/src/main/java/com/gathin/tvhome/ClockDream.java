@@ -4,7 +4,7 @@ import android.service.dreams.DreamService;
 
 /**
  * Screensaver: the launcher's thin clock and date over Home's current wallpaper (ClockScene).
- * Weather is the last Open-Meteo cache, never a live fetch from the dream.
+ * Weather and prayer are the last cache, never a live fetch from the dream.
  */
 public class ClockDream extends DreamService {
 
@@ -20,6 +20,7 @@ public class ClockDream extends DreamService {
         scene = new ClockScene(getWindow().getDecorView());
         scene.useHomeWallpaper(this);
         scene.bindWeather(Widgets.cachedWeather(this));
+        scene.bindPrayer(this);
     }
 
     @Override

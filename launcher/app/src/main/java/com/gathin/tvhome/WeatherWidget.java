@@ -80,9 +80,14 @@ final class WeatherWidget implements HomeWidget {
     }
 
     @Override
+    public boolean hasContent() {
+        return hasData && !mediaPlaying;
+    }
+
+    @Override
     public void setMediaPlaying(boolean playing) {
         mediaPlaying = playing;
-        showIfAny();
+        if (widgets != null) widgets.applySlot();
     }
 
     private void refresh() {
@@ -166,11 +171,6 @@ final class WeatherWidget implements HomeWidget {
         } catch (RuntimeException e) {
             hasData = false;
         }
-        showIfAny();
         if (widgets != null) widgets.applySlot();
-    }
-
-    private void showIfAny() {
-        card.setVisibility(hasData && !mediaPlaying ? View.VISIBLE : View.GONE);
     }
 }

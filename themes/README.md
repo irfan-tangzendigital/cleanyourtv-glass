@@ -130,6 +130,7 @@ A new key needs one there in the same pull request.
 | `control_center_button` | bool, config.xml only | Glass edition: a round Control Center button in Home's top bar, left of Settings, that opens the same panel |
 | `icon_only_settings` | bool, config.xml only | The Settings pill as a round gear button, with its label moved to the talkback description |
 | `weather_widget` | bool, config.xml only | Glass edition: a tiny Open-Meteo weather row on Home (current temperature, WMO condition, today's high/low). Fetches only while Home is visible, every 30 minutes; a cache under three hours old is shown offline. `false` hides it. Needs the INTERNET permission |
+| `prayer_widget` | bool, config.xml only | Glass edition: MUIS prayer times for Singapore (data.gov.sg, Singapore Open Data Licence). A compact strip on Home in the weather slot, 15 s crossfade when both are on; a 3×2 card on the clock. Fetches one month per day, caches on disk, estimates locally when a date is missing. `false` hides it. Needs the INTERNET permission |
 | `weather_latitude` | string, config.xml only | Decimal latitude for that Open-Meteo forecast (`1.29` here, Singapore). Separate from the sky's place |
 | `weather_longitude` | string, config.xml only | Decimal longitude for that Open-Meteo forecast (`103.85` here) |
 | `weather_timezone` | string, config.xml only | IANA timezone for that Open-Meteo forecast (`Asia/Singapore` here). Not read from a theme |

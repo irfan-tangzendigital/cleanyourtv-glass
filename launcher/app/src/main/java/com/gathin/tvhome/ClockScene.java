@@ -12,16 +12,18 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.format.DateFormat;
 import android.util.DisplayMetrics;
 import android.view.View;
+import android.widget.TextView;
 
 import java.io.File;
 import java.util.Random;
 
 /**
  * The clock screensaver's scene (layout dream_clock): the clock and date centred on the screen over
- * Home's current wallpaper. A frosted weather card sits under the date when there is any. Shared by
- * ClockDream (the system screensaver) and ClockActivity (Home left idle).
+ * Home's current wallpaper. Frosted weather and prayer cards sit under the date when there is any.
+ * Shared by ClockDream (the system screensaver) and ClockActivity (Home left idle).
  */
 final class ClockScene {
 
@@ -37,6 +39,8 @@ final class ClockScene {
     private final View content;
     private final View ambient;
     private final View weatherRow;
+    private final View prayerRow;
+    private final TextView hijriView;
     private final String weatherPlace;
     private final GradientDrawable glow;
     private int colorIndex;
@@ -64,6 +68,8 @@ final class ClockScene {
         content = root.findViewById(R.id.dreamContent);
         ambient = root.findViewById(R.id.dreamAmbient);
         weatherRow = root.findViewById(R.id.dreamWeather);
+        prayerRow = root.findViewById(R.id.dreamPrayer);
+        hijriView = root.findViewById(R.id.dreamHijri);
         String place;
         try {
             place = root.getResources().getString(R.string.weather_place);
@@ -75,6 +81,10 @@ final class ClockScene {
             if (weatherRow != null) {
                 WeatherCard.lockFocus(weatherRow);
                 WeatherCard.frost(weatherRow);
+            }
+            if (prayerRow != null) {
+                WeatherCard.lockFocus(prayerRow);
+                PrayerCard.frost(prayerRow, false);
             }
         } catch (RuntimeException ignored) {
         }
@@ -140,6 +150,36 @@ final class ClockScene {
             WeatherCard.bind(weatherRow, snap, weatherPlace, false);
         } catch (RuntimeException e) {
             weatherRow.setVisibility(View.GONE);
+        }
+        content.post(this::placeClock);
+    }
+
+    /** MUIS times and Hijri date from the disk cache, or a local estimate. Never a live fetch. */
+    void bindPrayer(Context ctx) {
+        try {
+            boolean on = ctx.getResources().getBoolean(R.bool.prayer_widget);
+            if (!on) {
+                if (prayerRow != null) prayerRow.setVisibility(View.GONE);
+                if (hijriView != null) hijriView.setVisibility(View.GONE);
+                content.post(this::placeClock);
+                return;
+            }
+            Prayer.Day today = Widgets.cachedPrayer(ctx);
+            Prayer.Day tomorrow = Widgets.cachedPrayer(ctx, 1);
+            Prayer.Next next = Prayer.next(today, tomorrow, Prayer.nowMinutes(System.currentTimeMillis()));
+            boolean h24 = DateFormat.is24HourFormat(ctx);
+            if (prayerRow != null) PrayerCard.bind(prayerRow, today, next, false, h24);
+            if (hijriView != null) {
+                String hijri = PrayerHijri.format(today != null ? today.date : Prayer.todayDate(System.currentTimeMillis()));
+                if (hijri.isEmpty()) {
+                    hijriView.setVisibility(View.GONE);
+                } else {
+                    hijriView.setText(hijri);
+                    hijriView.setVisibility(View.VISIBLE);
+                }
+            }
+        } catch (RuntimeException e) {
+            if (prayerRow != null) prayerRow.setVisibility(View.GONE);
         }
         content.post(this::placeClock);
     }

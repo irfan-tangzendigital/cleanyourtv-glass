@@ -4,7 +4,7 @@ import android.media.MediaMetadata;
 
 /**
  * Track artwork keys, in the order Home and the Control Center try them: bitmaps first, then local URIs,
- * then the app icon. HTTP(S) URIs are skipped (artwork is never fetched; INTERNET is for weather only).
+ * then the app icon. HTTP(S) URIs are skipped (artwork is never fetched; INTERNET is for weather and prayer).
  */
 final class ArtworkPick {
 

@@ -471,8 +471,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // the theme's background, so launch looks the same.
         getWindow().setBackgroundDrawable(null);
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
-        LinearLayout widgetRow = findViewById(R.id.widgetRow);
-        if (getResources().getBoolean(R.bool.weather_widget)) {
+        ViewGroup widgetRow = findViewById(R.id.widgetRow);
+        boolean weatherOn = getResources().getBoolean(R.bool.weather_widget);
+        boolean prayerOn = getResources().getBoolean(R.bool.prayer_widget);
+        if (weatherOn || prayerOn) {
             try {
                 double lat = Double.parseDouble(getString(R.string.weather_latitude).trim());
                 double lon = Double.parseDouble(getString(R.string.weather_longitude).trim());
