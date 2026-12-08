@@ -18,4 +18,7 @@
     <dimen name="np_seek_min_width">160dp</dimen>
     <!-- Wide enough for tabular 'h:mm:ss' at NowPlayingTime 13sp. -->
     <dimen name="np_time_width">56dp</dimen>
+    <!-- Clock now-playing: square cover, and a floor when the weather/prayer cards are hidden. -->
+    <dimen name="clock_np_art_size">68dp</dimen>
+    <dimen name="clock_np_min_width">520dp</dimen>
 </resources>

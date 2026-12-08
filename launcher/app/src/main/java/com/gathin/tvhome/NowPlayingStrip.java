@@ -1,16 +1,18 @@
 package com.gathin.tvhome;
 
 import android.graphics.Bitmap;
+import android.graphics.Outline;
 import android.os.Handler;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.util.Locale;
 
 /**
- * Shared now-playing row (art, fixed-width title/artist with marquee, seek bar and times).
- * Home's slider page and the clock scene bind the same {@code now_playing} layout.
+ * Shared now-playing bind (art, title/artist with marquee, seek bar and times).
+ * Home's slider page uses {@code now_playing}; the clock scene uses {@code clock_now_playing}.
  */
 final class NowPlayingStrip {
 
@@ -46,8 +48,35 @@ final class NowPlayingStrip {
         artistMarquee.onText();
     }
 
+    /** Cover, or the music-note tile so a missing bitmap does not collapse the art square. */
     void setArt(Bitmap cover) {
-        art.setImageBitmap(cover);
+        if (art == null) return;
+        if (cover != null && !cover.isRecycled()) {
+            art.setImageBitmap(cover);
+            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            art.setTag(ClockArt.BITMAP);
+        } else {
+            art.setImageResource(R.drawable.ic_np_note);
+            art.setScaleType(ImageView.ScaleType.CENTER);
+            art.setTag(ClockArt.FALLBACK);
+        }
+    }
+
+    boolean artIsFallback() {
+        return art != null && Integer.valueOf(ClockArt.FALLBACK).equals(art.getTag());
+    }
+
+    /** Rounded clip for the clock's 68dp square. Home sets its own outline on the same ImageView. */
+    void roundArt(float radiusPx) {
+        if (art == null) return;
+        final float r = Math.max(0f, radiusPx);
+        art.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
+            }
+        });
+        art.setClipToOutline(true);
     }
 
     void setProgress(long pos, long dur) {

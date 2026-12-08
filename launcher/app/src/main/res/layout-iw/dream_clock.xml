@@ -128,10 +128,12 @@
 
         <FrameLayout
             android:id="@+id/dreamNowPlayingSlot"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/strip_page_height"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:minWidth="520dp"
+            android:minWidth="@dimen/clock_np_min_width"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

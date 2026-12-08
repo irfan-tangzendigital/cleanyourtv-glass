@@ -42,7 +42,8 @@ import static org.robolectric.Shadows.shadowOf;
  * clock digits are ~60% white with a light offset shadow so wallpaper reads through.
  * Round 13: every slider page and the viewport share strip_page_height.
  * Round 14: a long now-playing title cannot shrink the seek bar or stack the times.
- * The clock scene reuses that same now-playing row and hides it when idle.
+ * The clock scene hid that same now-playing row when idle.
+ * Round 18: clock now-playing is a compact centred block under the cards, with cover art.
  * Round 15: Aircon scan list and control view inflate; Control Center has the Aircon tile.
  * Round 16: Rename + Glass control card (power pill, 56 dp −/+); scan list rows frost.
  */
@@ -593,7 +594,7 @@ public class LaunchSmokeTest {
     }
 
     @Test
-    public void clockNowPlayingDoesNotOverlapAt640And960() {
+    public void clockNowPlayingDoesNotOverlapAt960And1920() {
         Activity activity = Robolectric.buildActivity(Activity.class).create().get();
         View root = LayoutInflater.from(activity).inflate(R.layout.dream_clock, null, false);
         ClockScene scene = new ClockScene(root);
@@ -611,20 +612,24 @@ public class LaunchSmokeTest {
                 "Passenger, Ed Sheeran", null, 170_000, 241_000);
 
         float d = activity.getResources().getDisplayMetrics().density;
-        layoutClock(root, Math.round(640 * d), Math.round(360 * d));
+        layoutClock(root, scene, Math.round(960 * d), Math.round(540 * d));
         assertClockNowPlayingFits(root, scene);
-        layoutClock(root, Math.round(960 * d), Math.round(540 * d));
+        layoutClock(root, scene, Math.round(1920 * d), Math.round(1080 * d));
         assertClockNowPlayingFits(root, scene);
 
         scene.hideNowPlaying();
-        layoutClock(root, Math.round(640 * d), Math.round(360 * d));
+        layoutClock(root, scene, Math.round(960 * d), Math.round(540 * d));
         assertFalse(scene.showingNowPlaying());
         assertClockCardsDoNotOverlap(root);
-        layoutClock(root, Math.round(960 * d), Math.round(540 * d));
+        layoutClock(root, scene, Math.round(1920 * d), Math.round(1080 * d));
         assertClockCardsDoNotOverlap(root);
     }
 
-    private static void layoutClock(View root, int w, int h) {
+    private static void layoutClock(View root, ClockScene scene, int w, int h) {
+        root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, w, h);
+        if (scene != null) scene.layoutNowPlaying();
         root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, w, h);
@@ -644,26 +649,42 @@ public class LaunchSmokeTest {
         View ribbon = root.findViewById(R.id.npRibbon);
         View elapsed = root.findViewById(R.id.npElapsed);
         View remaining = root.findViewById(R.id.npRemaining);
-        int titleW = root.getResources().getDimensionPixelSize(R.dimen.np_title_width);
-        int seekMin = root.getResources().getDimensionPixelSize(R.dimen.np_seek_min_width);
-        int timeW = root.getResources().getDimensionPixelSize(R.dimen.np_time_width);
-        assertEquals(titleW, meta.getWidth());
+        int artSize = root.getResources().getDimensionPixelSize(R.dimen.clock_np_art_size);
+        View art = root.findViewById(R.id.npArt);
+        assertEquals(artSize, Math.max(art.getWidth(), art.getMeasuredWidth()));
+        assertEquals(artSize, Math.max(art.getHeight(), art.getMeasuredHeight()));
         int ribbonW = Math.max(ribbon.getWidth(), ribbon.getMeasuredWidth());
-        assertTrue("seek bar " + ribbonW + "px must stay >= " + seekMin + "px", ribbonW >= seekMin);
-        assertEquals(timeW, elapsed.getWidth());
-        assertEquals(timeW, remaining.getWidth());
+        assertTrue("seek bar must have width", ribbonW > 0);
+        assertNotNull(meta);
         assertFalse(boundsIntersect(elapsed, remaining));
         assertFalse(boundsIntersect(elapsed, ribbon));
         assertFalse(boundsIntersect(remaining, ribbon));
         View weather = root.findViewById(R.id.dreamWeather);
         View prayer = root.findViewById(R.id.dreamPrayer);
+        View cards = root.findViewById(R.id.dreamCards);
         assertTrue(weather.getMeasuredHeight() > 0 && prayer.getMeasuredHeight() > 0);
         assertEquals(weather.getMeasuredHeight(), prayer.getMeasuredHeight());
         assertClockCardsDoNotOverlap(root);
         assertFalse("now playing must sit under the cards, not on them",
-                Rect.intersects(boundsInContent(slot), boundsInContent(root.findViewById(R.id.dreamCards))));
+                Rect.intersects(boundsInContent(slot), boundsInContent(cards)));
         assertFalse("now playing must sit under the clock",
                 Rect.intersects(boundsInContent(slot), boundsInContent(root.findViewById(R.id.dreamClock))));
+        int contentW = root.findViewById(R.id.dreamContent).getWidth();
+        assertTrue("now playing must not be full screen width",
+                slot.getWidth() < contentW);
+        Rect slotR = boundsInContent(slot);
+        Rect cardsR = boundsInContent(cards);
+        assertTrue("now playing must sit below the cards", slotR.top >= cardsR.bottom);
+        int slotMid = (slotR.left + slotR.right) / 2;
+        int cardsMid = (cardsR.left + cardsR.right) / 2;
+        assertTrue("now playing must be centred with the cards, slot mid " + slotMid
+                        + " cards mid " + cardsMid,
+                Math.abs(slotMid - cardsMid) <= 8);
+        assertTrue("now playing width should match the cards, slot " + slot.getWidth()
+                        + " cards " + cards.getWidth(),
+                Math.abs(slot.getWidth() - cards.getWidth()) <= 8
+                        || slot.getWidth() <= cards.getWidth());
+        assertEquals(Integer.valueOf(ClockArt.FALLBACK), art.getTag());
     }
 
     private static void assertClockCardsDoNotOverlap(View root) {

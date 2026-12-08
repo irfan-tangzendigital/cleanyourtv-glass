@@ -29,7 +29,7 @@ import java.util.Random;
 /**
  * The clock screensaver's scene (layout dream_clock): the clock and date centred on the screen over
  * Home's current wallpaper. Frosted weather and prayer cards sit under the date when there is any.
- * Now playing uses the same Home strip row (art, marquee title, seek) and hides when idle.
+ * Now playing is a compact frosted block under the cards (art, marquee title, seek) and hides when idle.
  * Shared by ClockDream (the system screensaver) and ClockActivity (Home left idle).
  */
 final class ClockScene {
@@ -59,6 +59,8 @@ final class ClockScene {
     private final GradientDrawable glow;
     private MediaSessionManager sessions;
     private MediaController npController;
+    /** Bumps when metadata art is applied so a late URI decode cannot paint a previous track. */
+    private int artGeneration;
     private boolean live;
     private final Runnable npProgress = new Runnable() {
         @Override
@@ -110,10 +112,13 @@ final class ClockScene {
         if (nowPlayingSlot instanceof ViewGroup) {
             try {
                 LayoutInflater.from(root.getContext())
-                        .inflate(R.layout.now_playing, (ViewGroup) nowPlayingSlot, true);
+                        .inflate(R.layout.clock_now_playing, (ViewGroup) nowPlayingSlot, true);
                 View inner = ((ViewGroup) nowPlayingSlot).getChildAt(0);
                 strip = new NowPlayingStrip(inner, handler);
                 strip.hideControls();
+                strip.roundArt(12f * root.getResources().getDisplayMetrics().density);
+                WeatherCard.lockFocus(inner);
+                WeatherCard.frost(inner);
                 strip.hide();
                 nowPlayingSlot.setVisibility(View.GONE);
             } catch (RuntimeException ignored) {
@@ -183,6 +188,7 @@ final class ClockScene {
         nowPlaying.setArt(art);
         nowPlaying.setProgress(pos, dur);
         nowPlaying.setMarqueeEnabled(live);
+        sizeNowPlayingToCards();
         content.post(this::placeClock);
     }
 
@@ -195,6 +201,15 @@ final class ClockScene {
     boolean showingNowPlaying() {
         return nowPlayingSlot != null && nowPlayingSlot.getVisibility() == View.VISIBLE
                 && nowPlaying != null && nowPlaying.root.getVisibility() == View.VISIBLE;
+    }
+
+    boolean nowPlayingArtIsFallback() {
+        return nowPlaying != null && nowPlaying.artIsFallback();
+    }
+
+    /** After a test lays out the scene, match the now-playing width to the cards. */
+    void layoutNowPlaying() {
+        sizeNowPlayingToCards();
     }
 
     boolean titleMarqueeRunning() {
@@ -275,9 +290,21 @@ final class ClockScene {
         MediaMetadata md = npController.getMetadata();
         if (meta) {
             String title = md == null ? null : md.getString(MediaMetadata.METADATA_KEY_TITLE);
-            bindNowPlaying(title, MediaSessions.artist(md), MediaSessions.bitmapArt(md),
+            Bitmap cover = MediaSessions.bitmapArt(md);
+            String uri = MediaSessions.artUri(md);
+            int gen = ++artGeneration;
+            int kind = ClockArt.source(cover, uri);
+            Bitmap shown = kind == ClockArt.BITMAP ? cover : null;
+            bindNowPlaying(title, MediaSessions.artist(md), shown,
                     MediaSessions.position(npController.getPlaybackState(), MediaSessions.duration(md)),
                     MediaSessions.duration(md));
+            if (kind == ClockArt.URI) {
+                Context ctx = nowPlayingSlot.getContext();
+                MediaSessions.decodeUriAsync(ctx, uri, handler, decoded -> {
+                    if (gen != artGeneration || !live) return;
+                    if (nowPlaying != null) nowPlaying.setArt(decoded);
+                });
+            }
         } else {
             nowPlaying.setProgress(
                     MediaSessions.position(npController.getPlaybackState(), MediaSessions.duration(md)),
@@ -404,6 +431,7 @@ final class ClockScene {
 
     /** The clock block sits in the middle of the screen; time and date are centred in it. */
     private void placeClock() {
+        sizeNowPlayingToCards();
         View parent = (View) content.getParent();
         if (parent.getWidth() <= 0 || parent.getHeight() <= 0) return;
         float x = (parent.getWidth() - content.getWidth()) / 2f;
@@ -411,6 +439,30 @@ final class ClockScene {
         content.setX(x);
         content.setY(y);
         glow.setGradientCenter(0.5f, 0.5f);
+    }
+
+    /**
+     * The now-playing block is as wide as the weather + prayer cards together, centred,
+     * not full-screen. When the cards are hidden it uses {@code clock_np_min_width}.
+     */
+    private void sizeNowPlayingToCards() {
+        if (nowPlayingSlot == null || content == null) return;
+        View cards = content.findViewById(R.id.dreamCards);
+        int cardsW = 0;
+        if (cards != null && cards.getVisibility() == View.VISIBLE) {
+            cardsW = Math.max(cards.getWidth(), cards.getMeasuredWidth());
+        }
+        int min = nowPlayingSlot.getResources().getDimensionPixelSize(R.dimen.clock_np_min_width);
+        int w = cardsW > 0 ? cardsW : min;
+        int max = content.getWidth() > 0 ? content.getWidth() : w;
+        if (max > 0) w = Math.min(w, max);
+        if (w <= 0) return;
+        ViewGroup.LayoutParams lp = nowPlayingSlot.getLayoutParams();
+        if (lp == null) return;
+        if (lp.width != w) {
+            lp.width = w;
+            nowPlayingSlot.setLayoutParams(lp);
+        }
     }
 
     private void shiftGlow() {
