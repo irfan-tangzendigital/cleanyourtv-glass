@@ -15,13 +15,14 @@ final class StripModel {
     static final int ACT_NONE = 0, ACT_CONSUMED = 1, ACT_SLIDE = 2, ACT_ENTER = 3, ACT_EXIT = 4,
             ACT_PREV = 5, ACT_PLAY = 6, ACT_NEXT = 7, ACT_SEEK = 8, ACT_LEAVE = 9;
 
-    static final long ROTATE_MS = 15_000L, RESUME_MS = 30_000L, SLIDE_MS = 200L, SEEK_STEP_MS = 10_000L;
+    static final long ROTATE_MS = 15_000L, RESUME_MS = 30_000L, SLIDE_MS = 200L, SEEK_STEP_MS = 5_000L;
 
     boolean playing, weather, prayer;
     boolean focused, inner, manual;
     int index, control, seekDir;
     long nextRotate, resumeAt;
     int consumedDown = -1;
+    final SeekBarFocus seek = new SeekBarFocus();
 
     int pageCount() {
         int n = 0;
@@ -56,7 +57,7 @@ final class StripModel {
         int n = pageCount();
         if (n == 0) {
             index = 0;
-            inner = false;
+            dropInner();
             return;
         }
         if (index < 0) index = 0;
@@ -77,7 +78,7 @@ final class StripModel {
         } else {
             boolean onNp = playing && index == 0;
             playing = false;
-            inner = false;
+            dropInner();
             manual = false;
             resumeAt = 0;
             if (onNp) index = 0;
@@ -105,7 +106,7 @@ final class StripModel {
             nextRotate = 0;
             resumeAt = 0;
         } else {
-            inner = false;
+            dropInner();
             resumeAt = now + RESUME_MS;
             nextRotate = 0;
         }
@@ -165,13 +166,17 @@ final class StripModel {
             case KEY_BACK:
                 if (!inner) return ACT_NONE;
                 consumedDown = key;
-                inner = false;
+                if (seek.scrub) {
+                    seek.onKey(KEY_BACK, true);
+                    return ACT_CONSUMED;
+                }
+                dropInner();
                 return ACT_EXIT;
             case KEY_UP:
             case KEY_DOWN:
                 if (!inner) return ACT_LEAVE;
                 consumedDown = key;
-                inner = false;
+                dropInner();
                 return ACT_EXIT;
             default:
                 return ACT_NONE;
@@ -184,7 +189,7 @@ final class StripModel {
         if (next >= 0 && next < n) {
             index = next;
             manual = true;
-            inner = false;
+            dropInner();
             return ACT_SLIDE;
         }
         return ACT_CONSUMED;
@@ -192,17 +197,20 @@ final class StripModel {
 
     private int innerHorizontal(int dir) {
         if (page() != PAGE_NOW_PLAYING) {
-            inner = false;
+            dropInner();
             return slide(dir);
         }
         if (control == CTRL_SEEK) {
-            seekDir = dir;
-            return ACT_SEEK;
+            int act = seek.onKey(dir > 0 ? KEY_RIGHT : KEY_LEFT, true);
+            if (act == SeekBarFocus.SEEK_LEFT || act == SeekBarFocus.SEEK_RIGHT) {
+                seekDir = dir;
+                return ACT_SEEK;
+            }
         }
         int next = control + dir;
-        if (next < 0) return ACT_CONSUMED;
-        if (next > CTRL_SEEK) next = CTRL_SEEK;
+        if (next < 0 || next > CTRL_SEEK) return ACT_CONSUMED;
         control = next;
+        if (control != CTRL_SEEK) seek.reset();
         return ACT_CONSUMED;
     }
 
@@ -211,14 +219,24 @@ final class StripModel {
         if (!inner) {
             inner = true;
             control = CTRL_PLAY;
+            seek.reset();
             return ACT_ENTER;
+        }
+        if (control == CTRL_SEEK) {
+            seek.onKey(KEY_OK, true);
+            return ACT_CONSUMED;
         }
         if (control == CTRL_PREV) return ACT_PREV;
         if (control == CTRL_NEXT) return ACT_NEXT;
         return ACT_PLAY;
     }
 
-    /** Position after one ±10 s scrub, clamped to {@code 0..duration} (duration 0 keeps 0). */
+    private void dropInner() {
+        inner = false;
+        seek.reset();
+    }
+
+    /** Position after one ±5 s scrub, clamped to {@code 0..duration} (duration 0 keeps 0). */
     static long seekTo(long position, long duration, int dir) {
         if (duration < 0) duration = 0;
         if (position < 0) position = 0;

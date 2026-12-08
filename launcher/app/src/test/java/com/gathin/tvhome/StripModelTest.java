@@ -143,22 +143,70 @@ public class StripModelTest {
         assertEquals(StripModel.ACT_NEXT, m.onKey(StripModel.KEY_OK, true));
         m.onKey(StripModel.KEY_RIGHT, true);
         assertEquals(StripModel.CTRL_SEEK, m.control);
-        assertEquals(StripModel.ACT_PLAY, m.onKey(StripModel.KEY_OK, true));
+        assertFalse(m.seek.scrub);
+        assertEquals(StripModel.ACT_CONSUMED, m.onKey(StripModel.KEY_LEFT, true));
+        assertEquals(StripModel.CTRL_NEXT, m.control);
+        m.onKey(StripModel.KEY_RIGHT, true);
+        assertEquals(StripModel.CTRL_SEEK, m.control);
+        assertEquals(StripModel.ACT_CONSUMED, m.onKey(StripModel.KEY_RIGHT, true));
+        assertEquals(StripModel.CTRL_SEEK, m.control);
+        assertFalse(m.seek.scrub);
+    }
+
+    @Test
+    public void seekBarFocusThenScrubStateMachine() {
+        StripModel m = ready();
+        m.setPlaying(true, 0);
+        m.setFocused(true, 0);
+        assertEquals(StripModel.ACT_ENTER, m.onKey(StripModel.KEY_OK, true));
+        assertEquals(StripModel.CTRL_PLAY, m.control);
+        assertEquals(StripModel.ACT_CONSUMED, m.onKey(StripModel.KEY_RIGHT, true));
+        assertEquals(StripModel.CTRL_NEXT, m.control);
+        assertEquals(StripModel.ACT_CONSUMED, m.onKey(StripModel.KEY_RIGHT, true));
+        assertEquals(StripModel.CTRL_SEEK, m.control);
+        assertFalse(m.seek.scrub);
+        assertEquals("left while merely focused must leave the seek bar",
+                StripModel.ACT_CONSUMED, m.onKey(StripModel.KEY_LEFT, true));
+        assertEquals(StripModel.CTRL_NEXT, m.control);
+        m.onKey(StripModel.KEY_RIGHT, true);
+        assertEquals(StripModel.ACT_CONSUMED, m.onKey(StripModel.KEY_OK, true));
+        assertTrue(m.seek.scrub);
+        assertTrue(m.inner);
+        assertEquals(StripModel.CTRL_SEEK, m.control);
         assertEquals(StripModel.ACT_SEEK, m.onKey(StripModel.KEY_LEFT, true));
         assertEquals(-1, m.seekDir);
         assertEquals(StripModel.ACT_SEEK, m.onKey(StripModel.KEY_RIGHT, true));
         assertEquals(1, m.seekDir);
+        assertEquals(StripModel.ACT_SEEK, m.onKey(StripModel.KEY_RIGHT, true));
+        assertEquals(1, m.seekDir);
         assertEquals(StripModel.CTRL_SEEK, m.control);
+        assertTrue(m.inner);
+        assertEquals(StripModel.ACT_CONSUMED, m.onKey(StripModel.KEY_OK, true));
+        assertFalse(m.seek.scrub);
+        assertTrue("OK must leave scrub without leaving the widget", m.inner);
+        assertEquals(StripModel.CTRL_SEEK, m.control);
+        assertEquals(StripModel.ACT_CONSUMED, m.onKey(StripModel.KEY_OK, true));
+        assertTrue(m.seek.scrub);
+        assertEquals(StripModel.ACT_CONSUMED, m.onKey(StripModel.KEY_BACK, true));
+        assertFalse(m.seek.scrub);
+        assertTrue("Back in scrub must stay inside the widget", m.inner);
+        assertEquals(StripModel.CTRL_SEEK, m.control);
+        assertEquals(StripModel.ACT_CONSUMED, m.onKey(StripModel.KEY_LEFT, true));
+        assertEquals(StripModel.CTRL_NEXT, m.control);
+        assertEquals(StripModel.ACT_EXIT, m.onKey(StripModel.KEY_BACK, true));
+        assertFalse(m.inner);
+        assertFalse(m.seek.scrub);
     }
 
     @Test
     public void seekClampedToZeroAndDuration() {
-        assertEquals(10_000, StripModel.seekTo(0, 60_000, 1));
-        assertEquals(0, StripModel.seekTo(5_000, 60_000, -1));
-        assertEquals(60_000, StripModel.seekTo(55_000, 60_000, 1));
+        assertEquals(5_000, StripModel.seekTo(0, 60_000, 1));
+        assertEquals(0, StripModel.seekTo(4_000, 60_000, -1));
+        assertEquals(60_000, StripModel.seekTo(56_000, 60_000, 1));
         assertEquals(0, StripModel.seekTo(0, 0, -1));
         assertEquals(0, StripModel.seekTo(0, 0, 1));
-        assertEquals(20_000, StripModel.seekTo(10_000, 30_000, 1));
+        assertEquals(10_000, StripModel.seekTo(5_000, 30_000, 1));
+        assertEquals(15_000, StripModel.seekTo(StripModel.seekTo(StripModel.seekTo(0, 60_000, 1), 60_000, 1), 60_000, 1));
     }
 
     @Test

@@ -25,7 +25,13 @@ public class GlassCurrentView extends View {
     private int accent = 0xFFFFFFFF;
     /** 0 unfocused to 1 focused, animated: the playhead grows. */
     private float focusAmount;
+    /** True while OK has armed scrub: Left/Right seek, the thumb is the accent colour. */
+    private boolean scrub;
     private ValueAnimator focusAnimator;
+
+    public GlassCurrentView(Context context) {
+        this(context, null);
+    }
 
     public GlassCurrentView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -56,6 +62,24 @@ public class GlassCurrentView extends View {
     /** Kept so Home can pause work while hidden; the bar itself does not animate. */
     void setRunning(boolean value) {
         if (!value) invalidate();
+    }
+
+    /**
+     * Scrub mode: an enlarged accent thumb and a tinted track. Left/Right seek only while this
+     * is on; merely focusing the bar must not look like this.
+     */
+    void setScrub(boolean on) {
+        if (scrub == on) return;
+        scrub = on;
+        if (on) {
+            if (focusAnimator != null) focusAnimator.cancel();
+            focusAmount = 1f;
+        }
+        invalidate();
+    }
+
+    boolean isScrub() {
+        return scrub;
     }
 
     @Override
@@ -89,25 +113,39 @@ public class GlassCurrentView extends View {
         int right = Math.round(bar.right);
         int bottom = Math.round(bar.bottom);
         restBar.setCornerRadius(bar.radius);
-        restBar.setColor(Math.round(0x4D + 0x1A * focusAmount) << 24 | 0xFFFFFF);
+        int restRgb = scrub ? (accent & 0xFFFFFF) : 0xFFFFFF;
+        int restAlpha = scrub ? 0x66 : Math.round(0x4D + 0x1A * focusAmount);
+        restBar.setColor(restAlpha << 24 | restRgb);
         restBar.setBounds(left, top, right, bottom);
         restBar.draw(canvas);
         if (bar.known) {
             int playedRight = Math.round(bar.playedRight);
+            int rgb = accent & 0xFFFFFF;
             if (playedRight > left) {
-                int rgb = accent & 0xFFFFFF;
                 playedBar.setCornerRadius(bar.radius);
                 playedBar.setColor(0xFF000000 | rgb);
                 playedBar.setBounds(left, top, playedRight, bottom);
                 playedBar.draw(canvas);
             }
             float cy = (bar.top + bar.bottom) / 2f;
-            if (focusAmount > 0f) {
-                head.setColor(Math.round(0x40 * focusAmount) << 24 | (accent & 0xFFFFFF));
-                canvas.drawCircle(bar.playedRight, cy, 13f * density * focusAmount, head);
+            float halo = (scrub ? 18f : 13f * focusAmount) * density;
+            if (halo > 0f) {
+                int haloAlpha = scrub ? 0x99 : Math.round(0x40 * focusAmount);
+                head.setStyle(Paint.Style.FILL);
+                head.setColor(haloAlpha << 24 | rgb);
+                canvas.drawCircle(bar.playedRight, cy, halo, head);
             }
-            head.setColor(0xFFFFFFFF);
-            canvas.drawCircle(bar.playedRight, cy, (3.4f + 3.1f * focusAmount) * density, head);
+            float thumb = (scrub ? 7.5f : (3.4f + 3.1f * focusAmount)) * density;
+            head.setStyle(Paint.Style.FILL);
+            head.setColor(scrub ? (0xFF000000 | rgb) : 0xFFFFFFFF);
+            canvas.drawCircle(bar.playedRight, cy, thumb, head);
+            if (scrub) {
+                head.setStyle(Paint.Style.STROKE);
+                head.setStrokeWidth(1.6f * density);
+                head.setColor(0xFFFFFFFF);
+                canvas.drawCircle(bar.playedRight, cy, thumb, head);
+                head.setStyle(Paint.Style.FILL);
+            }
         }
     }
 }

@@ -205,31 +205,46 @@ final class Widgets {
                 return true;
             case StripModel.ACT_PREV:
                 if (nowPlaying != null) nowPlaying.stripPrevious();
+                syncInner();
                 return true;
             case StripModel.ACT_NEXT:
                 if (nowPlaying != null) nowPlaying.stripNext();
+                syncInner();
                 return true;
             case StripModel.ACT_PLAY:
                 if (nowPlaying != null) nowPlaying.stripTogglePlay();
+                syncInner();
                 return true;
             case StripModel.ACT_SEEK:
                 if (nowPlaying != null) nowPlaying.stripSeek(model.seekDir);
+                syncInner();
                 return true;
             default:
+                if (model.inner) syncInner();
                 return true;
         }
     }
 
     private void enterInner() {
         strip.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-        if (nowPlaying != null) nowPlaying.stripFocusControl(model.control);
+        syncInner();
+    }
+
+    private void syncInner() {
+        if (nowPlaying == null) return;
+        nowPlaying.stripSetScrub(model.inner && model.seek.scrub && model.control == StripModel.CTRL_SEEK);
+        nowPlaying.stripFocusControl(model.control);
         paintRings();
     }
 
     private void exitInnerVisual() {
         model.inner = false;
+        model.seek.reset();
         strip.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        if (nowPlaying != null) nowPlaying.stripClearControlFocus();
+        if (nowPlaying != null) {
+            nowPlaying.stripSetScrub(false);
+            nowPlaying.stripClearControlFocus();
+        }
         paintRings();
     }
 

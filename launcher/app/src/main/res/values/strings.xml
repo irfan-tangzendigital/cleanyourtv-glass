@@ -158,7 +158,7 @@
     <string name="now_playing_play" translatable="false">Play</string>
     <string name="now_playing_pause" translatable="false">Pause</string>
     <string name="now_playing_next" translatable="false">Next</string>
-    <string name="now_playing_position" translatable="false">Playback position. Left and right move 15 seconds.</string>
+    <string name="now_playing_position" translatable="false">Playback position. OK to scrub; then left and right move 5 seconds.</string>
     <string name="now_playing_source" translatable="false">Now playing · %1$s</string>
     <!-- Control Center (home_hold_panel, ControlCenterActivity). -->
     <string name="cc_name" translatable="false">Control Center</string>

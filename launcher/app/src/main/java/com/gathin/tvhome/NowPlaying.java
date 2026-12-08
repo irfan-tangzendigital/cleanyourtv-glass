@@ -42,8 +42,9 @@ import java.util.Locale;
  * Now playing on Home (config.xml now_playing). While an app's media session plays or is paused with a track, a
  * light wash of the track colour sits on the wallpaper (the photo stays visible), the dock band takes its colour,
  * and the track sits in homeContent under the clock with the controls that session supports and a straight
- * round-rect progress bar, which seeks 15 seconds per Left or Right while focused. Listen grows the
- * artwork into a full-screen listening view; Back shrinks it back and returns focus to where it was.
+ * round-rect progress bar. Left/Right on a merely focused bar move focus; OK enters scrub, where Left/Right
+ * seek 5 seconds (holding repeats). Listen grows the artwork into a full-screen listening view; Back shrinks
+ * it back and returns focus to where it was.
  *
  * The sessions come from MediaSessionManager, which hands them only to an enabled notification listener
  * (MediaListener). Without that access nothing is shown.
@@ -72,7 +73,8 @@ final class NowPlaying {
     }
 
     private static final String TAG = "NowPlaying";
-    private static final long SEEK_STEP_MS = 15_000;
+    private static final long SEEK_STEP_MS = 5_000;
+    private static final int SCRUB_RING = 0xFF0A84FF;
     /**
      * A seek's position is shown until the session reports a position near it, or for this long: right after a seek
      * an app can still report its old place (Spotify does while it buffers), and showing that made the ribbon jump back.
@@ -126,6 +128,8 @@ final class NowPlaying {
     private View returnFocus;
     /** The last control focused on Home, which Up from the ribbon goes back to. */
     private View lastControl;
+    private final SeekBarFocus homeSeek = new SeekBarFocus();
+    private final SeekBarFocus listenSeek = new SeekBarFocus();
     private String trackKey = "";
     /** Bumps when metadata art is applied so a late URI decode cannot paint a previous track. */
     private int artGeneration;
@@ -444,6 +448,12 @@ final class NowPlaying {
         boolean seekable = canSeek();
         ribbon.setFocusable(seekable);
         listenRibbon.setFocusable(seekable);
+        if (!seekable) {
+            homeSeek.reset();
+            listenSeek.reset();
+            ribbon.setScrub(false);
+            listenRibbon.setScrub(false);
+        }
         firstMargin(previous, play, next, listen);
         firstMargin(listenPrevious, listenPlay, listenNext, listenOpen);
         if (!seekable && (ribbon.isFocused() || listenRibbon.isFocused())) focusControl(inListening);
@@ -533,7 +543,7 @@ final class NowPlaying {
     }
 
     /**
-     * One 15-second step back (-1) or forward (1), held to the track. The ribbon moves at once; the app is asked once
+     * One 5-second step back (-1) or forward (1), held to the track. The ribbon moves at once; the app is asked once
      * the presses stop, so several presses make one seek instead of one rebuffer each.
      */
     private void seek(int direction) {
@@ -693,7 +703,7 @@ final class NowPlaying {
         togglePlay();
     }
 
-    /** Inner seek: ±10 s, clamped to 0..duration, through the session's transport. */
+    /** Inner seek: ±5 s, clamped to 0..duration, through the session's transport. */
     void stripSeek(int dir) {
         if (controller == null) return;
         long target = StripModel.seekTo(position(), duration(), dir);
@@ -716,15 +726,22 @@ final class NowPlaying {
         stripControlRing(-1);
     }
 
+    void stripSetScrub(boolean on) {
+        ribbon.setScrub(on);
+        if (!on) homeSeek.reset();
+    }
+
     void stripControlRing(int control) {
+        boolean scrubSeek = control == StripModel.CTRL_SEEK && ribbon.isScrub();
         for (int i = 0; i <= StripModel.CTRL_SEEK; i++) {
             View v = stripControl(i);
             if (v == null) continue;
             if (i == control) {
                 android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
                 g.setCornerRadius(10f * density);
-                g.setColor(0);
-                g.setStroke(Math.max(2, Math.round(2.5f * density)), 0xE6FFFFFF);
+                g.setColor(scrubSeek && i == StripModel.CTRL_SEEK ? 0x330A84FF : 0);
+                g.setStroke(Math.max(2, Math.round((scrubSeek ? 3f : 2.5f) * density)),
+                        scrubSeek ? SCRUB_RING : 0xE6FFFFFF);
                 v.setForeground(g);
             } else {
                 v.setForeground(null);
@@ -777,8 +794,20 @@ final class NowPlaying {
         play.setOnClickListener(v -> togglePlay());
         listen.setOnClickListener(v -> openListening());
         open.setOnClickListener(v -> openApp());
+        previous.setNextFocusRightId(R.id.npPlay);
+        play.setNextFocusLeftId(R.id.npPrevious);
+        play.setNextFocusRightId(R.id.npNext);
+        next.setNextFocusLeftId(R.id.npPlay);
+        next.setNextFocusRightId(R.id.npRibbon);
+        ribbon.setNextFocusLeftId(R.id.npNext);
         ribbon.setOnKeyListener((v, keyCode, event) -> ribbonKey(keyCode, event, false));
-        ribbon.setOnClickListener(v -> togglePlay());
+        ribbon.setOnFocusChangeListener((v, focused) -> {
+            if (!focused) {
+                homeSeek.reset();
+                ribbon.setScrub(false);
+            }
+        });
+        ribbon.setOnClickListener(v -> ribbonOk(false));
     }
 
     private void wireListening() {
@@ -795,8 +824,21 @@ final class NowPlaying {
         });
         listenPlay.setOnClickListener(v -> togglePlay());
         listenOpen.setOnClickListener(v -> openApp());
+        listenPrevious.setNextFocusRightId(R.id.lvPlay);
+        listenPlay.setNextFocusLeftId(R.id.lvPrevious);
+        listenPlay.setNextFocusRightId(R.id.lvNext);
+        listenNext.setNextFocusLeftId(R.id.lvPlay);
+        listenNext.setNextFocusRightId(R.id.lvRibbon);
+        listenRibbon.setNextFocusLeftId(R.id.lvNext);
+        listenRibbon.setNextFocusUpId(R.id.lvPlay);
         listenRibbon.setOnKeyListener((v, keyCode, event) -> ribbonKey(keyCode, event, true));
-        listenRibbon.setOnClickListener(v -> togglePlay());
+        listenRibbon.setOnFocusChangeListener((v, focused) -> {
+            if (!focused) {
+                listenSeek.reset();
+                listenRibbon.setScrub(false);
+            }
+        });
+        listenRibbon.setOnClickListener(v -> ribbonOk(true));
     }
 
     /** The controls: Up to the top bar (nothing in the listening view), Down to the ribbon, ends hold focus. */
@@ -829,23 +871,59 @@ final class NowPlaying {
         }
     }
 
-    /** Glass Current focused: Left and Right seek 15 seconds, Up goes to the controls, Down to the dock. */
+    /**
+     * Seek bar D-pad: Left/Right while merely focused move focus (do not seek). OK enters scrub;
+     * in scrub, Left/Right seek 5 s and OK or Back leave scrub without leaving the host.
+     */
     private boolean ribbonKey(int keyCode, KeyEvent event, boolean inView) {
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if (down) seek(keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+        SeekBarFocus bar = inView ? listenSeek : homeSeek;
+        GlassCurrentView r = inView ? listenRibbon : ribbon;
+        int act = bar.onKey(keyCode, down);
+        switch (act) {
+            case SeekBarFocus.MOVE_LEFT:
+            case SeekBarFocus.MOVE_RIGHT:
+                return false;
+            case SeekBarFocus.SEEK_LEFT:
+                seek(-1);
                 return true;
+            case SeekBarFocus.SEEK_RIGHT:
+                seek(1);
+                return true;
+            case SeekBarFocus.ENTER_SCRUB:
+            case SeekBarFocus.EXIT_SCRUB:
+                r.setScrub(bar.scrub);
+                return true;
+            case SeekBarFocus.CONSUME:
+                return true;
+            default:
+                break;
+        }
+        switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_UP:
-                if (down) focusControl(inView);
+                if (down) {
+                    bar.reset();
+                    r.setScrub(false);
+                    focusControl(inView);
+                }
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
-                if (down && !inView) host.focusDock();
+                if (down) {
+                    bar.reset();
+                    r.setScrub(false);
+                    if (!inView) host.focusDock();
+                }
                 return true;
             default:
                 return false;
         }
+    }
+
+    private void ribbonOk(boolean inView) {
+        SeekBarFocus bar = inView ? listenSeek : homeSeek;
+        GlassCurrentView r = inView ? listenRibbon : ribbon;
+        bar.onKey(SeekBarFocus.KEY_OK, true);
+        r.setScrub(bar.scrub);
     }
 
     /** The top bar's focus motion: grow 8% and rise over a shadow, with a hint of spring. */
@@ -866,11 +944,18 @@ final class NowPlaying {
 
     // ---- listening view --------------------------------------------------------------------------
 
-    /** Back closes the listening view; every key waits while it moves. */
+    /** Back closes the listening view; every key waits while it moves. Scrub Back stays on the bar. */
     boolean dispatchKey(KeyEvent event) {
         if (!inListening) return false;
         int code = event.getKeyCode();
         if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
+            if (listenSeek.scrub || listenRibbon.isScrub()) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    listenSeek.reset();
+                    listenRibbon.setScrub(false);
+                }
+                return true;
+            }
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled() && !transitioning) closeListening();
             return true;
         }
