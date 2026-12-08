@@ -40,9 +40,14 @@ final class WeatherWidget implements HomeWidget {
         this.longitude = longitude;
         this.timezone = timezone;
         this.place = place;
-        card = WeatherCard.inflate(context, null, true);
-        card.setVisibility(View.GONE);
-        WeatherCard.bind(card, cached(), place, true);
+        View inflated;
+        try {
+            inflated = WeatherCard.inflate(context, null, true);
+            WeatherCard.bind(inflated, cached(), place, true);
+        } catch (RuntimeException e) {
+            inflated = WeatherCard.goneStub(context);
+        }
+        card = inflated;
     }
 
     @Override
@@ -74,10 +79,20 @@ final class WeatherWidget implements HomeWidget {
         if (!homeVisible || fetching) return;
         fetching = true;
         IO.execute(() -> {
-            Weather.Snapshot snap = fetch();
+            Weather.Snapshot snap;
+            try {
+                snap = fetch();
+            } catch (RuntimeException e) {
+                snap = null;
+            }
+            Weather.Snapshot shown = snap;
             handler.post(() -> {
                 fetching = false;
-                WeatherCard.bind(card, snap != null ? snap : cached(), place, true);
+                try {
+                    WeatherCard.bind(card, shown != null ? shown : cached(), place, true);
+                } catch (RuntimeException e) {
+                    card.setVisibility(View.GONE);
+                }
                 if (homeVisible) {
                     handler.removeCallbacks(tick);
                     handler.postDelayed(tick, Weather.REFRESH_MS);
@@ -87,19 +102,22 @@ final class WeatherWidget implements HomeWidget {
     }
 
     private Weather.Snapshot fetch() {
-        String forecast = get(Weather.url(latitude, longitude, timezone));
-        String aq = get(Weather.aqUrl(latitude, longitude));
-        long now = System.currentTimeMillis();
-        Weather.Snapshot snap = Weather.parse(forecast, now);
-        if (snap == null) return null;
-        Integer aqi = Weather.parseAqi(aq);
-        snap = snap.withAqi(aqi);
-        SharedPreferences.Editor edit = context.getSharedPreferences(Weather.PREFS, Context.MODE_PRIVATE).edit()
-                .putString(Weather.KEY_JSON, forecast)
-                .putLong(Weather.KEY_AT, now);
-        if (aq != null) edit.putString(Weather.KEY_AQ, aq);
-        edit.apply();
-        return snap;
+        try {
+            String forecast = get(Weather.url(latitude, longitude, timezone));
+            String aq = get(Weather.aqUrl(latitude, longitude));
+            long now = System.currentTimeMillis();
+            Weather.Snapshot snap = Weather.parse(forecast, now);
+            if (snap == null) return null;
+            snap = snap.withAqi(Weather.parseAqi(aq));
+            SharedPreferences.Editor edit = context.getSharedPreferences(Weather.PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(Weather.KEY_JSON, forecast)
+                    .putLong(Weather.KEY_AT, now);
+            if (aq != null) edit.putString(Weather.KEY_AQ, aq);
+            edit.apply();
+            return snap;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private static String get(String url) {
@@ -128,6 +146,10 @@ final class WeatherWidget implements HomeWidget {
     }
 
     Weather.Snapshot cached() {
-        return Widgets.cachedWeather(context);
+        try {
+            return Widgets.cachedWeather(context);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 }

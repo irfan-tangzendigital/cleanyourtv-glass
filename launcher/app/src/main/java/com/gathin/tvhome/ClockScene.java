@@ -71,7 +71,10 @@ final class ClockScene {
             place = "";
         }
         weatherPlace = place;
-        if (weatherRow != null) WeatherCard.frost(weatherRow);
+        try {
+            if (weatherRow != null) WeatherCard.frost(weatherRow);
+        } catch (RuntimeException ignored) {
+        }
         glow = new GradientDrawable();
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         // Black until useHomeWallpaper attaches Home's picture. Never the pink glow (PALETTE[4]).
@@ -130,7 +133,11 @@ final class ClockScene {
     /** Cached Open-Meteo snapshot under the date; hidden when there is none. */
     void bindWeather(Weather.Snapshot snap) {
         if (weatherRow == null) return;
-        WeatherCard.bind(weatherRow, snap, weatherPlace, false);
+        try {
+            WeatherCard.bind(weatherRow, snap, weatherPlace, false);
+        } catch (RuntimeException e) {
+            weatherRow.setVisibility(View.GONE);
+        }
         content.post(this::placeClock);
     }
 

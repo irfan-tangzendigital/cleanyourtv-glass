@@ -476,7 +476,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 double lon = Double.parseDouble(getString(R.string.weather_longitude).trim());
                 widgets = new Widgets(this, widgetRow, lat, lon, getString(R.string.weather_timezone),
                         getString(R.string.weather_place));
-            } catch (NumberFormatException e) {
+            } catch (RuntimeException e) {
                 widgetRow.setVisibility(View.GONE);
             }
         } else {

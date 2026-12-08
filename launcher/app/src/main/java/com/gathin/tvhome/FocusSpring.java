@@ -45,6 +45,9 @@ final class FocusSpring {
 
         private static SpringAnimation make(View v, DynamicAnimation.ViewProperty p, float minChange) {
             SpringAnimation s = new SpringAnimation(v, p);
+            // Default SpringForce has no rest: starting it crashes Android 11 on the first frame.
+            s.setSpring(new SpringForce(p.getValue(v)).setStiffness(DOWN_STIFFNESS)
+                    .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
             s.setMinimumVisibleChange(minChange);
             return s;
         }

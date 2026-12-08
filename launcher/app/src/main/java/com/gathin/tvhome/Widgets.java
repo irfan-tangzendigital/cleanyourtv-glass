@@ -19,10 +19,18 @@ final class Widgets {
         this.row = row;
         row.setFocusable(false);
         row.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        items.add(new WeatherWidget(context, latitude, longitude, timezone, place));
+        try {
+            items.add(new WeatherWidget(context, latitude, longitude, timezone, place));
+        } catch (RuntimeException e) {
+            row.setVisibility(View.GONE);
+            return;
+        }
         for (HomeWidget w : items) {
-            row.addView(w.view(), new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            View child = w.view();
+            ViewGroup.LayoutParams lp = child.getLayoutParams();
+            if (lp == null) lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            row.addView(child, lp);
         }
     }
 
@@ -37,9 +45,13 @@ final class Widgets {
 
     /** Last cached weather, for the clock screen; null when missing or stale. */
     static Weather.Snapshot cachedWeather(Context context) {
-        android.content.SharedPreferences p = context.getSharedPreferences(Weather.PREFS, Context.MODE_PRIVATE);
-        Weather.Snapshot snap = Weather.parse(p.getString(Weather.KEY_JSON, null), p.getLong(Weather.KEY_AT, 0));
-        if (!Weather.fresh(snap, System.currentTimeMillis())) return null;
-        return snap.withAqi(Weather.parseAqi(p.getString(Weather.KEY_AQ, null)));
+        try {
+            android.content.SharedPreferences p = context.getSharedPreferences(Weather.PREFS, Context.MODE_PRIVATE);
+            Weather.Snapshot snap = Weather.parse(p.getString(Weather.KEY_JSON, null), p.getLong(Weather.KEY_AT, 0));
+            if (!Weather.fresh(snap, System.currentTimeMillis())) return null;
+            return snap.withAqi(Weather.parseAqi(p.getString(Weather.KEY_AQ, null)));
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 }
