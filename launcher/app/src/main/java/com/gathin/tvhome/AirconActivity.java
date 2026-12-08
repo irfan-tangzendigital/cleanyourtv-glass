@@ -12,20 +12,29 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * Local Gree / PRISM+ Zero aircon page: scan list, then bind and control one unit. Opened from
- * Control Center. Status polls only while the control view is visible.
+ * Control Center. Status polls only while the control view is visible. Rescan merges by mac;
+ * stored units that stay quiet show as offline.
  */
 public final class AirconActivity extends Activity {
 
     private static final long POLL_MS = 5000;
+    private static final float ONLINE_ALPHA = 1f;
+    private static final float OFFLINE_ALPHA = 0.45f;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Map<String, GreeClient.Device> listed = new LinkedHashMap<>();
+    private final Set<String> online = new HashSet<>();
 
     private View scanPage, controlPage;
     private TextView scanStatus, scanAgain, acName, acPower, acTemp, acMinus, acPlus;
@@ -74,6 +83,8 @@ public final class AirconActivity extends Activity {
         });
         acMinus.setOnClickListener(v -> nudgeTemp(-1));
         acPlus.setOnClickListener(v -> nudgeTemp(1));
+        seedStored(false);
+        paintRows();
         scan();
     }
 
@@ -122,6 +133,8 @@ public final class AirconActivity extends Activity {
         WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         try {
             if (wifi != null && !wifi.isWifiEnabled()) {
+                seedStored(false);
+                paintRows();
                 scanStatus.setText(R.string.aircon_offline);
                 scanAgain.requestFocus();
                 return;
@@ -130,7 +143,6 @@ public final class AirconActivity extends Activity {
         }
         scanning = true;
         scanStatus.setText(R.string.aircon_scanning);
-        scanList.removeAllViews();
         scanAgain.requestFocus();
         io.execute(() -> {
             List<GreeClient.Device> found;
@@ -143,29 +155,55 @@ public final class AirconActivity extends Activity {
             handler.post(() -> {
                 scanning = false;
                 if (isDestroyed()) return;
-                for (GreeClient.Device d : units) {
-                    GreeStore.applySaved(this, d);
-                    GreeStore.updateIp(this, d);
-                    addRow(d);
-                }
-                if (units.isEmpty()) {
-                    scanStatus.setText(R.string.aircon_none);
-                    scanAgain.requestFocus();
-                } else {
-                    scanStatus.setText(getString(R.string.aircon_units, units.size()));
-                    View first = scanList.getChildAt(0);
-                    if (first != null) first.requestFocus();
-                }
+                mergeScan(units);
             });
         });
     }
 
-    private void addRow(GreeClient.Device d) {
+    private void seedStored(boolean keepOnline) {
+        if (!keepOnline) online.clear();
+        for (GreeClient.Device d : GreeStore.loadAll(this)) {
+            if (!listed.containsKey(d.mac)) listed.put(d.mac, d);
+        }
+    }
+
+    private void mergeScan(List<GreeClient.Device> units) {
+        seedStored(true);
+        online.clear();
+        for (GreeClient.Device d : units) {
+            GreeStore.applySaved(this, d);
+            GreeStore.remember(this, d);
+            listed.put(d.mac, d);
+            online.add(d.mac);
+        }
+        paintRows();
+        if (listed.isEmpty()) {
+            scanStatus.setText(R.string.aircon_none);
+            scanAgain.requestFocus();
+        } else {
+            scanStatus.setText(getString(R.string.aircon_units, listed.size()));
+            View first = scanList.getChildAt(0);
+            if (first != null) first.requestFocus();
+            else scanAgain.requestFocus();
+        }
+    }
+
+    private void paintRows() {
+        scanList.removeAllViews();
+        for (GreeClient.Device d : listed.values()) addRow(d, online.contains(d.mac));
+    }
+
+    private void addRow(GreeClient.Device d, boolean isOnline) {
         View row = getLayoutInflater().inflate(R.layout.item_aircon_row, scanList, false);
         TextView name = row.findViewById(R.id.acRowName);
         TextView meta = row.findViewById(R.id.acRowMeta);
         name.setText(d.name);
-        meta.setText(d.ip + "  " + d.mac + "  " + GreeClient.encLabel(d.enc));
+        String line = (d.ip == null ? "" : d.ip) + "  " + d.mac + "  " + GreeClient.encLabel(d.enc);
+        if (!isOnline) line = line + "  " + getString(R.string.aircon_row_offline);
+        meta.setText(line.trim());
+        float a = isOnline ? ONLINE_ALPHA : OFFLINE_ALPHA;
+        name.setAlpha(a);
+        meta.setAlpha(a);
         row.setOnClickListener(v -> pick(d));
         scanList.addView(row);
     }

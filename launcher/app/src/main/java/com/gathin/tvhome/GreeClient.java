@@ -11,6 +11,7 @@ import java.net.InetAddress;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +24,7 @@ final class GreeClient {
 
     static final String TAG = "GlassGree";
     static final int PORT = 7000;
-    static final int SCAN_MS = 3000;
+    static final int SCAN_MS = 5000;
     static final int TEMP_MIN = 16;
     static final int TEMP_MAX = 30;
 
@@ -62,11 +63,15 @@ final class GreeClient {
 
     static List<Device> scan(Context ctx) {
         Map<String, Device> byMac = new LinkedHashMap<>();
+        int sent = 0;
         WifiManager wifi = ctx == null ? null
                 : (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         if (wifi != null) {
             try {
-                if (!wifi.isWifiEnabled()) return new ArrayList<>();
+                if (!wifi.isWifiEnabled()) {
+                    logLine("scan done n=0 sent=0");
+                    return new ArrayList<>();
+                }
             } catch (RuntimeException ignored) {
             }
         }
@@ -80,35 +85,32 @@ final class GreeClient {
             }
             socket = new DatagramSocket();
             socket.setBroadcast(true);
-            socket.setSoTimeout(250);
+            socket.setSoTimeout(80);
             byte[] payload = "{\"t\":\"scan\"}".getBytes(StandardCharsets.UTF_8);
-            send(socket, payload, "255.255.255.255");
             String subnet = broadcast(wifi);
-            if (subnet != null && !"255.255.255.255".equals(subnet)) {
-                send(socket, payload, subnet);
-            }
-            long until = System.currentTimeMillis() + SCAN_MS;
+            String self = selfIp(wifi);
+            List<String> unicasts = sweepTargets(self);
+            int burstSize = Math.max(1, (unicasts.size() + 2) / 3);
+            long start = System.currentTimeMillis();
+            long until = start + SCAN_MS;
             byte[] buf = new byte[2048];
+            int burst = 0;
+            int uni = 0;
             while (System.currentTimeMillis() < until) {
-                DatagramPacket pkt = new DatagramPacket(buf, buf.length);
-                try {
-                    socket.receive(pkt);
-                } catch (SocketTimeoutException e) {
-                    continue;
-                } catch (Exception e) {
-                    break;
+                long elapsed = System.currentTimeMillis() - start;
+                if (burst < 3 && elapsed >= burst * 1000L) {
+                    sent += sendQuiet(socket, payload, "255.255.255.255");
+                    if (subnet != null && !"255.255.255.255".equals(subnet)) {
+                        sent += sendQuiet(socket, payload, subnet);
+                    }
+                    int end = Math.min(uni + burstSize, unicasts.size());
+                    for (; uni < end; uni++) {
+                        sent += sendQuiet(socket, payload, unicasts.get(uni));
+                        if ((uni & 15) == 15) drain(socket, byMac, buf, 1);
+                    }
+                    burst++;
                 }
-                String json = new String(pkt.getData(), 0, pkt.getLength(), StandardCharsets.UTF_8);
-                String ip = pkt.getAddress() == null ? "" : pkt.getAddress().getHostAddress();
-                Device d = parseScanReply(json, ip);
-                if (d == null || d.mac == null) continue;
-                Device prev = byMac.get(d.mac);
-                if (prev == null) {
-                    byMac.put(d.mac, d);
-                    Log.i(TAG, d.ip + " " + d.mac + " " + d.name + " " + encLabel(d.enc));
-                } else {
-                    prev.ip = d.ip;
-                }
+                drain(socket, byMac, buf, 1);
             }
         } catch (Exception ignored) {
         } finally {
@@ -120,7 +122,55 @@ final class GreeClient {
                 }
             }
         }
+        logLine("scan done n=" + byMac.size() + " sent=" + sent);
         return new ArrayList<>(byMac.values());
+    }
+
+    /**
+     * Hosts in the TV's /24, excluding itself, the network address (.0) and the broadcast (.255).
+     */
+    static List<String> sweepTargets(String selfIp) {
+        int[] o = octets(selfIp);
+        if (o == null) return Collections.emptyList();
+        String prefix = o[0] + "." + o[1] + "." + o[2] + ".";
+        List<String> out = new ArrayList<>(253);
+        for (int h = 1; h <= 254; h++) {
+            String ip = prefix + h;
+            if (ip.equals(selfIp)) continue;
+            out.add(ip);
+        }
+        return out;
+    }
+
+    interface ScanParse {
+        Device parse(String json, String ip);
+    }
+
+    static void foldReplies(Map<String, Device> byMac, String[] jsons, String[] ips, ScanParse parse) {
+        int n = Math.min(jsons.length, ips.length);
+        for (int i = 0; i < n; i++) foldReply(byMac, jsons[i], ips[i], parse);
+    }
+
+    static void foldReply(Map<String, Device> byMac, String json, String ip, ScanParse parse) {
+        try {
+            Device d = parse.parse(json, ip);
+            if (d == null || d.mac == null || d.mac.isEmpty()) {
+                logDrop(ip, "undecodable", json);
+                return;
+            }
+            Device prev = byMac.get(d.mac);
+            if (prev == null) {
+                byMac.put(d.mac, d);
+                logLine(d.ip + " " + d.mac + " " + d.name + " " + encLabel(d.enc));
+            } else {
+                if (d.ip != null && !d.ip.isEmpty()) prev.ip = d.ip;
+                if (d.enc != 0) prev.enc = d.enc;
+                if (d.name != null && !d.name.isEmpty()) prev.name = d.name;
+                if (d.key != null && !d.key.isEmpty()) prev.key = d.key;
+            }
+        } catch (RuntimeException e) {
+            logDrop(ip, e.getClass().getSimpleName(), json);
+        }
     }
 
     static Device parseScanReply(String json, String ip) {
@@ -138,7 +188,17 @@ final class GreeClient {
             inner = GreeCrypto.decryptV1(pack, GreeCrypto.V1_KEY);
             if (inner != null) enc = 1;
         }
-        if (inner == null) return null;
+        if (inner == null) {
+            String cid = GreeJson.string(json, "cid");
+            if (cid == null || cid.isEmpty()) return null;
+            Device unknown = new Device();
+            unknown.ip = ip == null ? "" : ip;
+            unknown.mac = cid;
+            unknown.cid = cid;
+            unknown.name = cid;
+            unknown.enc = 0;
+            return unknown;
+        }
         String mac = GreeJson.string(inner, "mac");
         if (mac == null || mac.isEmpty()) mac = GreeJson.string(inner, "cid");
         if (mac == null || mac.isEmpty()) mac = GreeJson.string(json, "cid");
@@ -279,9 +339,54 @@ final class GreeClient {
         return sb.toString();
     }
 
+    private static void drain(DatagramSocket socket, Map<String, Device> byMac, byte[] buf, int max) {
+        for (int n = 0; n < max; n++) {
+            DatagramPacket pkt = new DatagramPacket(buf, buf.length);
+            try {
+                socket.receive(pkt);
+            } catch (SocketTimeoutException e) {
+                return;
+            } catch (Exception e) {
+                return;
+            }
+            String json;
+            String ip;
+            try {
+                json = new String(pkt.getData(), 0, pkt.getLength(), StandardCharsets.UTF_8);
+                ip = pkt.getAddress() == null ? "" : pkt.getAddress().getHostAddress();
+            } catch (RuntimeException e) {
+                logDrop("?", e.getClass().getSimpleName(), "");
+                continue;
+            }
+            foldReply(byMac, json, ip, GreeClient::parseScanReply);
+        }
+    }
+
+    /** 1 if the datagram left the socket, 0 if send failed. */
+    private static int sendQuiet(DatagramSocket socket, byte[] payload, String host) {
+        try {
+            send(socket, payload, host);
+            return 1;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     private static void send(DatagramSocket socket, byte[] payload, String host) throws Exception {
         InetAddress addr = InetAddress.getByName(host);
         socket.send(new DatagramPacket(payload, payload.length, addr, PORT));
+    }
+
+    static void logDrop(String ip, String reason, String json) {
+        String snippet = json == null ? "" : json.substring(0, Math.min(120, json.length()));
+        logLine("drop " + (ip == null ? "" : ip) + " " + reason + " " + snippet);
+    }
+
+    static void logLine(String msg) {
+        try {
+            Log.i(TAG, msg);
+        } catch (RuntimeException ignored) {
+        }
     }
 
     private static String request(String ip, String body, int timeoutMs) {
@@ -310,10 +415,42 @@ final class GreeClient {
             DhcpInfo dhcp = wifi.getDhcpInfo();
             if (dhcp == null || dhcp.ipAddress == 0 || dhcp.netmask == 0) return null;
             int b = (dhcp.ipAddress & dhcp.netmask) | ~dhcp.netmask;
-            return (b & 0xff) + "." + ((b >> 8) & 0xff) + "." + ((b >> 16) & 0xff) + "."
-                    + ((b >> 24) & 0xff);
+            return dotted(b);
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    static String selfIp(WifiManager wifi) {
+        if (wifi == null) return null;
+        try {
+            DhcpInfo dhcp = wifi.getDhcpInfo();
+            if (dhcp != null && dhcp.ipAddress != 0) return dotted(dhcp.ipAddress);
+        } catch (RuntimeException ignored) {
+        }
+        return null;
+    }
+
+    static String dotted(int littleEndian) {
+        return (littleEndian & 0xff) + "." + ((littleEndian >> 8) & 0xff) + "."
+                + ((littleEndian >> 16) & 0xff) + "." + ((littleEndian >> 24) & 0xff);
+    }
+
+    static int[] octets(String ip) {
+        if (ip == null) return null;
+        int cut = ip.indexOf('%');
+        if (cut >= 0) ip = ip.substring(0, cut);
+        String[] p = ip.split("\\.");
+        if (p.length != 4) return null;
+        int[] o = new int[4];
+        try {
+            for (int i = 0; i < 4; i++) {
+                o[i] = Integer.parseInt(p[i]);
+                if (o[i] < 0 || o[i] > 255) return null;
+            }
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        return o;
     }
 }

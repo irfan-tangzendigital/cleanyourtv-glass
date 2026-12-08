@@ -192,7 +192,8 @@
     <string name="aircon_scanning" translatable="false">Scanning…</string>
     <string name="aircon_none" translatable="false">No units on this network</string>
     <string name="aircon_units" translatable="false">%1$d units</string>
-    <string name="aircon_scan_again" translatable="false">Scan again</string>
+    <string name="aircon_scan_again" translatable="false">Rescan</string>
+    <string name="aircon_row_offline" translatable="false">offline</string>
     <string name="aircon_binding" translatable="false">Connecting…</string>
     <string name="aircon_bind_fail" translatable="false">Could not bind</string>
     <string name="aircon_offline" translatable="false">Wi-Fi is off</string>

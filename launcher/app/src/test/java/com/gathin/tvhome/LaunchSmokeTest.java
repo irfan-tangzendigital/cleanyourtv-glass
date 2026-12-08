@@ -188,6 +188,9 @@ public class LaunchSmokeTest {
         assertTrue(scan.getMeasuredHeight() > 0 || control.getMeasuredHeight() > 0);
         View cc = LayoutInflater.from(activity).inflate(R.layout.activity_control_center, null, false);
         assertNotNull(cc.findViewById(R.id.tileAircon));
+        TextView rescan = root.findViewById(R.id.scanAgain);
+        assertTrue(rescan.isFocusable());
+        assertEquals(activity.getString(R.string.aircon_scan_again), rescan.getText());
     }
 
     @Test
