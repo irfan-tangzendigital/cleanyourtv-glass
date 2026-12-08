@@ -187,4 +187,19 @@
     <string name="cc_wallpaper_none" translatable="false">None</string>
     <string name="cc_screensaver" translatable="false">Clock</string>
     <string name="cc_screensaver_hint" translatable="false">Start now</string>
+    <string name="cc_aircon" translatable="false">Aircon</string>
+    <string name="cc_aircon_hint" translatable="false">Scan</string>
+    <string name="aircon_scanning" translatable="false">Scanning…</string>
+    <string name="aircon_none" translatable="false">No units on this network</string>
+    <string name="aircon_units" translatable="false">%1$d units</string>
+    <string name="aircon_scan_again" translatable="false">Scan again</string>
+    <string name="aircon_binding" translatable="false">Connecting…</string>
+    <string name="aircon_bind_fail" translatable="false">Could not bind</string>
+    <string name="aircon_offline" translatable="false">Wi-Fi is off</string>
+    <string name="aircon_power" translatable="false">Power</string>
+    <string name="aircon_on" translatable="false">On</string>
+    <string name="aircon_off" translatable="false">Off</string>
+    <string name="aircon_temp" translatable="false">Set temperature</string>
+    <string name="aircon_minus" translatable="false">−</string>
+    <string name="aircon_plus" translatable="false">+</string>
 </resources>

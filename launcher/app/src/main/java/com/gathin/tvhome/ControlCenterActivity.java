@@ -74,7 +74,7 @@ import java.util.Set;
  * Control Center (config.xml home_hold_panel): the controls a held Home opens through InputKeyService, from Home or any
  * app, as Google TV's own panel did, laid out like tvOS 26's. No panel behind them: each is its own glass shape in a
  * cluster under Home's top bar. The big square is Now Playing; capsules for Wi-Fi, the audio output, the screensaver and
- * the wallpaper; circles for Search, Accessibility, Display & Sound and Settings; a line with the address, free memory
+ * the wallpaper and Aircon; circles for Search, Accessibility, Display & Sound and Settings; a line with the address, free memory
  * and free storage. Translucent and in a task of its own like {@link QuickSettingsActivity}, so the app behind keeps
  * its place and Back returns to it. It also opens from the round button in Home's top bar (control_center_button),
  * which stays lit while it is up.
@@ -121,7 +121,7 @@ public final class ControlCenterActivity extends Activity {
     private int glassGeneration;
     private View panel, scrim, tilesPage, audioPage;
     private LinearLayout audioRows;
-    private Tile wifiTile, audioTile, wallpaperTile, screensaverTile;
+    private Tile wifiTile, audioTile, wallpaperTile, screensaverTile, airconTile;
     private TextView status;
     private boolean closing;
 
@@ -327,6 +327,7 @@ public final class ControlCenterActivity extends Activity {
         audioTile = new Tile(findViewById(R.id.tileAudio), getString(R.string.cc_audio));
         wallpaperTile = new Tile(findViewById(R.id.tileWallpaper), getString(R.string.cc_wallpaper));
         screensaverTile = new Tile(findViewById(R.id.tileScreensaver), getString(R.string.cc_screensaver));
+        airconTile = new Tile(findViewById(R.id.tileAircon), getString(R.string.cc_aircon));
         wifiTile.view.setOnClickListener(v -> toggleWifi());
         wifiTile.view.setOnLongClickListener(v -> open(SystemSettings.intent(this, Settings.ACTION_WIFI_SETTINGS)));
         audioTile.view.setOnClickListener(v -> showAudioPage(true));
@@ -338,6 +339,12 @@ public final class ControlCenterActivity extends Activity {
             close();
         });
         screensaverTile.set(R.drawable.ic_cc_moon, false, getString(R.string.cc_screensaver_hint));
+        airconTile.view.setOnClickListener(v -> {
+            startActivity(new Intent(this, AirconActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            close();
+        });
+        airconTile.set(R.drawable.ic_cc_aircon, false, getString(R.string.cc_aircon_hint));
 
         circleSearch(R.id.btnSearch);
         circle(R.id.btnAccessibility, SystemSettings.intent(this, Settings.ACTION_ACCESSIBILITY_SETTINGS));

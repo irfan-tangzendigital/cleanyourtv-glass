@@ -223,6 +223,19 @@
                         android:layout_marginStart="8dp" />
                 </LinearLayout>
 
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal"
+                    android:clipChildren="false"
+                    android:clipToPadding="false">
+
+                    <include
+                        android:id="@+id/tileAircon"
+                        layout="@layout/item_cc_tile" />
+                </LinearLayout>
+
                 <!-- The circles, spread across the cluster's width. -->
                 <LinearLayout
                     android:id="@+id/buttons"

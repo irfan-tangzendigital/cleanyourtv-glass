@@ -7,10 +7,13 @@
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
-    <!-- Weather (Open-Meteo) and prayer (MUIS / data.gov.sg) widgets, while Home is visible. No key, no analytics. -->
+    <!-- Weather (Open-Meteo) and prayer (MUIS / data.gov.sg) widgets while Home is visible, and
+         local Gree / PRISM+ Zero UDP 7000 (no cloud). No key, no analytics. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Lets GreeClient hold a multicast lock while it listens for UDP 7000 scan replies. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Needed since Android 10 to read the Wi-Fi network name for the network pill. Never requested at
          runtime: build-and-install grants it with pm grant, so lint's Android 12 "ask for COARSE with
          FINE" rule does not apply here. -->
@@ -203,6 +206,13 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
+        <!-- Local Gree / PRISM+ Zero aircon: scan list then power and set temp. Control Center tile. -->
+        <activity
+            android:name=".AirconActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.TvHome" />
 
         <!-- stock_home_redirect at boot: HomeKeyService opens this invisible activity once, so the screen behind
              it sends a window event when it closes (HomeKeyService.probeAtBoot). -->

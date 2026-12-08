@@ -43,6 +43,7 @@ import static org.robolectric.Shadows.shadowOf;
  * Round 13: every slider page and the viewport share strip_page_height.
  * Round 14: a long now-playing title cannot shrink the seek bar or stack the times.
  * The clock scene reuses that same now-playing row and hides it when idle.
+ * Round 15: Aircon scan list and control view inflate; Control Center has the Aircon tile.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30, qualifiers = "w1920dp-h1080dp")
@@ -150,6 +151,43 @@ public class LaunchSmokeTest {
         assertNotNull(LayoutInflater.from(activity).inflate(R.layout.weather_card_home, null, false));
         assertNotNull(LayoutInflater.from(activity).inflate(R.layout.prayer_card, null, false));
         assertNotNull(LayoutInflater.from(activity).inflate(R.layout.prayer_card_home, null, false));
+        assertNotNull(LayoutInflater.from(activity).inflate(R.layout.activity_aircon, null, false));
+        assertNotNull(LayoutInflater.from(activity).inflate(R.layout.item_aircon_row, null, false));
+    }
+
+    @Test
+    public void airconScanListAndControlViewInflate() {
+        Activity activity = Robolectric.buildActivity(Activity.class).create().get();
+        View root = LayoutInflater.from(activity).inflate(R.layout.activity_aircon, null, false);
+        View scan = root.findViewById(R.id.scanPage);
+        View control = root.findViewById(R.id.controlPage);
+        LinearLayout list = root.findViewById(R.id.scanList);
+        assertEquals(View.VISIBLE, scan.getVisibility());
+        assertEquals(View.GONE, control.getVisibility());
+        View row = LayoutInflater.from(activity).inflate(R.layout.item_aircon_row, list, false);
+        TextView name = row.findViewById(R.id.acRowName);
+        TextView meta = row.findViewById(R.id.acRowMeta);
+        name.setText("Living");
+        meta.setText("192.168.4.21  aabbccddeeff  v2");
+        list.addView(row);
+        assertTrue(row.isFocusable());
+        assertEquals("Living", name.getText());
+        scan.setVisibility(View.GONE);
+        control.setVisibility(View.VISIBLE);
+        View power = root.findViewById(R.id.acPower);
+        View minus = root.findViewById(R.id.acMinus);
+        View plus = root.findViewById(R.id.acPlus);
+        View temp = root.findViewById(R.id.acTemp);
+        assertTrue(power.isFocusable());
+        assertTrue(minus.isFocusable());
+        assertTrue(plus.isFocusable());
+        assertFalse(temp.isFocusable());
+        ((TextView) power).setText(R.string.aircon_on);
+        ((TextView) temp).setText("24" + activity.getString(R.string.wx_celsius));
+        measure(root, SCREEN_W, SCREEN_H);
+        assertTrue(scan.getMeasuredHeight() > 0 || control.getMeasuredHeight() > 0);
+        View cc = LayoutInflater.from(activity).inflate(R.layout.activity_control_center, null, false);
+        assertNotNull(cc.findViewById(R.id.tileAircon));
     }
 
     @Test
