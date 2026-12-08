@@ -35,7 +35,6 @@ final class PrayerWidget implements HomeWidget {
     private final File file;
     private boolean homeVisible;
     private boolean fetching;
-    private boolean mediaPlaying;
     private boolean hasData;
     private Prayer.Day today;
     private Prayer.Day tomorrow;
@@ -73,7 +72,7 @@ final class PrayerWidget implements HomeWidget {
 
     @Override
     public boolean hasContent() {
-        return hasData && !mediaPlaying;
+        return hasData;
     }
 
     @Override
@@ -85,12 +84,6 @@ final class PrayerWidget implements HomeWidget {
             onTick();
             refresh();
         }
-    }
-
-    @Override
-    public void setMediaPlaying(boolean playing) {
-        mediaPlaying = playing;
-        if (widgets != null) widgets.applySlot();
     }
 
     private void onTick() {

@@ -31,11 +31,15 @@
                 android:layout_height="wrap_content"
                 android:format12Hour="h:mm"
                 android:format24Hour="HH:mm"
-                android:textColor="#E6FFFFFF"
+                android:textColor="#C7FFFFFF"
                 android:textSize="120sp"
                 android:fontFamily="@string/font_extralight"
                 android:letterSpacing="-0.04"
-                android:includeFontPadding="false" />
+                android:includeFontPadding="false"
+                android:shadowColor="#59000000"
+                android:shadowDx="0"
+                android:shadowDy="2"
+                android:shadowRadius="12" />
 
             <TextClock
                 android:layout_width="wrap_content"
@@ -82,13 +86,14 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:orientation="horizontal"
-            android:gravity="center">
+            android:gravity="center_vertical"
+            android:baselineAligned="false">
 
             <include
                 android:id="@+id/dreamWeather"
                 layout="@layout/weather_card"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_marginEnd="12dp"
                 android:visibility="gone" />
 
@@ -96,7 +101,7 @@
                 android:id="@+id/dreamPrayer"
                 layout="@layout/prayer_card"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>

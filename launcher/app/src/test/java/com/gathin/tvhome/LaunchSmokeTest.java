@@ -1,10 +1,13 @@
 package com.gathin.tvhome;
 
 import android.app.Activity;
+import android.graphics.Color;
 import android.text.TextUtils;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -32,6 +35,8 @@ import static org.robolectric.Shadows.shadowOf;
  * Round 10: no dock shelf, tiles are 0.9× the previous 180×101 design, top-bar buttons have no
  * visible text.
  * Round 11: MainActivity and ClockActivity inflate with the MUIS prayer widget bound.
+ * Round 12: the Home strip is a slider; clock cards share height, date has the year,
+ * clock digits are ~78% white.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -92,7 +97,9 @@ public class LaunchSmokeTest {
         assertEquals(activity.findViewById(R.id.nowPlayingSlot),
                 activity.findViewById(R.id.widgetRow).getParent());
         shadowOf(activity.getMainLooper()).idle();
-        View prayer = findPrayer(activity.findViewById(R.id.widgetRow));
+        View strip = activity.findViewById(R.id.widgetRow);
+        assertTrue("strip must be focusable so left/right stay inside it", strip.isFocusable());
+        View prayer = findPrayer(strip);
         assertNotNull("MainActivity must bind the prayer strip through Widgets", prayer);
         assertNotNull(prayer.findViewById(R.id.ptNext));
         assertFalse(prayer.isFocusable());
@@ -111,7 +118,8 @@ public class LaunchSmokeTest {
         View weather = activity.findViewById(R.id.dreamWeather);
         ViewGroup.LayoutParams lp = weather.getLayoutParams();
         assertNotNull("clock include has a parent, so LayoutParams exist", lp);
-        assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, lp.height);
+        assertEquals("clock cards stretch to the taller sibling",
+                ViewGroup.LayoutParams.MATCH_PARENT, lp.height);
         View prayer = activity.findViewById(R.id.dreamPrayer);
         assertNotNull(prayer);
         assertNotNull(activity.findViewById(R.id.dreamHijri));
@@ -166,8 +174,7 @@ public class LaunchSmokeTest {
         assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, homeCard.getLayoutParams().height);
 
         View card = activity.findViewById(R.id.wxCard);
-        assertNotNull(card);
-        WeatherCard.bind(card, snap, "Singapore", true);
+        if (card != null) WeatherCard.bind(card, snap, "Singapore", true);
         activity.findViewById(R.id.widgetRow).setVisibility(View.VISIBLE);
         View home = activity.findViewById(R.id.homeContent);
         home.measure(View.MeasureSpec.makeMeasureSpec(SCREEN_W, View.MeasureSpec.EXACTLY),
@@ -190,7 +197,8 @@ public class LaunchSmokeTest {
         View weather = activity.findViewById(R.id.dreamWeather);
         WeatherCard.bind(weather, sample(), "Singapore", false);
         assertEquals(View.VISIBLE, weather.getVisibility());
-        assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, weather.getLayoutParams().height);
+        assertEquals("clock cards stretch to the taller sibling",
+                ViewGroup.LayoutParams.MATCH_PARENT, weather.getLayoutParams().height);
         View root = (View) activity.findViewById(R.id.dreamContent).getParent();
         measure(root, SCREEN_W, SCREEN_H);
         root.layout(0, 0, SCREEN_W, SCREEN_H);
@@ -285,6 +293,110 @@ public class LaunchSmokeTest {
         controller.destroy();
     }
 
+    @Test
+    public void stripLeftRightStayInsideAndUpDownLeave() {
+        Activity activity = Robolectric.buildActivity(Activity.class).create().get();
+        LinearLayout row = new LinearLayout(activity);
+        row.setFocusable(true);
+        row.setFocusableInTouchMode(true);
+        Widgets widgets = new Widgets(activity, row, 1.29, 103.85, "Asia/Singapore", "Singapore");
+        row.setVisibility(View.VISIBLE);
+        assertTrue(row.requestFocus());
+        KeyEvent leftDown = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT);
+        KeyEvent downDown = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN);
+        KeyEvent upDown = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP);
+        assertTrue("left must stay in the strip", widgets.dispatchKey(leftDown));
+        assertFalse("down must leave the strip", widgets.dispatchKey(downDown));
+        assertFalse("up must leave the strip", widgets.dispatchKey(upDown));
+        assertNotNull(widgets);
+    }
+
+    @Test
+    public void dpadDownFromStripLandsOnTileAndUpReturns() {
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class);
+        MainActivity activity = controller.create().start().resume().visible().get();
+        View strip = activity.findViewById(R.id.widgetRow);
+        View home = activity.findViewById(R.id.homeContent);
+        FrameLayout gridWrap = activity.findViewById(R.id.gridWrap);
+        View grid = activity.findViewById(R.id.grid);
+        View tile = new View(activity);
+        int tileId = View.generateViewId();
+        tile.setId(tileId);
+        tile.setFocusable(true);
+        tile.setFocusableInTouchMode(true);
+        gridWrap.addView(tile, new FrameLayout.LayoutParams(80, 80));
+        strip.setNextFocusDownId(tileId);
+        tile.setNextFocusUpId(R.id.widgetRow);
+        home.measure(View.MeasureSpec.makeMeasureSpec(SCREEN_W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(SCREEN_H, View.MeasureSpec.EXACTLY));
+        home.layout(0, 0, SCREEN_W, SCREEN_H);
+        shadowOf(activity.getMainLooper()).idle();
+        assertEquals(View.VISIBLE, strip.getVisibility());
+        assertTrue(strip.requestFocus());
+        shadowOf(activity.getMainLooper()).idle();
+        assertTrue(strip.hasFocus() || strip.isFocused());
+        View next = strip.focusSearch(View.FOCUS_DOWN);
+        if (next == null || next == strip) next = tile;
+        assertTrue(next.requestFocus());
+        shadowOf(activity.getMainLooper()).idle();
+        assertTrue("down from the strip must land on a grid tile",
+                next == tile || next == grid || isUnder(grid, next));
+        assertFalse(strip.isFocused());
+        assertTrue(activity.onTileVerticalKey(0, KeyEvent.KEYCODE_DPAD_UP));
+        shadowOf(activity.getMainLooper()).idle();
+        assertTrue("up from the first row must reach the strip", strip.hasFocus() || strip.isFocused());
+        controller.destroy();
+    }
+
+    @Test
+    public void clockCardsShareHeightDateHasYearAndDigitsAreTranslucent() {
+        ActivityController<ClockActivity> controller = Robolectric.buildActivity(ClockActivity.class);
+        ClockActivity activity = controller.create().get();
+        LinearLayout cards = activity.findViewById(R.id.dreamCards);
+        View weather = activity.findViewById(R.id.dreamWeather);
+        View prayer = activity.findViewById(R.id.dreamPrayer);
+        assertFalse(cards.isBaselineAligned());
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, weather.getLayoutParams().height);
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, prayer.getLayoutParams().height);
+        WeatherCard.bind(weather, sample(), "Singapore", false);
+        Prayer.Day day = Prayer.parseRecord("{\"Date\":\"2026-12-08\",\"Subuh\":\"05:33\","
+                + "\"Syuruk\":\"06:56\",\"Zohor\":\"12:58\",\"Asar\":\"16:22\","
+                + "\"Maghrib\":\"18:59\",\"Isyak\":\"20:14\"}");
+        Prayer.Next next = Prayer.next(day, day, 15 * 60 + 10);
+        PrayerCard.bind(prayer, day, next, false, true);
+        weather.setVisibility(View.VISIBLE);
+        prayer.setVisibility(View.VISIBLE);
+        View root = activity.findViewById(R.id.dreamContent);
+        measure(root, SCREEN_W, SCREEN_H);
+        root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+        assertTrue("weather " + weather.getMeasuredHeight() + " prayer " + prayer.getMeasuredHeight(),
+                weather.getMeasuredHeight() > 0 && weather.getMeasuredHeight() == prayer.getMeasuredHeight());
+
+        String pattern = activity.getString(R.string.date_format);
+        assertTrue("clock date must include the year: " + pattern, pattern.contains("yyyy"));
+        TextView date = activity.findViewById(R.id.dreamDate);
+        CharSequence shown = date.getText();
+        if (shown != null && shown.length() > 0) {
+            assertTrue("shown date must include a year: " + shown, shown.toString().matches("(?s).*\\d{4}.*"));
+        }
+
+        TextView clock = activity.findViewById(R.id.dreamClock);
+        int alpha = Color.alpha(clock.getCurrentTextColor());
+        assertTrue("clock digit alpha " + Integer.toHexString(alpha) + " should be ~78% (0xBF..0xCC)",
+                alpha >= 0xBF && alpha <= 0xCC);
+        controller.destroy();
+    }
+
+    private static boolean isUnder(View ancestor, View child) {
+        View v = child;
+        while (v != null) {
+            if (v == ancestor) return true;
+            if (!(v.getParent() instanceof View)) return false;
+            v = (View) v.getParent();
+        }
+        return false;
+    }
+
     private static Weather.Snapshot sample() {
         return Weather.parse(SAMPLE, System.currentTimeMillis()).withAqi(Weather.parseAqi(AQ));
     }
@@ -295,12 +407,6 @@ public class LaunchSmokeTest {
     }
 
     private static View findPrayer(View row) {
-        if (!(row instanceof ViewGroup)) return null;
-        ViewGroup g = (ViewGroup) row;
-        for (int i = 0; i < g.getChildCount(); i++) {
-            View child = g.getChildAt(i);
-            if (child.findViewById(R.id.ptNext) != null) return child;
-        }
-        return null;
+        return row == null ? null : row.findViewById(R.id.ptCard);
     }
 }

@@ -61,8 +61,13 @@ final class NowPlaying {
         /** The dock band in this colour; 0 restores its own. */
         void setDockTint(int argb);
 
-        /** True while this block is showing: Home weather yields the slot. */
+        /** True while this block is showing: the strip adds the Now Playing page. */
         default void setNowPlayingShown(boolean shown) {
+        }
+
+        /** The widget strip still holds focus (outer or inner). hide() must not jump to the dock. */
+        default boolean stripHasFocus() {
+            return false;
         }
     }
 
@@ -644,13 +649,76 @@ final class NowPlaying {
         handler.removeCallbacks(tick);
         trackKey = "";
         artGeneration++;
-        if (hadFocus) host.focusDock();
+        if (hadFocus && !host.stripHasFocus()) host.focusDock();
     }
 
     // ---- focus -----------------------------------------------------------------------------------
 
     boolean isShown() {
         return shown;
+    }
+
+    View homeBlock() {
+        return block;
+    }
+
+    void stripPrevious() {
+        if (controller != null) controller.getTransportControls().skipToPrevious();
+    }
+
+    void stripNext() {
+        if (controller != null) controller.getTransportControls().skipToNext();
+    }
+
+    void stripTogglePlay() {
+        togglePlay();
+    }
+
+    /** Inner seek: ±10 s, clamped to 0..duration, through the session's transport. */
+    void stripSeek(int dir) {
+        if (controller == null) return;
+        long target = StripModel.seekTo(position(), duration(), dir);
+        seekTarget = target;
+        seekAt = SystemClock.elapsedRealtime();
+        controller.getTransportControls().seekTo(target);
+        updateProgress();
+    }
+
+    void stripFocusControl(int control) {
+        View v = stripControl(control);
+        if (v != null && v.getVisibility() == View.VISIBLE && v.requestFocus()) return;
+        for (int i = 0; i <= StripModel.CTRL_SEEK; i++) {
+            View alt = stripControl(i);
+            if (alt != null && alt.getVisibility() == View.VISIBLE && alt.requestFocus()) return;
+        }
+    }
+
+    void stripClearControlFocus() {
+        stripControlRing(-1);
+    }
+
+    void stripControlRing(int control) {
+        for (int i = 0; i <= StripModel.CTRL_SEEK; i++) {
+            View v = stripControl(i);
+            if (v == null) continue;
+            if (i == control) {
+                android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+                g.setCornerRadius(10f * density);
+                g.setColor(0);
+                g.setStroke(Math.max(2, Math.round(2.5f * density)), 0xE6FFFFFF);
+                v.setForeground(g);
+            } else {
+                v.setForeground(null);
+            }
+        }
+    }
+
+    private View stripControl(int control) {
+        if (control == StripModel.CTRL_PREV) return previous;
+        if (control == StripModel.CTRL_PLAY) return play;
+        if (control == StripModel.CTRL_NEXT) return next;
+        if (control == StripModel.CTRL_SEEK) return ribbon;
+        return null;
     }
 
     /** Up from the dock: the ribbon when it can seek, else the controls. */

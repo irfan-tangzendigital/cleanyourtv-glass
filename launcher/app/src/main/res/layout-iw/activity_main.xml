@@ -346,14 +346,14 @@
                     android:visibility="gone"
                     android:contentDescription="@string/cc_name"
                     android:drawableStart="@drawable/ic_control_center"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
 
                 <TextView
                     android:id="@+id/btnSettings"
                     style="@style/TopButtonIcon"
                     android:contentDescription="@string/settings"
                     android:drawableStart="@drawable/ic_settings"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
 
                 <TextView
                     android:id="@+id/btnLibraryTop"
@@ -361,28 +361,28 @@
                     android:visibility="gone"
                     android:contentDescription="@string/app_library"
                     android:drawableStart="@drawable/ic_apps"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
 
                 <TextView
                     android:id="@+id/btnReorder"
                     style="@style/TopButtonIcon"
                     android:contentDescription="@string/reorder"
                     android:drawableStart="@drawable/ic_swap_vert"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
 
                 <TextView
                     android:id="@+id/btnWifi"
                     style="@style/TopButtonIcon"
                     android:contentDescription="@string/wifi"
                     android:drawableStart="@drawable/ic_wifi"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
 
                 <TextView
                     android:id="@+id/btnInputs"
                     style="@style/TopButtonIcon"
                     android:contentDescription="@string/inputs"
                     android:drawableStart="@drawable/ic_input"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
             </LinearLayout>
 
             <TextView
@@ -402,7 +402,7 @@
                 android:importantForAccessibility="no" />
         </RelativeLayout>
 
-        <!-- Now playing and the widget strip share this slot. Only one is VISIBLE; GONE collapses it. -->
+        <!-- Focusable strip: Now Playing, weather and prayer as pages in a translated track. -->
         <LinearLayout
             android:id="@+id/nowPlayingSlot"
             android:layout_width="match_parent"
@@ -412,14 +412,17 @@
             android:clipChildren="false"
             android:clipToPadding="false">
 
-            <FrameLayout
+            <LinearLayout
                 android:id="@+id/widgetRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:focusable="false"
-                android:focusableInTouchMode="false"
+                android:orientation="vertical"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:clickable="true"
                 android:descendantFocusability="blocksDescendants"
+                android:nextFocusDown="@+id/grid"
                 android:visibility="gone" />
         </LinearLayout>
 

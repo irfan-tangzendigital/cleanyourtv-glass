@@ -13,11 +13,11 @@ interface HomeWidget {
     /** Home became visible or hidden: fetch only while it is on screen. */
     void setHomeVisible(boolean visible);
 
-    /** Now Playing is showing in the shared slot: hide this widget until playback stops. */
+    /** Kept for older callers; the strip now keeps weather and prayer as pages while media plays. */
     default void setMediaPlaying(boolean playing) {
     }
 
-    /** Something to show in the shared slot (not Now Playing). {@link Widgets} rotates among these. */
+    /** Something to show as a strip page. {@link Widgets} slides among these plus Now Playing. */
     default boolean hasContent() {
         return view() != null && view().getVisibility() == View.VISIBLE;
     }

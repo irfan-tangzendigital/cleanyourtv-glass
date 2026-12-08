@@ -33,7 +33,6 @@ final class WeatherWidget implements HomeWidget {
     private final String place;
     private boolean homeVisible;
     private boolean fetching;
-    private boolean mediaPlaying;
     private boolean hasData;
     private final Runnable tick = this::refresh;
 
@@ -81,13 +80,7 @@ final class WeatherWidget implements HomeWidget {
 
     @Override
     public boolean hasContent() {
-        return hasData && !mediaPlaying;
-    }
-
-    @Override
-    public void setMediaPlaying(boolean playing) {
-        mediaPlaying = playing;
-        if (widgets != null) widgets.applySlot();
+        return hasData;
     }
 
     private void refresh() {

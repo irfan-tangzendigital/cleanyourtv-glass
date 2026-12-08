@@ -1,10 +1,16 @@
 package com.gathin.tvhome;
 
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
 import java.io.File;
@@ -12,38 +18,72 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The home widget strip in the Now Playing slot. Weather and prayer share the slot: a 15 s
- * crossfade when both have content (the 1080p weather strip is already full width, so they
- * do not sit side by side). Now Playing replaces the slot while something plays.
+ * Focusable home strip: Now Playing, weather and prayer as pages in one translated track
+ * (no ViewPager2). Outer left/right slides; OK on Now Playing enters the controls.
  */
 final class Widgets {
 
-    static final long ROTATE_MS = 15_000L;
-    private static final long FADE_MS = 400L;
-
-    private final ViewGroup row;
+    private final Context context;
+    private final ViewGroup strip;
+    private final FrameLayout viewport;
+    private final LinearLayout track;
+    private final LinearLayout dots;
     private final List<HomeWidget> items = new ArrayList<>();
+    private final StripModel model = new StripModel();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private boolean nowPlaying;
+    private final boolean reducedMotion;
+    private NowPlaying nowPlaying;
+    private View nowPlayingPage;
     private boolean homeVisible;
-    private int rotateIndex;
-    private boolean rotating;
+    private boolean ready;
+    private float touchDownX;
+    private int lastPages = -1;
     private final Runnable rotateTick = this::onRotateTick;
 
-    private void onRotateTick() {
-        rotateIndex++;
-        applySlot(true);
-        if (rotating && homeVisible && !nowPlaying) {
-            handler.postDelayed(rotateTick, ROTATE_MS);
-        }
-    }
-
-    Widgets(Context context, ViewGroup row, double latitude, double longitude, String timezone,
+    Widgets(Context context, ViewGroup strip, double latitude, double longitude, String timezone,
             String place) {
-        this.row = row;
-        row.setFocusable(false);
-        row.setFocusableInTouchMode(false);
-        row.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        this.context = context.getApplicationContext();
+        this.strip = strip;
+        reducedMotion = bool(context, R.bool.reduced_motion, false);
+        strip.setFocusable(true);
+        strip.setFocusableInTouchMode(true);
+        strip.setClickable(true);
+        strip.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        if (strip instanceof LinearLayout) {
+            ((LinearLayout) strip).setOrientation(LinearLayout.VERTICAL);
+            ((LinearLayout) strip).setGravity(Gravity.CENTER_HORIZONTAL);
+        }
+        viewport = new FrameLayout(context);
+        viewport.setFocusable(false);
+        viewport.setClipChildren(true);
+        viewport.setClipToPadding(true);
+        track = new LinearLayout(context);
+        track.setOrientation(LinearLayout.HORIZONTAL);
+        track.setFocusable(false);
+        viewport.addView(track, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        dots = new LinearLayout(context);
+        dots.setOrientation(LinearLayout.HORIZONTAL);
+        dots.setGravity(Gravity.CENTER);
+        dots.setFocusable(false);
+        float dp = context.getResources().getDisplayMetrics().density;
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        strip.addView(viewport, vlp);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp.topMargin = Math.round(6 * dp);
+        strip.addView(dots, dlp);
+        viewport.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol) layoutPages();
+        });
+        strip.setOnFocusChangeListener((v, has) -> {
+            model.setFocused(has || model.inner, SystemClock.elapsedRealtime());
+            paintRings();
+            if (has) stopRotate();
+            else scheduleRotate();
+        });
+        strip.setOnTouchListener(this::onTouch);
         boolean weatherOn = bool(context, R.bool.weather_widget, true);
         boolean prayerOn = bool(context, R.bool.prayer_widget, true);
         if (weatherOn) {
@@ -58,36 +98,44 @@ final class Widgets {
             } catch (RuntimeException ignored) {
             }
         }
-        if (items.isEmpty()) {
-            row.setVisibility(View.GONE);
-            return;
-        }
-        for (HomeWidget w : items) {
-            View child = w.view();
-            ViewGroup.LayoutParams lp = child.getLayoutParams();
-            if (lp == null) {
-                lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ready = true;
+        applySlot();
+        strip.setNextFocusDownId(R.id.grid);
+    }
+
+    void setNowPlaying(NowPlaying np) {
+        nowPlaying = np;
+    }
+
+    void setNowPlayingPage(View page) {
+        nowPlayingPage = page;
+        lastPages = -1;
+        if (page != null) {
+            if (page.getParent() instanceof ViewGroup) {
+                ((ViewGroup) page.getParent()).removeView(page);
             }
-            row.addView(child, lp);
+            page.setVisibility(View.GONE);
         }
-        applySlot(false);
     }
 
     void setHomeVisible(boolean visible) {
         homeVisible = visible;
         if (!visible) stopRotate();
         for (HomeWidget w : items) w.setHomeVisible(visible);
-        applySlot(false);
-        if (visible) startRotateIfNeeded();
+        applySlot();
+        if (visible) scheduleRotate();
     }
 
-    /** Now Playing owns the slot while a session is up; widgets come back when it hides. */
+    /** Playback started or stopped: add or drop the Now Playing page. */
     void setNowPlaying(boolean playing) {
-        nowPlaying = playing;
-        for (HomeWidget w : items) w.setMediaPlaying(playing);
-        applySlot(false);
-        if (!playing) startRotateIfNeeded();
+        boolean keep = strip.hasFocus() || model.inner;
+        model.setPlaying(playing, SystemClock.elapsedRealtime());
+        applySlot();
+        if (keep && model.pageCount() > 0) {
+            exitInnerVisual();
+            strip.requestFocus();
+        }
+        scheduleRotate();
     }
 
     void applySlot() {
@@ -95,86 +143,216 @@ final class Widgets {
     }
 
     void applySlot(boolean animate) {
-        if (nowPlaying) {
-            row.setVisibility(View.GONE);
+        if (!ready) return;
+        model.setWeather(hasId("weather"));
+        model.setPrayer(hasId("prayer"));
+        rebuildTrack();
+        int n = model.pageCount();
+        if (n == 0) {
+            strip.setVisibility(View.GONE);
             stopRotate();
             return;
         }
-        List<HomeWidget> shown = new ArrayList<>();
-        for (HomeWidget w : items) {
-            if (w.hasContent()) shown.add(w);
-        }
-        if (shown.isEmpty()) {
-            row.setVisibility(View.GONE);
-            stopRotate();
-            return;
-        }
-        row.setVisibility(View.VISIBLE);
-        if (shown.size() == 1) {
-            stopRotate();
-            showOnly(shown.get(0), false);
-            return;
-        }
-        if (rotateIndex < 0) rotateIndex = 0;
-        HomeWidget keep = null;
-        for (HomeWidget w : shown) {
-            View v = w.view();
-            if (v != null && v.getVisibility() == View.VISIBLE && v.getAlpha() > 0.4f) {
-                keep = w;
-                break;
-            }
-        }
-        HomeWidget on = animate || keep == null
-                ? shown.get(rotateIndex % shown.size())
-                : keep;
-        showOnly(on, animate);
-        startRotateIfNeeded();
+        strip.setVisibility(View.VISIBLE);
+        layoutPages();
+        slideTo(model.index, animate);
+        paintDots();
+        paintRings();
+        scheduleRotate();
     }
 
-    private void showOnly(HomeWidget on, boolean animate) {
-        for (HomeWidget w : items) {
-            View v = w.view();
-            if (v == null) continue;
-            boolean want = w == on && w.hasContent();
-            v.animate().cancel();
-            if (!want) {
-                if (animate && v.getVisibility() == View.VISIBLE) {
-                    v.animate().alpha(0f).setDuration(FADE_MS).withEndAction(() -> {
-                        v.setVisibility(View.GONE);
-                        v.setAlpha(1f);
-                    }).start();
-                } else {
-                    v.setAlpha(1f);
-                    v.setVisibility(View.GONE);
-                }
-                continue;
-            }
-            if (animate && v.getVisibility() != View.VISIBLE) {
-                v.setAlpha(0f);
-                v.setVisibility(View.VISIBLE);
-                v.animate().alpha(1f).setDuration(FADE_MS).start();
-            } else {
-                v.setAlpha(1f);
-                v.setVisibility(View.VISIBLE);
-            }
+    boolean focusStrip() {
+        if (model.pageCount() == 0 || strip.getVisibility() != View.VISIBLE) return false;
+        exitInnerVisual();
+        model.inner = false;
+        strip.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        return strip.requestFocus();
+    }
+
+    boolean hasStripFocus() {
+        return strip.hasFocus() || model.inner;
+    }
+
+    boolean dispatchKey(KeyEvent event) {
+        if (strip.getVisibility() != View.VISIBLE || model.pageCount() == 0) return false;
+        if (!strip.hasFocus() && !model.inner) return false;
+        int code = event.getKeyCode();
+        if (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            code = StripModel.KEY_OK;
+        }
+        int act = model.onKey(code, event.getAction() == KeyEvent.ACTION_DOWN);
+        switch (act) {
+            case StripModel.ACT_NONE:
+            case StripModel.ACT_LEAVE:
+                return false;
+            case StripModel.ACT_SLIDE:
+                slideTo(model.index, true);
+                paintDots();
+                return true;
+            case StripModel.ACT_ENTER:
+                enterInner();
+                return true;
+            case StripModel.ACT_EXIT:
+                exitInnerVisual();
+                strip.requestFocus();
+                paintRings();
+                return true;
+            case StripModel.ACT_PREV:
+                if (nowPlaying != null) nowPlaying.stripPrevious();
+                return true;
+            case StripModel.ACT_NEXT:
+                if (nowPlaying != null) nowPlaying.stripNext();
+                return true;
+            case StripModel.ACT_PLAY:
+                if (nowPlaying != null) nowPlaying.stripTogglePlay();
+                return true;
+            case StripModel.ACT_SEEK:
+                if (nowPlaying != null) nowPlaying.stripSeek(model.seekDir);
+                return true;
+            default:
+                return true;
         }
     }
 
-    private void startRotateIfNeeded() {
-        if (!homeVisible || nowPlaying || rotating) return;
-        int n = 0;
-        for (HomeWidget w : items) {
-            if (w.hasContent()) n++;
+    private void enterInner() {
+        strip.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        if (nowPlaying != null) nowPlaying.stripFocusControl(model.control);
+        paintRings();
+    }
+
+    private void exitInnerVisual() {
+        model.inner = false;
+        strip.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        if (nowPlaying != null) nowPlaying.stripClearControlFocus();
+        paintRings();
+    }
+
+    private void onRotateTick() {
+        if (model.tick(SystemClock.elapsedRealtime())) {
+            slideTo(model.index, true);
+            paintDots();
         }
-        if (n < 2) return;
-        rotating = true;
+        scheduleRotate();
+    }
+
+    private void scheduleRotate() {
         handler.removeCallbacks(rotateTick);
-        handler.postDelayed(rotateTick, ROTATE_MS);
+        if (!homeVisible || model.pageCount() < 2 || model.focused) return;
+        if (model.playing && !model.manual && model.resumeAt == 0) return;
+        handler.postDelayed(rotateTick, 250);
     }
 
     private void stopRotate() {
-        rotating = false;
         handler.removeCallbacks(rotateTick);
+    }
+
+    private void rebuildTrack() {
+        int sig = (model.playing ? 4 : 0) | (model.weather ? 2 : 0) | (model.prayer ? 1 : 0);
+        if (sig == lastPages && track.getChildCount() == model.pageCount()) return;
+        lastPages = sig;
+        track.removeAllViews();
+        if (model.playing && nowPlayingPage != null) {
+            nowPlayingPage.setVisibility(View.VISIBLE);
+            addPage(nowPlayingPage);
+        }
+        for (HomeWidget w : items) {
+            if (w.hasContent()) addPage(w.view());
+        }
+    }
+
+    private void addPage(View page) {
+        if (page.getParent() instanceof ViewGroup) {
+            ((ViewGroup) page.getParent()).removeView(page);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                Math.max(1, viewport.getWidth()), ViewGroup.LayoutParams.WRAP_CONTENT);
+        track.addView(page, lp);
+    }
+
+    private void layoutPages() {
+        int w = viewport.getWidth();
+        if (w <= 0) w = strip.getWidth();
+        if (w <= 0) return;
+        for (int i = 0; i < track.getChildCount(); i++) {
+            View child = track.getChildAt(i);
+            ViewGroup.LayoutParams lp = child.getLayoutParams();
+            if (lp == null) {
+                lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+            } else {
+                lp.width = w;
+            }
+            child.setLayoutParams(lp);
+        }
+        track.setTranslationX(-model.index * w);
+    }
+
+    private void slideTo(int index, boolean animate) {
+        int w = viewport.getWidth();
+        if (w <= 0) w = strip.getWidth();
+        float x = -index * (w > 0 ? w : 0);
+        track.animate().cancel();
+        long ms = (animate && !reducedMotion) ? StripModel.SLIDE_MS : 0;
+        if (ms == 0) track.setTranslationX(x);
+        else track.animate().translationX(x).setDuration(ms).start();
+    }
+
+    private void paintDots() {
+        dots.removeAllViews();
+        int n = model.pageCount();
+        dots.setVisibility(n > 1 ? View.VISIBLE : View.GONE);
+        if (n <= 1) return;
+        float dp = strip.getResources().getDisplayMetrics().density;
+        int size = Math.round(6 * dp);
+        int gap = Math.round(6 * dp);
+        for (int i = 0; i < n; i++) {
+            View dot = new View(context);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(i == model.index ? 0xE6FFFFFF : 0x4DFFFFFF);
+            dot.setBackground(g);
+            dot.setFocusable(false);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            if (i > 0) lp.setMarginStart(gap);
+            dots.addView(dot, lp);
+        }
+    }
+
+    private void paintRings() {
+        float dp = strip.getResources().getDisplayMetrics().density;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(16 * dp);
+        boolean outer = strip.hasFocus() && !model.inner;
+        bg.setColor(0x00000000);
+        bg.setStroke(Math.max(1, Math.round((outer ? 2 : 0) * dp)), outer ? 0x99FFFFFF : 0);
+        viewport.setForeground(outer ? bg : null);
+        if (nowPlaying != null) nowPlaying.stripControlRing(model.inner ? model.control : -1);
+    }
+
+    private boolean onTouch(View v, MotionEvent event) {
+        if (model.inner) return false;
+        int a = event.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            touchDownX = event.getX();
+            return true;
+        }
+        if (a == MotionEvent.ACTION_UP) {
+            float dx = event.getX() - touchDownX;
+            float min = 48 * v.getResources().getDisplayMetrics().density;
+            if (dx > min) model.onKey(StripModel.KEY_LEFT, true);
+            else if (dx < -min) model.onKey(StripModel.KEY_RIGHT, true);
+            else return false;
+            slideTo(model.index, true);
+            paintDots();
+            return true;
+        }
+        return a == MotionEvent.ACTION_MOVE;
+    }
+
+    private boolean hasId(String id) {
+        for (HomeWidget w : items) {
+            if (id.equals(w.id()) && w.hasContent()) return true;
+        }
+        return false;
     }
 
     private static boolean bool(Context context, int id, boolean fallback) {
@@ -185,7 +363,6 @@ final class Widgets {
         }
     }
 
-    /** Last cached weather, for the clock screen; null when missing or stale. */
     static Weather.Snapshot cachedWeather(Context context) {
         try {
             android.content.SharedPreferences p = context.getSharedPreferences(Weather.PREFS, Context.MODE_PRIVATE);
@@ -197,7 +374,6 @@ final class Widgets {
         }
     }
 
-    /** Official MUIS row for today, or a local estimate so the clock card is never blank. */
     static Prayer.Day cachedPrayer(Context context) {
         return cachedPrayer(context, 0);
     }

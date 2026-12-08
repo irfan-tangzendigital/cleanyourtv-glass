@@ -474,7 +474,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         ViewGroup widgetRow = findViewById(R.id.widgetRow);
         boolean weatherOn = getResources().getBoolean(R.bool.weather_widget);
         boolean prayerOn = getResources().getBoolean(R.bool.prayer_widget);
-        if (weatherOn || prayerOn) {
+        boolean nowPlayingOn = getResources().getBoolean(R.bool.now_playing);
+        if (weatherOn || prayerOn || nowPlayingOn) {
             try {
                 double lat = Double.parseDouble(getString(R.string.weather_latitude).trim());
                 double lon = Double.parseDouble(getString(R.string.weather_longitude).trim());
@@ -669,7 +670,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 @Override public void setNowPlayingShown(boolean shown) {
                     if (widgets != null) widgets.setNowPlaying(shown);
                 }
+
+                @Override public boolean stripHasFocus() {
+                    return widgets != null && widgets.hasStripFocus();
+                }
             }, animations && !reducedMotion, focusOvershoot);
+            if (widgets != null) {
+                widgets.setNowPlaying(nowPlaying);
+                widgets.setNowPlayingPage(nowPlaying.homeBlock());
+            }
         }
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
         // Reduced motion: the tiles are simply there, with no entrance (reloadApps skips it there too).
@@ -867,6 +876,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (widgets != null && widgets.focusStrip()) return true;
                 if (nowPlaying != null && nowPlaying.focusFromTopBar()) return true;
                 // Back to the dock tile Up came from, not wherever the focus finder lands.
                 focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
@@ -1378,6 +1388,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (nowPlaying != null && nowPlaying.dispatchKey(event)) return true;
+        if (widgets != null && widgets.dispatchKey(event)) return true;
         if (handleSettingsKey(event)) return true;
         if (tileMenuEnabled && !reordering && openPopup == null && cardPrompt == null
                 && event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
@@ -2402,7 +2413,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (singleRow) {
             // One row: Up leaves for the top bar, Down has nowhere to go, and Left/Right walk the whole row,
             // stopping at its two ends (the default focus search scrolls the row to the next tile).
-            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return nowPlaying != null && nowPlaying.focusFromDock();
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                if (widgets != null && widgets.focusStrip()) return true;
+                return nowPlaying != null && nowPlaying.focusFromDock();
+            }
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return true;
             boolean forward = rtlAppGrid ? keyCode == KeyEvent.KEYCODE_DPAD_LEFT : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
             int last = adapter.focusablePosition(count - 1);
@@ -2427,7 +2441,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
             // Dock row: up to now playing when it shows, else let focus move to the top bar.
-            if (position < COLUMNS) return nowPlaying != null && nowPlaying.focusFromDock();
+            if (position < COLUMNS) {
+                if (widgets != null && widgets.focusStrip()) return true;
+                return nowPlaying != null && nowPlaying.focusFromDock();
+            }
             target = position - COLUMNS;
         } else {
             int lastRowStart = ((count - 1) / COLUMNS) * COLUMNS;
