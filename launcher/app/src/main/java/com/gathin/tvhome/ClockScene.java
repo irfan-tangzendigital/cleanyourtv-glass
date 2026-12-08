@@ -72,7 +72,10 @@ final class ClockScene {
         }
         weatherPlace = place;
         try {
-            if (weatherRow != null) WeatherCard.frost(weatherRow);
+            if (weatherRow != null) {
+                WeatherCard.lockFocus(weatherRow);
+                WeatherCard.frost(weatherRow);
+            }
         } catch (RuntimeException ignored) {
         }
         glow = new GradientDrawable();

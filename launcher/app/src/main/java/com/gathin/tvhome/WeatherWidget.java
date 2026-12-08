@@ -25,6 +25,7 @@ final class WeatherWidget implements HomeWidget {
     private static final int MAX_BODY = 96_000;
 
     private final Context context;
+    private final Widgets widgets;
     private final View card;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final double latitude, longitude;
@@ -32,10 +33,13 @@ final class WeatherWidget implements HomeWidget {
     private final String place;
     private boolean homeVisible;
     private boolean fetching;
+    private boolean mediaPlaying;
+    private boolean hasData;
     private final Runnable tick = this::refresh;
 
-    WeatherWidget(Context context, double latitude, double longitude, String timezone, String place) {
+    WeatherWidget(Context context, Widgets widgets, double latitude, double longitude, String timezone, String place) {
         this.context = context.getApplicationContext();
+        this.widgets = widgets;
         this.latitude = latitude;
         this.longitude = longitude;
         this.timezone = timezone;
@@ -43,11 +47,11 @@ final class WeatherWidget implements HomeWidget {
         View inflated;
         try {
             inflated = WeatherCard.inflate(context, null, true);
-            WeatherCard.bind(inflated, cached(), place, true);
         } catch (RuntimeException e) {
             inflated = WeatherCard.goneStub(context);
         }
         card = inflated;
+        apply(card, cached());
     }
 
     @Override
@@ -75,6 +79,12 @@ final class WeatherWidget implements HomeWidget {
         }
     }
 
+    @Override
+    public void setMediaPlaying(boolean playing) {
+        mediaPlaying = playing;
+        showIfAny();
+    }
+
     private void refresh() {
         if (!homeVisible || fetching) return;
         fetching = true;
@@ -88,11 +98,7 @@ final class WeatherWidget implements HomeWidget {
             Weather.Snapshot shown = snap;
             handler.post(() -> {
                 fetching = false;
-                try {
-                    WeatherCard.bind(card, shown != null ? shown : cached(), place, true);
-                } catch (RuntimeException e) {
-                    card.setVisibility(View.GONE);
-                }
+                apply(card, shown != null ? shown : cached());
                 if (homeVisible) {
                     handler.removeCallbacks(tick);
                     handler.postDelayed(tick, Weather.REFRESH_MS);
@@ -151,5 +157,20 @@ final class WeatherWidget implements HomeWidget {
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    private void apply(View target, Weather.Snapshot snap) {
+        try {
+            WeatherCard.bind(target, snap, place, true);
+            hasData = target.getVisibility() == View.VISIBLE;
+        } catch (RuntimeException e) {
+            hasData = false;
+        }
+        showIfAny();
+        if (widgets != null) widgets.applySlot();
+    }
+
+    private void showIfAny() {
+        card.setVisibility(hasData && !mediaPlaying ? View.VISIBLE : View.GONE);
     }
 }

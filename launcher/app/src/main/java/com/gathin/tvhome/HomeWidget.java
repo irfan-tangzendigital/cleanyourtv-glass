@@ -12,4 +12,8 @@ interface HomeWidget {
     long refreshMs();
     /** Home became visible or hidden: fetch only while it is on screen. */
     void setHomeVisible(boolean visible);
+
+    /** Now Playing is showing in the shared slot: hide this widget until playback stops. */
+    default void setMediaPlaying(boolean playing) {
+    }
 }

@@ -60,6 +60,10 @@ final class NowPlaying {
 
         /** The dock band in this colour; 0 restores its own. */
         void setDockTint(int argb);
+
+        /** True while this block is showing: Home weather yields the slot. */
+        default void setNowPlayingShown(boolean shown) {
+        }
     }
 
     private static final String TAG = "NowPlaying";
@@ -607,6 +611,7 @@ final class NowPlaying {
             scrim.setAlpha(1f);
         }
         host.setDockTint(dockTint);
+        host.setNowPlayingShown(true);
         ribbon.setRunning(started && !inListening);
         handler.removeCallbacks(tick);
         handler.post(tick);
@@ -634,6 +639,7 @@ final class NowPlaying {
             scrim.setVisibility(View.GONE);
         }
         host.setDockTint(0);
+        host.setNowPlayingShown(false);
         ribbon.setRunning(false);
         handler.removeCallbacks(tick);
         trackKey = "";

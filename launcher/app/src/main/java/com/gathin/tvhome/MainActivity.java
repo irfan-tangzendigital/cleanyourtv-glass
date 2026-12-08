@@ -658,6 +658,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     dockDecoration.setTint(argb);
                     grid.invalidate();
                 }
+
+                @Override public void setNowPlayingShown(boolean shown) {
+                    if (widgets != null) widgets.setNowPlaying(shown);
+                }
             }, animations && !reducedMotion, focusOvershoot);
         }
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);

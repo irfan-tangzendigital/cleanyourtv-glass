@@ -13,6 +13,8 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -20,12 +22,29 @@ import static org.robolectric.Shadows.shadowOf;
 
 /**
  * API 30 (the TVs): MainActivity and ClockActivity must inflate without the compact-card
- * LayoutParams NPE that black-screened both PrismPlus sets on acd098bf.
+ * LayoutParams NPE that black-screened both PrismPlus sets on acd098bf. Round 9: with weather
+ * bound, the home strip is no taller than the Now Playing bar (and a 96 dp cap), the app rows
+ * stay visible, and the clock card is wrap_content under 45% of a 1080 px screen.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class LaunchSmokeTest {
+
+    private static final String SAMPLE = "{"
+            + "\"current\":{\"time\":\"2026-12-08T13:00\",\"interval\":900,"
+            + "\"temperature_2m\":29.2,\"weather_code\":2,"
+            + "\"wind_speed_10m\":12.4,\"relative_humidity_2m\":74,\"is_day\":1},"
+            + "\"hourly\":{\"time\":[\"2026-12-08T13:00\",\"2026-12-08T14:00\","
+            + "\"2026-12-08T15:00\",\"2026-12-08T16:00\",\"2026-12-08T17:00\",\"2026-12-08T18:00\"],"
+            + "\"temperature_2m\":[29.2,29.1,29.6,28.8,27.2,26.1],"
+            + "\"weather_code\":[2,2,2,3,3,3],"
+            + "\"visibility\":[10000,9800,12000,14000,9000,8000]},"
+            + "\"daily\":{\"time\":[\"2026-12-08\"],"
+            + "\"temperature_2m_max\":[31.2],\"temperature_2m_min\":[24.1]}}";
+    private static final String AQ = "{\"current\":{\"time\":\"2026-12-08T13:00\",\"us_aqi\":42}}";
+    private static final int SCREEN_W = 1920;
+    private static final int SCREEN_H = 1080;
 
     @Test
     public void inflateWeatherCardWithNullParentHasNoLayoutParamsOnApi30() {
@@ -41,7 +60,9 @@ public class LaunchSmokeTest {
         View card = WeatherCard.inflate(activity, null, true);
         assertNotNull(card.getLayoutParams());
         assertTrue(card.getLayoutParams() instanceof LinearLayout.LayoutParams);
-        assertTrue(card.getLayoutParams().width > 0 || card.getVisibility() == View.GONE);
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, card.getLayoutParams().width);
+        assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, card.getLayoutParams().height);
+        assertFalse(card.isFocusable());
     }
 
     @Test
@@ -61,6 +82,8 @@ public class LaunchSmokeTest {
         assertNotNull(activity.findViewById(R.id.root));
         assertNotNull(activity.findViewById(R.id.widgetRow));
         assertNotNull(activity.findViewById(R.id.grid));
+        assertEquals(activity.findViewById(R.id.nowPlayingSlot),
+                activity.findViewById(R.id.widgetRow).getParent());
         shadowOf(activity.getMainLooper()).idle();
         controller.destroy();
     }
@@ -75,6 +98,7 @@ public class LaunchSmokeTest {
         View weather = activity.findViewById(R.id.dreamWeather);
         ViewGroup.LayoutParams lp = weather.getLayoutParams();
         assertNotNull("clock include has a parent, so LayoutParams exist", lp);
+        assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, lp.height);
         controller.destroy();
     }
 
@@ -83,8 +107,83 @@ public class LaunchSmokeTest {
         Activity activity = Robolectric.buildActivity(Activity.class).create().get();
         View home = LayoutInflater.from(activity).inflate(R.layout.activity_main, null, false);
         assertNotNull(home.findViewById(R.id.widgetRow));
+        assertEquals(home.findViewById(R.id.nowPlayingSlot), home.findViewById(R.id.widgetRow).getParent());
         View clock = LayoutInflater.from(activity).inflate(R.layout.dream_clock, null, false);
         assertNotNull(clock.findViewById(R.id.dreamWeather));
         assertNotNull(LayoutInflater.from(activity).inflate(R.layout.weather_card, null, false));
+        assertNotNull(LayoutInflater.from(activity).inflate(R.layout.weather_card_home, null, false));
+    }
+
+    @Test
+    public void boundHomeCardIsNoTallerThanNowPlayingBarAndLeavesRowsVisible() {
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class);
+        MainActivity activity = controller.create().get();
+        Weather.Snapshot snap = sample();
+
+        View homeCard = WeatherCard.inflate(activity, null, true);
+        WeatherCard.bind(homeCard, snap, "Singapore", true);
+        assertEquals(View.VISIBLE, homeCard.getVisibility());
+        assertEquals(View.VISIBLE, homeCard.findViewById(R.id.wxStats).getVisibility());
+        assertFalse(homeCard.isFocusable());
+        assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS,
+                ((ViewGroup) homeCard).getDescendantFocusability());
+
+        View np = LayoutInflater.from(activity).inflate(R.layout.now_playing, null, false);
+        np.setVisibility(View.VISIBLE);
+        measure(homeCard, SCREEN_W, SCREEN_H);
+        measure(np, SCREEN_W, SCREEN_H);
+        float d = activity.getResources().getDisplayMetrics().density;
+        int cap = Math.round(120 * d);
+        assertTrue("home weather " + homeCard.getMeasuredHeight()
+                        + "px must be wrap_content and no taller than Now Playing "
+                        + np.getMeasuredHeight() + "px or " + cap + "px",
+                homeCard.getMeasuredHeight() > 0
+                        && homeCard.getMeasuredHeight() <= np.getMeasuredHeight()
+                        && homeCard.getMeasuredHeight() <= cap);
+        assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, homeCard.getLayoutParams().height);
+
+        View card = activity.findViewById(R.id.wxCard);
+        assertNotNull(card);
+        WeatherCard.bind(card, snap, "Singapore", true);
+        activity.findViewById(R.id.widgetRow).setVisibility(View.VISIBLE);
+        View home = activity.findViewById(R.id.homeContent);
+        home.measure(View.MeasureSpec.makeMeasureSpec(SCREEN_W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(SCREEN_H, View.MeasureSpec.EXACTLY));
+        home.layout(0, 0, SCREEN_W, SCREEN_H);
+        View grid = activity.findViewById(R.id.grid);
+        View gridWrap = activity.findViewById(R.id.gridWrap);
+        assertEquals(View.VISIBLE, grid.getVisibility());
+        assertEquals(View.VISIBLE, gridWrap.getVisibility());
+        assertTrue("dock and rows must keep a real height, not get crushed by the weather card",
+                grid.getMeasuredHeight() > 0 && gridWrap.getMeasuredHeight() > 0);
+        shadowOf(activity.getMainLooper()).idle();
+        controller.destroy();
+    }
+
+    @Test
+    public void boundClockCardIsWrapContentUnder45PercentOf1080() {
+        ActivityController<ClockActivity> controller = Robolectric.buildActivity(ClockActivity.class);
+        ClockActivity activity = controller.create().get();
+        View weather = activity.findViewById(R.id.dreamWeather);
+        WeatherCard.bind(weather, sample(), "Singapore", false);
+        assertEquals(View.VISIBLE, weather.getVisibility());
+        assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, weather.getLayoutParams().height);
+        View root = (View) activity.findViewById(R.id.dreamContent).getParent();
+        measure(root, SCREEN_W, SCREEN_H);
+        root.layout(0, 0, SCREEN_W, SCREEN_H);
+        int max = Math.round(SCREEN_H * 0.45f);
+        assertTrue("clock weather " + weather.getMeasuredHeight() + "px must stay under " + max
+                        + "px (45% of 1080)",
+                weather.getMeasuredHeight() > 0 && weather.getMeasuredHeight() < max);
+        controller.destroy();
+    }
+
+    private static Weather.Snapshot sample() {
+        return Weather.parse(SAMPLE, System.currentTimeMillis()).withAqi(Weather.parseAqi(AQ));
+    }
+
+    private static void measure(View view, int w, int h) {
+        view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.AT_MOST));
     }
 }

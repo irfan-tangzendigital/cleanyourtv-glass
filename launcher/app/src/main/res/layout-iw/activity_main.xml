@@ -388,24 +388,27 @@
             </LinearLayout>
         </RelativeLayout>
 
-        <!-- Now playing lives here, under the clock and above the dock. GONE when nothing is playing, so this
-             slot collapses. It must not be a FrameLayout overlay: that sat on the dock and covered the date. -->
-        <FrameLayout
+        <!-- Now playing and the short weather strip share this slot. Only one is VISIBLE; GONE collapses it. -->
+        <LinearLayout
             android:id="@+id/nowPlayingSlot"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:orientation="vertical"
             android:clipChildren="false"
-            android:clipToPadding="false" />
+            android:clipToPadding="false">
 
-        <LinearLayout
-            android:id="@+id/widgetRow"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal"
-            android:gravity="start|center_vertical"
-            android:focusable="false"
-            android:descendantFocusability="blocksDescendants" />
+            <LinearLayout
+                android:id="@+id/widgetRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:focusable="false"
+                android:focusableInTouchMode="false"
+                android:descendantFocusability="blocksDescendants"
+                android:visibility="gone" />
+        </LinearLayout>
 
         <!-- The wrapper clips at the grid's edge; the grid itself must not clip so scaled tiles can overflow their cells. -->
         <FrameLayout

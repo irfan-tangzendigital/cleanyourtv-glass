@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home weather: one short wide row in the Now Playing slot. wrap_content height. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wxCard"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp"
+    android:focusable="false"
+    android:focusableInTouchMode="false"
+    android:clickable="false"
+    android:descendantFocusability="blocksDescendants"
+    android:importantForAccessibility="no">
+
+    <ImageView
+        android:id="@+id/wxGlyph"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/wxPlace"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxWidth="140dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp"
+            android:fontFamily="@string/font_semibold"
+            android:includeFontPadding="false" />
+
+        <TextView
+            android:id="@+id/wxCondition"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:maxWidth="140dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textColor="#B3FFFFFF"
+            android:textSize="11sp"
+            android:fontFamily="@string/font_regular"
+            android:includeFontPadding="false" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:gravity="bottom"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/wxTemp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="#FFFFFFFF"
+            android:textSize="28sp"
+            android:fontFamily="@string/font_light"
+            android:includeFontPadding="false" />
+
+        <TextView
+            android:id="@+id/wxUnit"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="2dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/wx_celsius"
+            android:textColor="#B3FFFFFF"
+            android:textSize="12sp"
+            android:fontFamily="@string/font_medium"
+            android:includeFontPadding="false" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/wxStats"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout android:id="@+id/wxStatWind" style="@style/WxStatHome">
+            <ImageView android:layout_width="11dp" android:layout_height="11dp"
+                android:src="@drawable/ic_wx_wind" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/wxWind" style="@style/WxStatHomeText" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/wxStatHumidity" style="@style/WxStatHome">
+            <ImageView android:layout_width="11dp" android:layout_height="11dp"
+                android:src="@drawable/ic_wx_humidity" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/wxHumidity" style="@style/WxStatHomeText" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/wxStatVisibility" style="@style/WxStatHome">
+            <ImageView android:layout_width="11dp" android:layout_height="11dp"
+                android:src="@drawable/ic_wx_visibility" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/wxVisibility" style="@style/WxStatHomeText" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/wxStatAqi" style="@style/WxStatHome">
+            <ImageView android:layout_width="11dp" android:layout_height="11dp"
+                android:src="@drawable/ic_wx_aq" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/wxAqi" style="@style/WxStatHomeText" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/wxHours"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:gravity="end|center_vertical"
+        android:orientation="horizontal" />
+</LinearLayout>
