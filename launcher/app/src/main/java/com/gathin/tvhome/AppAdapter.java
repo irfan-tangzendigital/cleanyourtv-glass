@@ -98,18 +98,20 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     static final float FOCUS_SCALE = 1.10f;
     /** glass_style lift: the focused tile alone shows focus, so it grows more (the cells keep room for it). */
     static final float LIFT_SCALE = 1.15f;
-    /** Design size of a tile (dp); tiles shrink from here when the columns don't fit, see tileWidthPx. */
-    static final float DESIGN_W_DP = 180f, DESIGN_H_DP = 101f;
+    /** Design size of a tile (dp); 0.9 × the previous 180×101. Tiles shrink further when columns don't fit. */
+    static final float DESIGN_W_DP = 162f, DESIGN_H_DP = 91f;
+    /** Room left in each cell between unfocused tiles, before the focus zoom (dimen tile_gap). */
+    static final float TILE_GAP_DP = 22f;
 
     /**
-     * Tile width for a grid of this inner width: the cell minus room for the focus zoom and the glass
-     * highlight, capped at the design size so 4 columns on a 1080p TV look exactly as before.
+     * Tile width for a grid of this inner width: the cell minus room for the focus zoom and the gap
+     * between tiles, capped at the design size so 4 columns on a 1080p TV stay at 162dp.
      */
     static int tileWidthPx(int innerWidthPx, int columns, float density) {
         int design = Math.round(DESIGN_W_DP * density);
         if (innerWidthPx <= 0 || columns <= 0) return design;
         int cell = innerWidthPx / columns;
-        int fit = (int) ((cell - 12 * density) / FOCUS_SCALE);
+        int fit = (int) ((cell - TILE_GAP_DP * density) / FOCUS_SCALE);
         return Math.max(Math.round(80 * density), Math.min(design, fit));
     }
 
@@ -135,10 +137,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     static final float COMPACT_ITEM_EXTRA_DP = 4 + 4 + 4 + 20;
     static final float COMPACT_BOTTOM_ROOM_DP = 16;
 
-    /** item_app.xml: 8dp padding above and below, a 7dp gap and the 22dp name label under the tile. */
-    static final float ITEM_EXTRA_DP = 45;
+    /** item_app.xml: 12dp padding above and below, a 7dp gap and the 22dp name label under the tile. */
+    static final float ITEM_EXTRA_DP = 12 + 12 + 7 + 22;
     /** DockDecoration's offsets above and below the dock row. */
-    static final float DOCK_EXTRA_DP = 6 + 12;
+    static final float DOCK_EXTRA_DP = 10 + 14;
     /** Room kept under the last row rows_below_dock asks for (MainActivity places the dock with the same). */
     static final float BOTTOM_ROOM_DP = 30;
     /** Room kept above the dock for the dock title (48sp hero name plus its 40dp gap) when dock_title is on. */
@@ -983,6 +985,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             final float density = v.getResources().getDisplayMetrics().density;
             raise = raiseDp(advancedEffects, lift) * density;
             elevation = (advancedEffects ? 8f : lift ? 20f : 0f) * density;
+            // Soft rest shadow so banners stay readable on the wallpaper without a shelf behind them.
+            card.setElevation(6f * density);
             if (lift) {
                 // Clipped to the card's rounded outline below.
                 sheen = new TileGlare(density);

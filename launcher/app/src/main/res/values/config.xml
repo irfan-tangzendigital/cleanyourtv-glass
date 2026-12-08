@@ -251,21 +251,21 @@
          button's long-press menu, so it needs no extra button on screen. -->
     <bool name="reorder_button">false</bool>
     <!-- Wi-Fi and Settings as round icon-only buttons (the network name moves to the talkback description);
-         Inputs keeps its label. -->
-    <bool name="icon_only_buttons">false</bool>
+         Inputs keeps its label unless icon_only_inputs is also on. -->
+    <bool name="icon_only_buttons">true</bool>
     <!-- The Inputs pill as a round icon button too (the label moves to the talkback description). -->
-    <bool name="icon_only_inputs">false</bool>
+    <bool name="icon_only_inputs">true</bool>
     <!-- The Settings pill as a round gear button (the label moves to the talkback description). Can also be set
          with "icon_only_settings" in a theme. -->
     <bool name="icon_only_settings">true</bool>
     <!-- true colours the Wi-Fi pill's icon green while the TV is online and leaves it white while it is not (dark on
          the focused pill either way), so the connection shows at a glance, also as an icon-only button. Can also be
          set with "wifi_status_color": true in a theme's config.json. -->
-    <bool name="wifi_status_color">false</bool>
+    <bool name="wifi_status_color">true</bool>
     <!-- With wifi_status_color: the icon orange while the TV is connected but Android has not reached the internet
          through it (a hotel or holiday-park Wi-Fi waiting for its login page) and red while it is offline, instead
          of white for both. Can also be set with "wifi_status_warnings": true in a theme's config.json. -->
-    <bool name="wifi_status_warnings">false</bool>
+    <bool name="wifi_status_warnings">true</bool>
     <!-- The app library as a round button in the top bar, beside Settings (app_library must be on too). -->
     <bool name="library_button">false</bool>
     <!-- With icon_only_buttons: keep the network name on the Wi-Fi pill up to this width in dp, cut with an ellipsis.
@@ -280,7 +280,7 @@
          package=ic_name shows a bundled white icon (res/drawable/ic_name.xml) instead of the app's logo, and
          package=ic_name|Label adds the label, making it a pill like Wi-Fi's. -->
     <string-array name="top_bar_apps" translatable="false">
-        <item>com.android.vending=ic_store|Store</item>
+        <item>com.android.vending=ic_store</item>
     </string-array>
     <!-- The Inputs pill in the top bar, shown when the TV has inputs to list. false hides it for good; what the
          remote's Input button does is unchanged. Can also be set with "show_inputs_pill" in a theme.
@@ -303,8 +303,8 @@
     <integer name="wallpaper_dim">30</integer>
     <!-- How a collection advances: shuffle (default) or sequential. -->
     <string name="wallpaper_order" translatable="false">shuffle</string>
-    <!-- Opacity of the dock's band, in percent (30 to 100). 70 lets the wallpaper show through. -->
-    <integer name="dock_opacity">70</integer>
+    <!-- Opacity of the dock's band, in percent (30 to 100). 0 draws no shelf: tiles float on the wallpaper. -->
+    <integer name="dock_opacity">0</integer>
     <!-- Rotating wallpapers: show each picture's name under the top-right buttons, from a captions.txt next to the
          pictures in wallpapers/ ("01-dusk.jpg<TAB>Dusk over the peaks", one per line). A picture without a line
          shows no name. Can also be set with "wallpaper_captions": true in a theme's config.json. -->
@@ -329,8 +329,8 @@
          for bigger tiles when rows_below_dock is 2 or 3. -->
     <bool name="dock_title">false</bool>
 
-    <!-- Tiles per row in the grid; the dock always has this many slots. Tiles are 180dp wide at 4 columns and
-         shrink to fit from 5 up (about 144dp at 5, 117dp at 6 on a 1080p TV). -->
+    <!-- Tiles per row in the grid; the dock always has this many slots. Tiles are 162dp wide at 4 columns and
+         shrink to fit from 5 up (about 134dp at 5 on a 1080p TV). -->
     <integer name="columns">5</integer>
 
     <!-- While an app plays media (Spotify, YouTube Music...), Home shows it: a light wash of the track colour over

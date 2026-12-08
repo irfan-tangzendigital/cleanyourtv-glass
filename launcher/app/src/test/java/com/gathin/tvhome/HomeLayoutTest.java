@@ -48,10 +48,10 @@ public class HomeLayoutTest {
     @Test
     public void topBarFitsAt960x540WithNowPlayingShownAndHidden() {
         int w = Math.round(960 * D);
-        int clockW = Math.round(72 * D); // "12:00" at 24sp
-        int dateW = Math.round(280 * D); // "Wednesday, 30 September" at 24sp
-        int buttonsW = Math.round(180 * D); // Inputs, Wi-Fi, reorder, settings
-        int barH = Math.round(48 * D);
+        int clockW = Math.round(96 * D); // "12:00" at 40sp, stacked above the date
+        int dateW = 0; // date sits under the clock in the same column
+        int buttonsW = Math.round(220 * D); // icon-only Inputs, Store, Wi-Fi, Control Center, settings
+        int barH = Math.round(64 * D);
         int npW = Math.round(420 * D); // a long track title
         int npH = Math.round(110 * D);
         assertTopBar(w, clockW, dateW, npW, buttonsW, barH, npH, true);

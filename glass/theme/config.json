@@ -15,7 +15,6 @@
   "wallpaper_true_color": false,
   "wallpaper_dim": 30,
   "ambient_glow": false,
-  "dock_opacity": 70,
   "reduced_motion": true,
   "rows_below_dock": 1
 }

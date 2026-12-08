@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 0.9 × the previous 180×101 design size. AppAdapter.DESIGN_* and item_app.xml share these. -->
+    <dimen name="tile_width">162dp</dimen>
+    <dimen name="tile_height">91dp</dimen>
+    <!-- tile_height + 7dp name gap. -->
+    <dimen name="tile_name_margin_top">98dp</dimen>
+    <!-- Gap left in each cell before the focus zoom, so unfocused tiles sit ~20–24dp apart. -->
+    <dimen name="tile_gap">22dp</dimen>
+    <!-- Extra room between the top bar and the weather / now-playing slot. -->
+    <dimen name="home_now_playing_margin_top">20dp</dimen>
+</resources>

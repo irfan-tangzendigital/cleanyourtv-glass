@@ -187,6 +187,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private TextView greeting;
     private View clockBlock;
     private View btnInputs;
+    /** Small caption under an icon-only top-bar button while it is focused. */
+    private TextView topButtonCaption;
     /** config show_inputs_pill: false keeps the Inputs pill hidden even when the TV has inputs. */
     private boolean showInputsPill = true;
     private TextView btnWifi;
@@ -631,7 +633,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         });
         if (dockRow) {
-            dockDecoration = new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass,
+            // Resource 0 means no shelf, even if a theme overlay or saved slider still holds 30–100.
+            int shelfOpacity = getResources().getInteger(R.integer.dock_opacity);
+            dockDecoration = new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames,
+                    shelfOpacity == 0 ? 0 : cfg.dockOpacity, cfg.dockGlass,
                     cfg.dockEvenPadding, singleRow, cfg.dockBandAll);
             grid.addItemDecoration(dockDecoration);
         }
@@ -880,17 +885,21 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         for (View button : topAppButtons) button.setOnKeyListener(pillKeys);
         // glass_style lift: the pills grow and rise over a shadow like the tiles, with the same easing.
         boolean liftPills = cfg.animations && Config.GLASS_LIFT.equals(cfg.glassStyle);
-        if (advancedEffects || liftPills) {
-            List<View> pills = new ArrayList<>(Arrays.asList(btnInputs, btnWifi, btnReorder, btnLibraryTop,
-                    btnControlCenter, btnSettings));
-            pills.addAll(topAppButtons);
-            float pillScale = liftPills ? 1.08f : 1.04f;
-            float pillZ = liftPills ? 10f * density : 0f;
-            boolean pillOvershoot = liftPills && focusOvershoot;
-            for (View button : pills) {
-                button.setOnFocusChangeListener((view, focused) -> FocusSpring.lift(view, focused, pillScale, 0f,
-                        pillZ, pillOvershoot, reducedMotion, false));
-            }
+        List<View> pills = new ArrayList<>(Arrays.asList(btnInputs, btnWifi, btnReorder, btnLibraryTop,
+                btnControlCenter, btnSettings));
+        pills.addAll(topAppButtons);
+        float pillScale = liftPills ? 1.08f : 1.04f;
+        float pillZ = liftPills ? 10f * density : 0f;
+        boolean pillOvershoot = liftPills && focusOvershoot;
+        topButtonCaption = findViewById(R.id.topButtonCaption);
+        for (View button : pills) {
+            boolean liftThis = advancedEffects || liftPills;
+            button.setOnFocusChangeListener((view, focused) -> {
+                if (liftThis) {
+                    FocusSpring.lift(view, focused, pillScale, 0f, pillZ, pillOvershoot, reducedMotion, false);
+                }
+                onTopButtonFocus(view, focused);
+            });
         }
         if (festive) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);
 
@@ -2855,9 +2864,31 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** The open library came from that button: closing it returns there instead of scrolling to the grid's end. */
     private boolean libraryFromTopBar;
 
+    /** Caption under an icon-only top-bar button while it has focus. */
+    private void onTopButtonFocus(View view, boolean focused) {
+        if (topButtonCaption == null) return;
+        if (focused) {
+            CharSequence label = view.getContentDescription();
+            if ((label == null || label.length() == 0) && view instanceof TextView) {
+                label = ((TextView) view).getText();
+            }
+            if (label != null && label.length() > 0) {
+                topButtonCaption.setText(label);
+                topButtonCaption.setTag(view);
+                topButtonCaption.setVisibility(View.VISIBLE);
+                return;
+            }
+        }
+        if (topButtonCaption.getTag() == view) {
+            topButtonCaption.setVisibility(View.GONE);
+            topButtonCaption.setTag(null);
+        }
+    }
+
     /** Turns a labelled top pill into the round TopButtonIcon shape: no text, the icon centred by even padding. */
     private void makeIconOnly(TextView pill) {
-        pill.setContentDescription(pill.getText());
+        CharSequence label = pill.getText();
+        if (label != null && label.length() > 0) pill.setContentDescription(label);
         pill.setText(null);
         pill.setMaxWidth(Integer.MAX_VALUE);
         int pad = Math.round(10 * density);

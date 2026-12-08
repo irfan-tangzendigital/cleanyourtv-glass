@@ -1,10 +1,14 @@
 package com.gathin.tvhome;
 
 import android.app.Activity;
+import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.recyclerview.widget.RecyclerView;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -23,8 +27,10 @@ import static org.robolectric.Shadows.shadowOf;
 /**
  * API 30 (the TVs): MainActivity and ClockActivity must inflate without the compact-card
  * LayoutParams NPE that black-screened both PrismPlus sets on acd098bf. Round 9: with weather
- * bound, the home strip is no taller than the Now Playing bar (and a 96 dp cap), the app rows
+ * bound, the home strip is no taller than the Now Playing bar (and a 120 dp cap), the app rows
  * stay visible, and the clock card is wrap_content under 45% of a 1080 px screen.
+ * Round 10: no dock shelf, tiles are 0.9× the previous 180×101 design, top-bar buttons have no
+ * visible text.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -175,6 +181,52 @@ public class LaunchSmokeTest {
         assertTrue("clock weather " + weather.getMeasuredHeight() + "px must stay under " + max
                         + "px (45% of 1080)",
                 weather.getMeasuredHeight() > 0 && weather.getMeasuredHeight() < max);
+        controller.destroy();
+    }
+
+    @Test
+    public void tilesArePointNineOfPreviousDesignSize() {
+        assertEquals(Math.round(180 * 0.9f), Math.round(AppAdapter.DESIGN_W_DP));
+        assertEquals(Math.round(101 * 0.9f), Math.round(AppAdapter.DESIGN_H_DP));
+        Activity activity = Robolectric.buildActivity(Activity.class).create().get();
+        float d = activity.getResources().getDisplayMetrics().density;
+        assertEquals(162f, activity.getResources().getDimension(R.dimen.tile_width) / d, 0.51f);
+        assertEquals(91f, activity.getResources().getDimension(R.dimen.tile_height) / d, 0.51f);
+    }
+
+    @Test
+    public void dockRowHasNoShelfBackground() {
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class);
+        MainActivity activity = controller.create().get();
+        assertEquals(0, activity.getResources().getInteger(R.integer.dock_opacity));
+        RecyclerView grid = activity.findViewById(R.id.grid);
+        assertTrue(grid.getItemDecorationCount() > 0);
+        assertFalse(((DockDecoration) grid.getItemDecorationAt(0)).drawsShelf());
+        DockDecoration on = new DockDecoration(5, 2f, false, false, 70, false, false, false, false);
+        assertTrue(on.drawsShelf());
+        controller.destroy();
+    }
+
+    @Test
+    public void topBarButtonsHaveNoVisibleText() {
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class);
+        MainActivity activity = controller.create().get();
+        int[] ids = {R.id.btnInputs, R.id.btnWifi, R.id.btnSettings, R.id.btnReorder,
+                R.id.btnLibraryTop, R.id.btnControlCenter};
+        for (int id : ids) {
+            TextView button = activity.findViewById(id);
+            assertNotNull(button);
+            assertTrue(id + " must be icon-only", TextUtils.isEmpty(button.getText()));
+        }
+        ViewGroup bar = activity.findViewById(R.id.topButtons);
+        for (int i = 0; i < bar.getChildCount(); i++) {
+            View child = bar.getChildAt(i);
+            if (child instanceof TextView) {
+                assertTrue("top bar child " + i + " must have no visible text",
+                        TextUtils.isEmpty(((TextView) child).getText()));
+            }
+        }
+        shadowOf(activity.getMainLooper()).idle();
         controller.destroy();
     }
 
