@@ -203,4 +203,7 @@
     <string name="aircon_temp" translatable="false">Set temperature</string>
     <string name="aircon_minus" translatable="false">−</string>
     <string name="aircon_plus" translatable="false">+</string>
+    <string name="aircon_rename" translatable="false">Rename</string>
+    <string name="aircon_rename_save" translatable="false">Save</string>
+    <string name="aircon_not_responding" translatable="false">Not responding</string>
 </resources>

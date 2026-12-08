@@ -44,6 +44,7 @@ import static org.robolectric.Shadows.shadowOf;
  * Round 14: a long now-playing title cannot shrink the seek bar or stack the times.
  * The clock scene reuses that same now-playing row and hides it when idle.
  * Round 15: Aircon scan list and control view inflate; Control Center has the Aircon tile.
+ * Round 16: Rename + Glass control card (power pill, 56 dp −/+); scan list rows frost.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30, qualifiers = "w1920dp-h1080dp")
@@ -182,8 +183,11 @@ public class LaunchSmokeTest {
         assertTrue(minus.isFocusable());
         assertTrue(plus.isFocusable());
         assertFalse(temp.isFocusable());
-        ((TextView) power).setText(R.string.aircon_on);
+        TextView powerLabel = root.findViewById(R.id.acPowerLabel);
+        powerLabel.setText(R.string.aircon_on);
         ((TextView) temp).setText("24" + activity.getString(R.string.wx_celsius));
+        assertNotNull(root.findViewById(R.id.acRename));
+        assertNotNull(root.findViewById(R.id.acRenameInput));
         measure(root, SCREEN_W, SCREEN_H);
         assertTrue(scan.getMeasuredHeight() > 0 || control.getMeasuredHeight() > 0);
         View cc = LayoutInflater.from(activity).inflate(R.layout.activity_control_center, null, false);

@@ -33,6 +33,7 @@ final class GreeStore {
         if (d == null || d.mac == null) return;
         SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String key = p.getString(d.mac + ".key", null);
+        d.alias = p.getString(d.mac + ".alias", d.alias == null ? "" : d.alias);
         if (key != null && !key.isEmpty()) {
             d.key = key;
             int enc = p.getInt(d.mac + ".enc", 0);
@@ -62,7 +63,8 @@ final class GreeStore {
             int dot = k.lastIndexOf('.');
             if (dot <= 0) continue;
             String suf = k.substring(dot + 1);
-            if ("key".equals(suf) || "enc".equals(suf) || "ip".equals(suf) || "name".equals(suf)) {
+            if ("key".equals(suf) || "enc".equals(suf) || "ip".equals(suf) || "name".equals(suf)
+                    || "alias".equals(suf)) {
                 macs.add(k.substring(0, dot));
             }
         }
@@ -76,8 +78,34 @@ final class GreeStore {
             d.ip = p.getString(mac + ".ip", "");
             d.name = p.getString(mac + ".name", mac);
             if (d.name == null || d.name.isEmpty()) d.name = mac;
+            d.alias = p.getString(mac + ".alias", "");
             out.add(d);
         }
         return out;
+    }
+
+    static void applyAlias(Context ctx, GreeClient.Device d) {
+        if (d == null || d.mac == null) return;
+        d.alias = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(d.mac + ".alias", d.alias == null ? "" : d.alias);
+    }
+
+    /** Empty alias reverts the list and title to the device name or mac. */
+    static void saveAlias(Context ctx, String mac, String alias) {
+        if (mac == null || mac.isEmpty()) return;
+        String v = alias == null ? "" : alias.trim();
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(mac + ".alias", v)
+                .apply();
+    }
+
+    static String displayName(GreeClient.Device d) {
+        if (d == null) return "";
+        if (d.alias != null) {
+            String a = d.alias.trim();
+            if (!a.isEmpty()) return a;
+        }
+        if (d.name != null && !d.name.isEmpty()) return d.name;
+        return d.mac == null ? "" : d.mac;
     }
 }

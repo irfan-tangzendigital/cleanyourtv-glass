@@ -35,6 +35,8 @@ final class GreeClient {
         String name;
         String ver;
         String key;
+        /** Local label from Rename; empty means show {@link #name} or the mac. */
+        String alias;
         /** 0 unknown, 1 AES-ECB, 2 AES-GCM. */
         int enc;
     }
