@@ -116,6 +116,12 @@ final class Weather {
         return 0xFFC5CDD6;
     }
 
+    /** True for every kind {@link WeatherIcon} draws as a glyph, not a plain oval. */
+    static boolean hasGlyph(String kind) {
+        return "sun".equals(kind) || "cloud".equals(kind) || "rain".equals(kind)
+                || "snow".equals(kind) || "storm".equals(kind) || "fog".equals(kind);
+    }
+
     private static Double numberAfter(String json, String key) {
         int at = json.indexOf("\"" + key + "\"");
         if (at < 0) return null;

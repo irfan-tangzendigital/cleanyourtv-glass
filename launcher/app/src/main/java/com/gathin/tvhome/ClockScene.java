@@ -129,7 +129,7 @@ final class ClockScene {
             return;
         }
         weatherText.setText(Weather.line(snap));
-        weatherIcon.setImageDrawable(WeatherWidget.dot(Weather.icon(snap.code)));
+        weatherIcon.setImageDrawable(WeatherIcon.create(Weather.icon(snap.code)));
         weatherRow.setVisibility(View.VISIBLE);
         content.post(this::placeClock);
     }

@@ -58,6 +58,10 @@ public class WeatherTest {
         assertEquals("Thunderstorm", Weather.label(99));
         assertEquals("storm", Weather.icon(95));
         assertEquals("Cloudy", Weather.label(42));
+        int[] codes = {0, 1, 2, 3, 45, 48, 51, 61, 63, 71, 75, 80, 85, 95, 99};
+        for (int code : codes) {
+            assertTrue("glyph for " + code, Weather.hasGlyph(Weather.icon(code)));
+        }
     }
 
     @Test

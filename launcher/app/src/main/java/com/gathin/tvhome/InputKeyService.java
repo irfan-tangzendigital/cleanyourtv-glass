@@ -29,12 +29,13 @@ import java.util.Map;
  * input_key_keycodes (config.xml or a theme) open the input switcher the same way, and app_keys start an app (a
  * YouTube button that only the stock launcher answered).
  *
- * A short HOME starts Glass (launcherx stays the system home) and is consumed only after that start
- * succeeds; a failed start, a throw, or a long-press HOME passes through so launcherx still gets Home.
- * When Glass is already in front, that start resets Home (close panels, first tile) and never opens
- * Control Center. A long-press HOME is also watched (not consumed) for the Control Center. Any
- * exception in onKeyEvent returns false. Opt-in: INPUT_KEY_SERVICE=1 build-and-install.sh
- * (or -InputKeyService on Windows).
+ * A short HOME starts Glass (launcherx stays the system home). When Glass is already in front,
+ * both the down and the up are consumed so Home never clicks Settings or Control Center; that
+ * start resets Home (close panels, first tile). When another app is in front, down still passes
+ * and up is consumed only after that start succeeds; a failed start, a throw, or a long-press
+ * HOME passes through so launcherx still gets Home. A long-press HOME is also watched for the
+ * Control Center. Any exception in onKeyEvent returns false. Opt-in: INPUT_KEY_SERVICE=1
+ * build-and-install.sh (or -InputKeyService on Windows).
  */
 public class InputKeyService extends AccessibilityService {
 
@@ -125,9 +126,10 @@ public class InputKeyService extends AccessibilityService {
     }
 
     /**
-     * DPAD, BACK and ENTER always pass through. Short HOME launches Glass and is consumed only after a
-     * successful start; a failed start and a long-press HOME pass through. Mapped buttons (YouTube) and
-     * the Input key are consumed only when this helper is sure they are its own.
+     * DPAD, BACK and ENTER always pass through. Short HOME launches Glass. Glass in front: down
+     * and up are both consumed. Another app in front: consumed only after a successful start.
+     * Mapped buttons (YouTube) and the Input key are consumed only when this helper is sure they
+     * are its own.
      */
     private boolean filterKey(KeyEvent event) {
         int code = event.getKeyCode();
@@ -154,17 +156,23 @@ public class InputKeyService extends AccessibilityService {
     }
 
     /**
-     * Short HOME: start Glass, consume only if that start returned. Long press, canceled, or a throw
-     * leaves the key for launcherx. When Glass is already in front that start is a reset (close
-     * panels, first tile), never Control Center.
+     * Short HOME: start Glass. Glass already in front: consume down and up (reset, never a sidebar).
+     * Another app in front: consume up only if that start returned. Long press, canceled, or a throw
+     * while another app is in front leaves the key for launcherx.
      */
     private boolean onHome(KeyEvent event) {
+        boolean inFront = MainActivity.inFront;
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            return HomeOverride.consumeDown(inFront);
+        }
         boolean should = HomeOverride.shouldLaunch(event.getAction(), event.isCanceled(), event.getDownTime(),
                 event.getEventTime(), ViewConfiguration.getLongPressTimeout());
-        int want = HomeOverride.decision(should, MainActivity.inFront);
-        if (want == HomeOverride.PASS) return false;
-        boolean launched = HomeOverride.startGlass(this, true);
-        return HomeOverride.consume(HomeOverride.withLaunch(want, launched));
+        int want = HomeOverride.decision(should, inFront);
+        boolean launched = false;
+        if (want != HomeOverride.PASS) {
+            launched = HomeOverride.startGlass(this, true);
+        }
+        return HomeOverride.consumeUp(inFront, launched);
     }
 
     /**

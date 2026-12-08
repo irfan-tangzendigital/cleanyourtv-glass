@@ -1361,6 +1361,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // HOME is handled by InputKeyService. A leaked down or up must not click Settings,
+        // Control Center, or the top-menu gear (the bedroom-TV double-handling).
+        if (event.getKeyCode() == KeyEvent.KEYCODE_HOME) return true;
         if (nowPlaying != null && nowPlaying.dispatchKey(event)) return true;
         if (handleSettingsKey(event)) return true;
         if (tileMenuEnabled && !reordering && openPopup == null && cardPrompt == null
@@ -2567,7 +2570,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         cancelPendingFocusScroll();
         if (adapter.appCount() == 0) {
             if (adapter.isLibraryAt(0)) focusLibrary();
-            else firstTopButton().requestFocus();
+            // Do not move focus onto a top-bar pill: a leaked HOME would open Settings or Control Center.
             return;
         }
         final int pos = adapter.focusablePosition(Math.max(0, Math.min(position, adapter.appCount() - 1)));

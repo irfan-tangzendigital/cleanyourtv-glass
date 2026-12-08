@@ -324,8 +324,8 @@ public final class ControlCenterActivity extends Activity {
         wallpaperTile.view.setOnClickListener(v -> sendBroadcast(
                 new Intent(MainActivity.ACTION_NEXT_WALLPAPER).setPackage(getPackageName())));
         screensaverTile.view.setOnClickListener(v -> {
-            RemoteKeys.launch(this, "screensaver");
-            finish();
+            RemoteKeys.startClock(this);
+            close();
         });
         screensaverTile.set(R.drawable.ic_cc_moon, false, getString(R.string.cc_screensaver_hint));
 
@@ -512,6 +512,7 @@ public final class ControlCenterActivity extends Activity {
             else close();
             return true;
         }
+        if (keyCode == KeyEvent.KEYCODE_HOME) return true;
         return super.onKeyDown(keyCode, event);
     }
 

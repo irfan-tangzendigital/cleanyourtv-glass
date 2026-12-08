@@ -2,7 +2,6 @@ package com.gathin.tvhome;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
@@ -158,14 +157,7 @@ final class WeatherWidget implements HomeWidget {
             return;
         }
         text.setText(Weather.line(snap));
-        icon.setImageDrawable(dot(Weather.icon(snap.code)));
+        icon.setImageDrawable(WeatherIcon.create(Weather.icon(snap.code)));
         row.setVisibility(View.VISIBLE);
-    }
-
-    static GradientDrawable dot(String kind) {
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.OVAL);
-        d.setColor(Weather.iconColor(kind));
-        return d;
     }
 }

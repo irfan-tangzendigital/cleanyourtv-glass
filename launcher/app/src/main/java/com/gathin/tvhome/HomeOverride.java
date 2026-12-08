@@ -4,12 +4,13 @@ import android.content.Context;
 import android.content.Intent;
 
 /**
- * How a short HOME becomes Glass while launcherx stays the system home. Consume the key only after
- * MainActivity has started; a failed start, a long press, or a canceled press must pass through so
- * launcherx still gets Home and the remote is never bricked.
+ * How a short HOME becomes Glass while launcherx stays the system home.
  *
- * <p>When Glass is already in front, that start is a reset (close panels, first tile), never a
- * sidebar. When another app is in front, it only brings Glass forward.
+ * <p>When Glass is already in front, consume both the down and the up so the activity never sees
+ * HOME as a click on Settings or Control Center. That start is a reset (close panels, first tile),
+ * never a sidebar. When another app is in front, down still passes (fail-open) and up is consumed
+ * only after MainActivity has started; a failed start, a long press, or a canceled press must pass
+ * through so launcherx still gets Home and the remote is never bricked.
  */
 final class HomeOverride {
 
@@ -55,6 +56,22 @@ final class HomeOverride {
         return launched ? decision : PASS;
     }
 
+    /**
+     * Consume HOME down when Glass is already in front, including repeats, so the activity never
+     * sees the key. When another app is in front, down must pass (fail-open).
+     */
+    static boolean consumeDown(boolean glassInFront) {
+        return glassInFront;
+    }
+
+    /**
+     * Consume HOME up. Glass in front: always, matching {@link #consumeDown} (accessibility
+     * symmetry). Another app in front: only after a successful start.
+     */
+    static boolean consumeUp(boolean glassInFront, boolean launched) {
+        return glassInFront || launched;
+    }
+
     /** Consume HOME only when Glass was started. A failed start must pass through. */
     static boolean consume(boolean launched) {
         return launched;
@@ -67,6 +84,22 @@ final class HomeOverride {
     /** Short HOME never opens the Control Center or a settings sidebar. */
     static boolean opensSidebar(int decision) {
         return false;
+    }
+
+    /**
+     * Reset from a row below the dock still does not open Control Center or Settings. The service
+     * consumes down and up; the activity swallows any leaked HOME.
+     */
+    static boolean opensSidebarFromLowerRow() {
+        return false;
+    }
+
+    /**
+     * MainActivity ignores KEYCODE_HOME entirely. A leaked down or up must not click Settings,
+     * Control Center, or the top-menu gear.
+     */
+    static boolean swallowHomeInActivity() {
+        return true;
     }
 
     /**
