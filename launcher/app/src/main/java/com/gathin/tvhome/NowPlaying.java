@@ -100,11 +100,14 @@ final class NowPlaying {
     private final ImageView backdrop;
     private final View scrim;
     private final View block;
+    private final NowPlayingStrip strip;
     private final ImageView art;
     private final TextView title, artist, elapsed, remaining;
     private final TextView previous, play, next, listen, open;
     private final View ribbonFrame;
     private final GlassCurrentView ribbon;
+    /** True while the Home strip's current page is this card. */
+    private boolean stripPageVisible;
 
     private final View listening;
     private final ImageView listenArt;
@@ -214,18 +217,19 @@ final class NowPlaying {
         ViewGroup slot = activity.findViewById(R.id.nowPlayingSlot);
         block = inflater.inflate(R.layout.now_playing, slot, false);
         slot.addView(block);
-        art = block.findViewById(R.id.npArt);
-        title = block.findViewById(R.id.npTitle);
-        artist = block.findViewById(R.id.npArtist);
-        elapsed = block.findViewById(R.id.npElapsed);
-        remaining = block.findViewById(R.id.npRemaining);
+        strip = new NowPlayingStrip(block, handler);
+        art = strip.art;
+        title = strip.title;
+        artist = strip.artist;
+        elapsed = strip.elapsed;
+        remaining = strip.remaining;
+        ribbon = strip.ribbon;
         previous = block.findViewById(R.id.npPrevious);
         play = block.findViewById(R.id.npPlay);
         next = block.findViewById(R.id.npNext);
         listen = block.findViewById(R.id.npListen);
         open = block.findViewById(R.id.npOpen);
         ribbonFrame = block.findViewById(R.id.npRibbonFrame);
-        ribbon = block.findViewById(R.id.npRibbon);
         flatten(block);
         flatten(ribbonFrame);
         flatten(ribbon);
@@ -301,6 +305,7 @@ final class NowPlaying {
             handler.removeCallbacks(tick);
             handler.post(tick);
         }
+        syncMarquee();
     }
 
     void stop() {
@@ -319,6 +324,7 @@ final class NowPlaying {
         ribbon.setRunning(false);
         listenRibbon.setRunning(false);
         handler.removeCallbacks(tick);
+        syncMarquee();
     }
 
     private List<MediaController> activeSessions() {
@@ -364,9 +370,7 @@ final class NowPlaying {
         String t = meta.getString(MediaMetadata.METADATA_KEY_TITLE);
         String a = MediaSessions.artist(meta);
         String album = meta.getString(MediaMetadata.METADATA_KEY_ALBUM);
-        title.setText(t);
-        artist.setText(a);
-        artist.setVisibility(a == null ? View.GONE : View.VISIBLE);
+        strip.setText(t, a);
         listenTitle.setText(t);
         listenArtist.setText(a);
         listenArtist.setVisibility(a == null ? View.GONE : View.VISIBLE);
@@ -620,6 +624,7 @@ final class NowPlaying {
         ribbon.setRunning(started && !inListening);
         handler.removeCallbacks(tick);
         handler.post(tick);
+        syncMarquee();
     }
 
     private void hide() {
@@ -647,6 +652,7 @@ final class NowPlaying {
         host.setNowPlayingShown(false);
         ribbon.setRunning(false);
         handler.removeCallbacks(tick);
+        syncMarquee();
         trackKey = "";
         artGeneration++;
         if (hadFocus && !host.stripHasFocus()) host.focusDock();
@@ -660,6 +666,19 @@ final class NowPlaying {
 
     View homeBlock() {
         return block;
+    }
+
+    void setStripPageVisible(boolean visible) {
+        stripPageVisible = visible;
+        syncMarquee();
+    }
+
+    boolean titleMarqueeRunning() {
+        return strip.titleMarqueeRunning();
+    }
+
+    private void syncMarquee() {
+        strip.setMarqueeEnabled(shown && started && stripPageVisible);
     }
 
     void stripPrevious() {

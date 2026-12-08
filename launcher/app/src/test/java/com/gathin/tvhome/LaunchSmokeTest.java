@@ -2,6 +2,9 @@ package com.gathin.tvhome;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -38,6 +41,8 @@ import static org.robolectric.Shadows.shadowOf;
  * Round 12: the Home strip is a slider; clock cards share height, date has the year,
  * clock digits are ~60% white with a light offset shadow so wallpaper reads through.
  * Round 13: every slider page and the viewport share strip_page_height.
+ * Round 14: a long now-playing title cannot shrink the seek bar or stack the times.
+ * The clock scene reuses that same now-playing row and hides it when idle.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30, qualifiers = "w1920dp-h1080dp")
@@ -140,6 +145,7 @@ public class LaunchSmokeTest {
         assertNotNull(clock.findViewById(R.id.dreamWeather));
         assertNotNull(clock.findViewById(R.id.dreamPrayer));
         assertNotNull(clock.findViewById(R.id.dreamHijri));
+        assertNotNull(clock.findViewById(R.id.dreamNowPlayingSlot));
         assertNotNull(LayoutInflater.from(activity).inflate(R.layout.weather_card, null, false));
         assertNotNull(LayoutInflater.from(activity).inflate(R.layout.weather_card_home, null, false));
         assertNotNull(LayoutInflater.from(activity).inflate(R.layout.prayer_card, null, false));
@@ -456,6 +462,197 @@ public class LaunchSmokeTest {
         clearWidgetCache();
     }
 
+    @Test
+    public void longNowPlayingTitleLeavesSeekAndTimesTheirSpace() {
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class);
+        MainActivity activity = controller.create().get();
+        View page = LayoutInflater.from(activity).inflate(R.layout.now_playing, null, false);
+        page.setVisibility(View.VISIBLE);
+        TextView title = page.findViewById(R.id.npTitle);
+        TextView artist = page.findViewById(R.id.npArtist);
+        title.setText("Let Her Go (feat. Ed Sheeran) - Acoustic Version");
+        artist.setText("Passenger, Ed Sheeran");
+        TextView elapsed = page.findViewById(R.id.npElapsed);
+        TextView remaining = page.findViewById(R.id.npRemaining);
+        elapsed.setText("2:50");
+        remaining.setText("4:01");
+        remaining.setVisibility(View.VISIBLE);
+
+        int pageH = activity.getResources().getDimensionPixelSize(R.dimen.strip_page_height);
+        int rowW = 960;
+        page.measure(View.MeasureSpec.makeMeasureSpec(rowW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(pageH, View.MeasureSpec.EXACTLY));
+        page.layout(0, 0, rowW, pageH);
+
+        View meta = page.findViewById(R.id.npMeta);
+        View ribbon = page.findViewById(R.id.npRibbon);
+        View ribbonFrame = page.findViewById(R.id.npRibbonFrame);
+        int titleW = activity.getResources().getDimensionPixelSize(R.dimen.np_title_width);
+        int seekMin = activity.getResources().getDimensionPixelSize(R.dimen.np_seek_min_width);
+        int timeW = activity.getResources().getDimensionPixelSize(R.dimen.np_time_width);
+        assertEquals("title column stays the fixed width", titleW, meta.getWidth());
+        assertTrue("seek bar " + ribbon.getWidth() + "px must stay >= " + seekMin + "px",
+                Math.max(ribbon.getWidth(), ribbon.getMeasuredWidth()) >= seekMin);
+        assertTrue(Math.max(ribbonFrame.getWidth(), ribbonFrame.getMeasuredWidth()) >= seekMin);
+        assertEquals(timeW, elapsed.getWidth());
+        assertEquals(timeW, remaining.getWidth());
+        assertFalse("elapsed and total must not overlap", boundsIntersect(elapsed, remaining));
+        assertFalse("elapsed must not cover the seek bar", boundsIntersect(elapsed, ribbon));
+        assertFalse("total must not cover the seek bar", boundsIntersect(remaining, ribbon));
+        assertEquals("shared strip height is unchanged", pageH, page.getMeasuredHeight());
+
+        NowPlayingStrip longStrip = new NowPlayingStrip(page, new Handler(Looper.getMainLooper()));
+        longStrip.setText(title.getText().toString(), artist.getText().toString());
+        longStrip.setMarqueeEnabled(true);
+        assertTrue("long title must marquee inside the fixed box", longStrip.titleMarqueeRunning());
+        longStrip.setMarqueeEnabled(false);
+        shadowOf(activity.getMainLooper()).idle();
+        assertFalse(longStrip.titleMarqueeRunning());
+
+        NowPlayingStrip shortStrip = new NowPlayingStrip(page, new Handler(Looper.getMainLooper()));
+        shortStrip.setText("Hi", "X");
+        page.measure(View.MeasureSpec.makeMeasureSpec(rowW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(pageH, View.MeasureSpec.EXACTLY));
+        page.layout(0, 0, rowW, pageH);
+        shortStrip.setMarqueeEnabled(true);
+        shadowOf(activity.getMainLooper()).idle();
+        assertFalse("short title must not marquee", shortStrip.titleMarqueeRunning());
+        controller.destroy();
+    }
+
+    @Test
+    public void clockShowsNowPlayingWhenBoundAndHidesWhenIdle() {
+        Activity activity = Robolectric.buildActivity(Activity.class).create().get();
+        View root = LayoutInflater.from(activity).inflate(R.layout.dream_clock, null, false);
+        ClockScene scene = new ClockScene(root);
+        View slot = root.findViewById(R.id.dreamNowPlayingSlot);
+        assertEquals(View.GONE, slot.getVisibility());
+        assertFalse(scene.showingNowPlaying());
+
+        scene.bindNowPlaying("Let Her Go (feat. Ed Sheeran) - Acoustic Version",
+                "Passenger, Ed Sheeran", null, 170_000, 241_000);
+        assertTrue(scene.showingNowPlaying());
+        assertEquals(View.VISIBLE, slot.getVisibility());
+        assertEquals(View.GONE, root.findViewById(R.id.npControls).getVisibility());
+        TextView title = root.findViewById(R.id.npTitle);
+        assertEquals("Let Her Go (feat. Ed Sheeran) - Acoustic Version", title.getText().toString());
+        assertEquals("Passenger, Ed Sheeran", ((TextView) root.findViewById(R.id.npArtist)).getText().toString());
+        assertEquals("2:50", ((TextView) root.findViewById(R.id.npElapsed)).getText().toString());
+        assertEquals("4:01", ((TextView) root.findViewById(R.id.npRemaining)).getText().toString());
+
+        scene.hideNowPlaying();
+        assertFalse(scene.showingNowPlaying());
+        assertEquals(View.GONE, slot.getVisibility());
+        scene.stop();
+        assertFalse(scene.titleMarqueeRunning());
+    }
+
+    @Test
+    public void clockNowPlayingDoesNotOverlapAt640And960() {
+        Activity activity = Robolectric.buildActivity(Activity.class).create().get();
+        View root = LayoutInflater.from(activity).inflate(R.layout.dream_clock, null, false);
+        ClockScene scene = new ClockScene(root);
+        View weather = root.findViewById(R.id.dreamWeather);
+        View prayer = root.findViewById(R.id.dreamPrayer);
+        WeatherCard.bind(weather, sample(), "Singapore", false);
+        Prayer.Day day = Prayer.parseRecord("{\"Date\":\"2026-12-08\",\"Subuh\":\"05:33\","
+                + "\"Syuruk\":\"06:56\",\"Zohor\":\"12:58\",\"Asar\":\"16:22\","
+                + "\"Maghrib\":\"18:59\",\"Isyak\":\"20:14\"}");
+        Prayer.Next next = Prayer.next(day, day, 15 * 60 + 10);
+        PrayerCard.bind(prayer, day, next, false, true);
+        weather.setVisibility(View.VISIBLE);
+        prayer.setVisibility(View.VISIBLE);
+        scene.bindNowPlaying("Let Her Go (feat. Ed Sheeran) - Acoustic Version from the Royal Albert Hall",
+                "Passenger, Ed Sheeran", null, 170_000, 241_000);
+
+        float d = activity.getResources().getDisplayMetrics().density;
+        layoutClock(root, Math.round(640 * d), Math.round(360 * d));
+        assertClockNowPlayingFits(root, scene);
+        layoutClock(root, Math.round(960 * d), Math.round(540 * d));
+        assertClockNowPlayingFits(root, scene);
+
+        scene.hideNowPlaying();
+        layoutClock(root, Math.round(640 * d), Math.round(360 * d));
+        assertFalse(scene.showingNowPlaying());
+        assertClockCardsDoNotOverlap(root);
+        layoutClock(root, Math.round(960 * d), Math.round(540 * d));
+        assertClockCardsDoNotOverlap(root);
+    }
+
+    private static void layoutClock(View root, int w, int h) {
+        root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, w, h);
+        View content = root.findViewById(R.id.dreamContent);
+        if (content != null) content.layout(content.getLeft(), content.getTop(),
+                content.getLeft() + content.getMeasuredWidth(),
+                content.getTop() + content.getMeasuredHeight());
+    }
+
+    private static void assertClockNowPlayingFits(View root, ClockScene scene) {
+        assertTrue(scene.showingNowPlaying());
+        View slot = root.findViewById(R.id.dreamNowPlayingSlot);
+        assertEquals(View.VISIBLE, slot.getVisibility());
+        assertTrue(slot.getWidth() > 0 && slot.getHeight() > 0);
+        assertEquals(View.GONE, root.findViewById(R.id.npControls).getVisibility());
+        View meta = root.findViewById(R.id.npMeta);
+        View ribbon = root.findViewById(R.id.npRibbon);
+        View elapsed = root.findViewById(R.id.npElapsed);
+        View remaining = root.findViewById(R.id.npRemaining);
+        int titleW = root.getResources().getDimensionPixelSize(R.dimen.np_title_width);
+        int seekMin = root.getResources().getDimensionPixelSize(R.dimen.np_seek_min_width);
+        int timeW = root.getResources().getDimensionPixelSize(R.dimen.np_time_width);
+        assertEquals(titleW, meta.getWidth());
+        int ribbonW = Math.max(ribbon.getWidth(), ribbon.getMeasuredWidth());
+        assertTrue("seek bar " + ribbonW + "px must stay >= " + seekMin + "px", ribbonW >= seekMin);
+        assertEquals(timeW, elapsed.getWidth());
+        assertEquals(timeW, remaining.getWidth());
+        assertFalse(boundsIntersect(elapsed, remaining));
+        assertFalse(boundsIntersect(elapsed, ribbon));
+        assertFalse(boundsIntersect(remaining, ribbon));
+        View weather = root.findViewById(R.id.dreamWeather);
+        View prayer = root.findViewById(R.id.dreamPrayer);
+        assertTrue(weather.getMeasuredHeight() > 0 && prayer.getMeasuredHeight() > 0);
+        assertEquals(weather.getMeasuredHeight(), prayer.getMeasuredHeight());
+        assertClockCardsDoNotOverlap(root);
+        assertFalse("now playing must sit under the cards, not on them",
+                Rect.intersects(boundsInContent(slot), boundsInContent(root.findViewById(R.id.dreamCards))));
+        assertFalse("now playing must sit under the clock",
+                Rect.intersects(boundsInContent(slot), boundsInContent(root.findViewById(R.id.dreamClock))));
+    }
+
+    private static void assertClockCardsDoNotOverlap(View root) {
+        ViewGroup content = root.findViewById(R.id.dreamContent);
+        assertNotNull(content);
+        java.util.ArrayList<View> visible = new java.util.ArrayList<>();
+        for (int i = 0; i < content.getChildCount(); i++) {
+            View child = content.getChildAt(i);
+            if (child.getVisibility() == View.VISIBLE && child.getWidth() > 0 && child.getHeight() > 0) {
+                visible.add(child);
+            }
+        }
+        for (int i = 0; i < visible.size(); i++) {
+            for (int j = i + 1; j < visible.size(); j++) {
+                Rect a = boundsInContent(visible.get(i));
+                Rect b = boundsInContent(visible.get(j));
+                assertFalse(visible.get(i).getId() + " overlaps " + visible.get(j).getId()
+                                + " " + a + " " + b,
+                        Rect.intersects(a, b));
+            }
+        }
+    }
+
+    private static Rect boundsInContent(View child) {
+        Rect r = new Rect(0, 0, child.getWidth(), child.getHeight());
+        View v = child;
+        while (v != null && v.getId() != R.id.dreamContent) {
+            r.offset(v.getLeft(), v.getTop());
+            if (!(v.getParent() instanceof View)) break;
+            v = (View) v.getParent();
+        }
+        return r;
+    }
+
     private static void assertClockDigitsSeeThrough(View root) {
         TextView clock = root.findViewById(R.id.dreamClock);
         assertNotNull("dreamClock must be bound", clock);
@@ -534,13 +731,32 @@ public class LaunchSmokeTest {
     }
 
     private static void layoutHome(MainActivity activity, Widgets widgets) {
+        layoutHomeAt(activity, widgets, SCREEN_W, SCREEN_H);
+    }
+
+    private static void layoutHomeAt(MainActivity activity, Widgets widgets, int width, int height) {
         View home = activity.findViewById(R.id.homeContent);
-        home.measure(View.MeasureSpec.makeMeasureSpec(SCREEN_W, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(SCREEN_H, View.MeasureSpec.EXACTLY));
-        home.layout(0, 0, SCREEN_W, SCREEN_H);
+        home.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        home.layout(0, 0, width, height);
         shadowOf(activity.getMainLooper()).idle();
         widgets.layoutPages();
         shadowOf(activity.getMainLooper()).idle();
+    }
+
+    private static boolean boundsIntersect(View a, View b) {
+        return Rect.intersects(boundsInPage(a), boundsInPage(b));
+    }
+
+    private static Rect boundsInPage(View v) {
+        Rect r = new Rect(0, 0, v.getWidth(), v.getHeight());
+        View parent = v;
+        while (parent.getParent() instanceof View) {
+            r.offset(parent.getLeft(), parent.getTop());
+            parent = (View) parent.getParent();
+            if (parent.getId() == R.id.npBlock) break;
+        }
+        return r;
     }
 
     private static int assertPagesMatchStripHeight(MainActivity activity, Widgets widgets, int pageH) {

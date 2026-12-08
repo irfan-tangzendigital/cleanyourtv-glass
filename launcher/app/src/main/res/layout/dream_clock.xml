@@ -12,9 +12,9 @@
 
     <LinearLayout
         android:id="@+id/dreamContent"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="center"
+        android:layout_gravity="center_vertical"
         android:gravity="center_horizontal"
         android:orientation="vertical">
 
@@ -121,5 +121,14 @@
                 android:layout_height="match_parent"
                 android:visibility="gone" />
         </LinearLayout>
+
+        <!-- Same now_playing row as Home (art, marquee title, seek). Controls stay gone. -->
+        <FrameLayout
+            android:id="@+id/dreamNowPlayingSlot"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/strip_page_height"
+            android:layout_marginTop="16dp"
+            android:minWidth="520dp"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

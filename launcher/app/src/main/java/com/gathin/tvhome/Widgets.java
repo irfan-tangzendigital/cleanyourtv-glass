@@ -127,6 +127,7 @@ final class Widgets {
         for (HomeWidget w : items) w.setHomeVisible(visible);
         applySlot();
         if (visible) scheduleRotate();
+        if (!visible && nowPlaying != null) nowPlaying.setStripPageVisible(false);
     }
 
     /** Playback started or stopped: add or drop the Now Playing page. */
@@ -154,6 +155,7 @@ final class Widgets {
         if (n == 0) {
             strip.setVisibility(View.GONE);
             stopRotate();
+            notifyNowPlayingPage();
             return;
         }
         strip.setVisibility(View.VISIBLE);
@@ -347,6 +349,13 @@ final class Widgets {
         long ms = (animate && !reducedMotion) ? StripModel.SLIDE_MS : 0;
         if (ms == 0) track.setTranslationX(x);
         else track.animate().translationX(x).setDuration(ms).start();
+        notifyNowPlayingPage();
+    }
+
+    private void notifyNowPlayingPage() {
+        if (nowPlaying == null) return;
+        boolean on = model.pageCount() > 0 && model.pageAt(model.index) == StripModel.PAGE_NOW_PLAYING;
+        nowPlaying.setStripPageVisible(on);
     }
 
     private int pageWidth() {

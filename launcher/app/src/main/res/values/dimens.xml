@@ -12,4 +12,10 @@
     <!-- Shared Home slider page height. Midpoint of the current now-playing wrap (181dp: 110 art
          row + 12+40+6+13 ribbon) and the weather/prayer strip (45dp: 6 pad + 8+2+12+1+10 hours + 6). -->
     <dimen name="strip_page_height">113dp</dimen>
+    <!-- Now playing row: title/artist stay this wide so controls, Listen and the seek bar keep
+         their space. Long names marquee inside the box. -->
+    <dimen name="np_title_width">240dp</dimen>
+    <dimen name="np_seek_min_width">160dp</dimen>
+    <!-- Wide enough for tabular 'h:mm:ss' at NowPlayingTime 13sp. -->
+    <dimen name="np_time_width">56dp</dimen>
 </resources>

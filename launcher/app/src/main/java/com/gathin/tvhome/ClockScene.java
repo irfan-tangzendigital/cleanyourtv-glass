@@ -10,11 +10,17 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.format.DateFormat;
 import android.util.DisplayMetrics;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.TextView;
 
 import java.io.File;
@@ -23,6 +29,7 @@ import java.util.Random;
 /**
  * The clock screensaver's scene (layout dream_clock): the clock and date centred on the screen over
  * Home's current wallpaper. Frosted weather and prayer cards sit under the date when there is any.
+ * Now playing uses the same Home strip row (art, marquee title, seek) and hides when idle.
  * Shared by ClockDream (the system screensaver) and ClockActivity (Home left idle).
  */
 final class ClockScene {
@@ -45,9 +52,31 @@ final class ClockScene {
     private final View ambient;
     private final View weatherRow;
     private final View prayerRow;
+    private final View nowPlayingSlot;
+    private final NowPlayingStrip nowPlaying;
     private final TextView hijriView;
     private final String weatherPlace;
     private final GradientDrawable glow;
+    private MediaSessionManager sessions;
+    private MediaController npController;
+    private boolean live;
+    private final Runnable npProgress = new Runnable() {
+        @Override
+        public void run() {
+            if (!live) return;
+            refreshNowPlaying(false);
+            handler.postDelayed(this, 200);
+        }
+    };
+    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged = list -> pickNowPlaying();
+    private final MediaController.Callback npCallback = new MediaController.Callback() {
+        @Override public void onPlaybackStateChanged(PlaybackState state) { refreshNowPlaying(true); }
+        @Override public void onMetadataChanged(MediaMetadata metadata) { refreshNowPlaying(true); }
+        @Override public void onSessionDestroyed() {
+            npController = null;
+            hideNowPlaying();
+        }
+    };
     private int colorIndex;
     private int glowColor;
     /** clock_wallpaper or clock_glow false: something else (a picture, or plain black) replaced the coloured glow. */
@@ -76,6 +105,21 @@ final class ClockScene {
         weatherRow = root.findViewById(R.id.dreamWeather);
         prayerRow = root.findViewById(R.id.dreamPrayer);
         hijriView = root.findViewById(R.id.dreamHijri);
+        nowPlayingSlot = root.findViewById(R.id.dreamNowPlayingSlot);
+        NowPlayingStrip strip = null;
+        if (nowPlayingSlot instanceof ViewGroup) {
+            try {
+                LayoutInflater.from(root.getContext())
+                        .inflate(R.layout.now_playing, (ViewGroup) nowPlayingSlot, true);
+                View inner = ((ViewGroup) nowPlayingSlot).getChildAt(0);
+                strip = new NowPlayingStrip(inner, handler);
+                strip.hideControls();
+                strip.hide();
+                nowPlayingSlot.setVisibility(View.GONE);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        nowPlaying = strip;
         String place;
         try {
             place = root.getResources().getString(R.string.weather_place);
@@ -113,12 +157,133 @@ final class ClockScene {
         handler.removeCallbacks(tick);
         handler.postDelayed(tick, MOVE_MS);
         if (wallpaperFile != null && !wallpaperShown) loadWallpaper();
+        live = true;
+        startNowPlayingWatch();
     }
 
     void stop() {
+        live = false;
+        stopNowPlayingWatch();
+        if (nowPlaying != null) nowPlaying.setMarqueeEnabled(false);
         handler.removeCallbacksAndMessages(null);   // the tick and any glow steps still queued
         content.animate().cancel();
         wallpaperGeneration++;   // a decode still running must not attach its picture to a stopped scene
+    }
+
+    /** Test and bind path: show the shared now-playing row. Hidden when title is empty. */
+    void bindNowPlaying(String title, String artist, Bitmap art, long pos, long dur) {
+        if (nowPlaying == null || nowPlayingSlot == null) return;
+        if (title == null || title.isEmpty()) {
+            hideNowPlaying();
+            return;
+        }
+        nowPlayingSlot.setVisibility(View.VISIBLE);
+        nowPlaying.show();
+        nowPlaying.setText(title, artist);
+        nowPlaying.setArt(art);
+        nowPlaying.setProgress(pos, dur);
+        nowPlaying.setMarqueeEnabled(live);
+        content.post(this::placeClock);
+    }
+
+    void hideNowPlaying() {
+        if (nowPlaying != null) nowPlaying.hide();
+        if (nowPlayingSlot != null) nowPlayingSlot.setVisibility(View.GONE);
+        if (content != null) content.post(this::placeClock);
+    }
+
+    boolean showingNowPlaying() {
+        return nowPlayingSlot != null && nowPlayingSlot.getVisibility() == View.VISIBLE
+                && nowPlaying != null && nowPlaying.root.getVisibility() == View.VISIBLE;
+    }
+
+    boolean titleMarqueeRunning() {
+        return nowPlaying != null && nowPlaying.titleMarqueeRunning();
+    }
+
+    private void startNowPlayingWatch() {
+        if (nowPlaying == null || nowPlayingSlot == null) return;
+        Context ctx = nowPlayingSlot.getContext();
+        sessions = ctx.getSystemService(MediaSessionManager.class);
+        if (sessions != null) {
+            try {
+                sessions.addOnActiveSessionsChangedListener(sessionsChanged,
+                        MediaSessions.listener(ctx), handler);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        pickNowPlaying();
+        handler.removeCallbacks(npProgress);
+        handler.post(npProgress);
+    }
+
+    private void stopNowPlayingWatch() {
+        handler.removeCallbacks(npProgress);
+        if (npController != null) {
+            try {
+                npController.unregisterCallback(npCallback);
+            } catch (RuntimeException ignored) {
+            }
+            npController = null;
+        }
+        if (sessions != null) {
+            try {
+                sessions.removeOnActiveSessionsChangedListener(sessionsChanged);
+            } catch (RuntimeException ignored) {
+            }
+            sessions = null;
+        }
+    }
+
+    private void pickNowPlaying() {
+        if (nowPlaying == null || nowPlayingSlot == null) return;
+        MediaController next = MediaSessions.choose(
+                MediaSessions.active(sessions, MediaSessions.listener(nowPlayingSlot.getContext())));
+        if (next != npController) {
+            if (npController != null) {
+                try {
+                    npController.unregisterCallback(npCallback);
+                } catch (RuntimeException ignored) {
+                }
+            }
+            npController = next;
+            if (npController != null) {
+                try {
+                    npController.registerCallback(npCallback, handler);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+        if (npController == null) {
+            hideNowPlaying();
+            return;
+        }
+        refreshNowPlaying(true);
+    }
+
+    private void refreshNowPlaying(boolean meta) {
+        if (nowPlaying == null) return;
+        if (!live) {
+            nowPlaying.setMarqueeEnabled(false);
+            return;
+        }
+        if (!MediaSessions.showable(npController)) {
+            nowPlaying.setMarqueeEnabled(false);
+            hideNowPlaying();
+            return;
+        }
+        MediaMetadata md = npController.getMetadata();
+        if (meta) {
+            String title = md == null ? null : md.getString(MediaMetadata.METADATA_KEY_TITLE);
+            bindNowPlaying(title, MediaSessions.artist(md), MediaSessions.bitmapArt(md),
+                    MediaSessions.position(npController.getPlaybackState(), MediaSessions.duration(md)),
+                    MediaSessions.duration(md));
+        } else {
+            nowPlaying.setProgress(
+                    MediaSessions.position(npController.getPlaybackState(), MediaSessions.duration(md)),
+                    MediaSessions.duration(md));
+            nowPlaying.setMarqueeEnabled(true);
+        }
     }
 
     /**
