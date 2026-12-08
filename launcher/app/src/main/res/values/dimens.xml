@@ -9,4 +9,7 @@
     <dimen name="tile_gap">22dp</dimen>
     <!-- Extra room between the top bar and the weather / now-playing slot. -->
     <dimen name="home_now_playing_margin_top">20dp</dimen>
+    <!-- Shared Home slider page height. Midpoint of the current now-playing wrap (181dp: 110 art
+         row + 12+40+6+13 ribbon) and the weather/prayer strip (45dp: 6 pad + 8+2+12+1+10 hours + 6). -->
+    <dimen name="strip_page_height">113dp</dimen>
 </resources>

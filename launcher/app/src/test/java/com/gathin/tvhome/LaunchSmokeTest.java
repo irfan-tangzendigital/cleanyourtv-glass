@@ -37,9 +37,10 @@ import static org.robolectric.Shadows.shadowOf;
  * Round 11: MainActivity and ClockActivity inflate with the MUIS prayer widget bound.
  * Round 12: the Home strip is a slider; clock cards share height, date has the year,
  * clock digits are ~60% white with a light offset shadow so wallpaper reads through.
+ * Round 13: every slider page and the viewport share strip_page_height.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
-@Config(sdk = 30)
+@Config(sdk = 30, qualifiers = "w1920dp-h1080dp")
 @LooperMode(LooperMode.Mode.PAUSED)
 public class LaunchSmokeTest {
 
@@ -159,17 +160,14 @@ public class LaunchSmokeTest {
         assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS,
                 ((ViewGroup) homeCard).getDescendantFocusability());
 
-        View np = LayoutInflater.from(activity).inflate(R.layout.now_playing, null, false);
-        np.setVisibility(View.VISIBLE);
         measure(homeCard, SCREEN_W, SCREEN_H);
-        measure(np, SCREEN_W, SCREEN_H);
         float d = activity.getResources().getDisplayMetrics().density;
         int cap = Math.round(120 * d);
+        int stripH = activity.getResources().getDimensionPixelSize(R.dimen.strip_page_height);
         assertTrue("home weather " + homeCard.getMeasuredHeight()
-                        + "px must be wrap_content and no taller than Now Playing "
-                        + np.getMeasuredHeight() + "px or " + cap + "px",
+                        + "px wrap must fit in the shared strip page " + stripH + "px and the 120dp cap",
                 homeCard.getMeasuredHeight() > 0
-                        && homeCard.getMeasuredHeight() <= np.getMeasuredHeight()
+                        && homeCard.getMeasuredHeight() <= stripH
                         && homeCard.getMeasuredHeight() <= cap);
         assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, homeCard.getLayoutParams().height);
 
@@ -420,6 +418,44 @@ public class LaunchSmokeTest {
         assertSliderPagesRender(true);
     }
 
+    @Test
+    public void homeSliderPagesShareFixedHeightWithAndWithoutNowPlaying() {
+        clearWidgetCache();
+        writeWeatherCache();
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class);
+        MainActivity activity = controller.create().start().resume().visible().get();
+        Widgets widgets = activity.widgets;
+        assertNotNull(widgets);
+        int pageH = widgets.pageHeight();
+        assertTrue(pageH > 0);
+
+        layoutHome(activity, widgets);
+        int withoutNp = assertPagesMatchStripHeight(activity, widgets, pageH);
+        assertTrue("weather and prayer must both be pages", widgets.pageCount() >= 2);
+        assertFalse("now playing is off until playback starts",
+                widgets.pageKind(0) == StripModel.PAGE_NOW_PLAYING);
+
+        widgets.setNowPlaying(true);
+        layoutHome(activity, widgets);
+        int withNp = assertPagesMatchStripHeight(activity, widgets, pageH);
+        assertEquals("viewport height must not change when now playing appears", withoutNp, withNp);
+        assertEquals(StripModel.PAGE_NOW_PLAYING, widgets.pageKind(0));
+        assertNowPlayingControlsFit(widgets.pageSlot(0), widgets.pageView(0));
+
+        widgets.setNowPlaying(false);
+        layoutHome(activity, widgets);
+        assertEquals("viewport height must not change when now playing drops",
+                withoutNp, assertPagesMatchStripHeight(activity, widgets, pageH));
+
+        View grid = activity.findViewById(R.id.grid);
+        View gridWrap = activity.findViewById(R.id.gridWrap);
+        assertEquals(View.VISIBLE, grid.getVisibility());
+        assertTrue("app rows stay visible under the fixed strip",
+                grid.getMeasuredHeight() > 0 && gridWrap.getMeasuredHeight() > 0);
+        controller.destroy();
+        clearWidgetCache();
+    }
+
     private static void assertClockDigitsSeeThrough(View root) {
         TextView clock = root.findViewById(R.id.dreamClock);
         assertNotNull("dreamClock must be bound", clock);
@@ -455,8 +491,10 @@ public class LaunchSmokeTest {
         View strip = activity.findViewById(R.id.widgetRow);
         assertEquals(View.VISIBLE, strip.getVisibility());
         assertTrue(strip.requestFocus());
+        int pageH = widgets.pageHeight();
         int n = widgets.pageCount();
         assertTrue("weather and prayer must both be pages, got " + n, n >= 2);
+        assertPagesMatchStripHeight(activity, widgets, pageH);
         for (int i = 0; i < n; i++) {
             View slot = widgets.pageSlot(i);
             View page = widgets.pageView(i);
@@ -493,6 +531,85 @@ public class LaunchSmokeTest {
         }
         controller.destroy();
         clearWidgetCache();
+    }
+
+    private static void layoutHome(MainActivity activity, Widgets widgets) {
+        View home = activity.findViewById(R.id.homeContent);
+        home.measure(View.MeasureSpec.makeMeasureSpec(SCREEN_W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(SCREEN_H, View.MeasureSpec.EXACTLY));
+        home.layout(0, 0, SCREEN_W, SCREEN_H);
+        shadowOf(activity.getMainLooper()).idle();
+        widgets.layoutPages();
+        shadowOf(activity.getMainLooper()).idle();
+    }
+
+    private static int assertPagesMatchStripHeight(MainActivity activity, Widgets widgets, int pageH) {
+        View strip = activity.findViewById(R.id.widgetRow);
+        View viewport = ((ViewGroup) strip).getChildAt(0);
+        assertNotNull(viewport);
+        assertEquals("viewport must be the shared page height", pageH, viewport.getMeasuredHeight());
+        assertEquals("viewport layout height must stay the dimen", pageH, viewport.getLayoutParams().height);
+        int n = widgets.pageCount();
+        assertTrue(n > 0);
+        for (int i = 0; i < n; i++) {
+            View slot = widgets.pageSlot(i);
+            View page = widgets.pageView(i);
+            int slotH = Math.max(slot.getHeight(), slot.getMeasuredHeight());
+            int pageHeightPx = Math.max(page.getHeight(), page.getMeasuredHeight());
+            assertEquals("page slot " + i, pageH, slotH);
+            assertEquals("page " + i, pageH, pageHeightPx);
+        }
+        return viewport.getMeasuredHeight();
+    }
+
+    private static void assertNowPlayingControlsFit(View slot, View page) {
+        assertNotNull(slot);
+        assertNotNull(page);
+        int[] ids = {R.id.npPrevious, R.id.npPlay, R.id.npNext, R.id.npRibbon,
+                R.id.npElapsed, R.id.npRemaining, R.id.npListen, R.id.npOpen};
+        for (int id : ids) {
+            View control = page.findViewById(id);
+            assertNotNull("now playing control " + id, control);
+            if (control.getVisibility() != View.VISIBLE) continue;
+            if (Math.max(control.getWidth(), control.getMeasuredWidth()) <= 0) continue;
+            assertTrue(control.getHeight() > 0 || control.getMeasuredHeight() > 0);
+            assertInside(slot, control, 1f);
+        }
+        // Must-have: prev, play, next, seek. Inner buttons grow 1.08; the seek bar stays 1.
+        for (int id : new int[] {R.id.npPrevious, R.id.npPlay, R.id.npNext, R.id.npRibbon}) {
+            View control = page.findViewById(id);
+            assertTrue(control.getVisibility() == View.VISIBLE);
+            assertTrue(control.getWidth() > 0 || control.getMeasuredWidth() > 0);
+        }
+        int[] scaled = {R.id.npPrevious, R.id.npPlay, R.id.npNext, R.id.npListen};
+        for (int id : scaled) {
+            View control = page.findViewById(id);
+            if (control.getVisibility() != View.VISIBLE) continue;
+            if (Math.max(control.getWidth(), control.getMeasuredWidth()) <= 0) continue;
+            assertInside(slot, control, 1.08f);
+        }
+    }
+
+    private static void assertInside(View page, View child, float scale) {
+        int[] pageLoc = new int[2];
+        int[] childLoc = new int[2];
+        page.getLocationOnScreen(pageLoc);
+        child.getLocationOnScreen(childLoc);
+        int pageW = Math.max(page.getWidth(), page.getMeasuredWidth());
+        int pageH = Math.max(page.getHeight(), page.getMeasuredHeight());
+        int childW = Math.max(child.getWidth(), child.getMeasuredWidth());
+        int childH = Math.max(child.getHeight(), child.getMeasuredHeight());
+        int extraW = Math.round((scale - 1f) * childW / 2f);
+        int extraH = Math.round((scale - 1f) * childH / 2f);
+        assertTrue(child.getId() + " top " + (childLoc[1] - extraH) + " above page " + pageLoc[1],
+                childLoc[1] - extraH >= pageLoc[1]);
+        assertTrue(child.getId() + " bottom " + (childLoc[1] + childH + extraH)
+                        + " below page " + (pageLoc[1] + pageH),
+                childLoc[1] + childH + extraH <= pageLoc[1] + pageH);
+        assertTrue(child.getId() + " left", childLoc[0] - extraW >= pageLoc[0]);
+        assertTrue(child.getId() + " right " + (childLoc[0] + childW + extraW)
+                        + " past page " + (pageLoc[0] + pageW),
+                childLoc[0] + childW + extraW <= pageLoc[0] + pageW + 1);
     }
 
     private static void clearWidgetCache() {

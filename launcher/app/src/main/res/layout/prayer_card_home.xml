@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home prayer strip: countdown + six MUIS times, one row, wrap_content, never focusable. -->
+<!-- Home prayer strip: countdown + six MUIS times, one row. Height is the slot's
+     strip_page_height; content is centred. Never focusable. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/ptCard"
     android:layout_width="match_parent"

@@ -57,19 +57,21 @@ final class Widgets {
         viewport = new FrameLayout(context);
         viewport.setFocusable(false);
         viewport.setClipChildren(true);
-        viewport.setClipToPadding(true);
+        viewport.setClipToPadding(false);
         track = new LinearLayout(context);
         track.setOrientation(LinearLayout.HORIZONTAL);
+        track.setGravity(Gravity.CENTER_VERTICAL);
         track.setFocusable(false);
+        int pageH = pageHeight();
         viewport.addView(track, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT, pageH));
         dots = new LinearLayout(context);
         dots.setOrientation(LinearLayout.HORIZONTAL);
         dots.setGravity(Gravity.CENTER);
         dots.setFocusable(false);
         float dp = context.getResources().getDisplayMetrics().density;
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, pageH);
         strip.addView(viewport, vlp);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -268,16 +270,24 @@ final class Widgets {
         }
         page.setVisibility(View.VISIBLE);
         FrameLayout slot = new FrameLayout(context);
-        slot.setClipChildren(true);
-        slot.addView(page, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                pageWidth(), ViewGroup.LayoutParams.WRAP_CONTENT);
+        slot.setClipChildren(false);
+        slot.setClipToPadding(false);
+        FrameLayout.LayoutParams inner = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        inner.gravity = Gravity.CENTER;
+        slot.addView(page, inner);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(pageWidth(), pageHeight());
         track.addView(slot, lp);
     }
 
     void layoutPages() {
         int w = pageWidth();
+        int h = pageHeight();
+        ViewGroup.LayoutParams vlp = viewport.getLayoutParams();
+        if (vlp != null && vlp.height != h) {
+            vlp.height = h;
+            viewport.setLayoutParams(vlp);
+        }
         int n = track.getChildCount();
         if (n == 0) return;
         if (viewport.getWidth() <= 0 && strip.getWidth() <= 0) {
@@ -296,21 +306,34 @@ final class Widgets {
             child.setVisibility(View.VISIBLE);
             ViewGroup.LayoutParams lp = child.getLayoutParams();
             if (lp == null) {
-                lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp = new LinearLayout.LayoutParams(w, h);
             } else {
                 lp.width = w;
-                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                lp.height = h;
             }
             child.setLayoutParams(lp);
-            int hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
-            child.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), hSpec);
-            int h = Math.max(child.getMeasuredHeight(), 1);
+            child.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
             child.layout(i * w, 0, (i + 1) * w, h);
+            if (child instanceof ViewGroup && ((ViewGroup) child).getChildCount() > 0) {
+                View inner = ((ViewGroup) child).getChildAt(0);
+                ViewGroup.LayoutParams ilp = inner.getLayoutParams();
+                if (ilp == null) {
+                    ilp = new FrameLayout.LayoutParams(w, h);
+                    inner.setLayoutParams(ilp);
+                } else {
+                    ilp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                    ilp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                }
+                inner.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+                inner.layout(0, 0, w, h);
+            }
         }
         ViewGroup.LayoutParams tlp = track.getLayoutParams();
         if (tlp != null) {
             tlp.width = w * n;
-            tlp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            tlp.height = h;
             track.setLayoutParams(tlp);
         }
         track.setTranslationX(-model.index * w);
@@ -331,6 +354,10 @@ final class Widgets {
         if (w <= 0) w = strip.getWidth();
         if (w <= 0) w = strip.getResources().getDisplayMetrics().widthPixels;
         return Math.max(1, w);
+    }
+
+    int pageHeight() {
+        return strip.getResources().getDimensionPixelSize(R.dimen.strip_page_height);
     }
 
     int pageCount() {

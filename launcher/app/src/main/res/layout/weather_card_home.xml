@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home weather: one short wide row in the Now Playing slot. wrap_content height. -->
+<!-- Home weather: one row. Height is the slot's strip_page_height; content is centred. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/wxCard"
     android:layout_width="match_parent"
