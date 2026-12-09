@@ -1,6 +1,7 @@
 package com.gathin.tvhome;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -12,6 +13,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.Display;
 import android.view.KeyEvent;
 import android.view.ViewConfiguration;
@@ -33,9 +35,10 @@ import java.util.Map;
  * A short HOME starts Glass (launcherx stays the system home). Down is never consumed, so a
  * long HOME still reaches launcherx, including while Glass is in front. A short up resets Home
  * (close panels, first tile) and is posted so the hold timer is cleared first. home_hold_panel
- * opens Control Center only on a genuine hold while another app is in front. Any exception in
- * onKeyEvent returns false. Opt-in: INPUT_KEY_SERVICE=1 build-and-install.sh
- * (or -InputKeyService on Windows).
+ * opens Control Center only on a genuine hold while another app is in front. If the system still
+ * shows a stock home within 3s of that HOME key, Glass is started once more (HomeCatch). Any
+ * exception in onKeyEvent or onAccessibilityEvent fails open. Opt-in: INPUT_KEY_SERVICE=1
+ * build-and-install.sh (or -InputKeyService on Windows).
  */
 public class InputKeyService extends AccessibilityService {
 
@@ -60,7 +63,18 @@ public class InputKeyService extends AccessibilityService {
     /** home_hold_panel: a held Home opens the Control Center; a short press opens Glass. */
     private boolean homeHoldPanel;
     private final HomeHold homeHold = new HomeHold();
+    private final HomeCatch homeCatch = new HomeCatch();
     private final Handler handler = new Handler(Looper.getMainLooper());
+    /** Long HOME: drop the 3s stock-home catch so launcherx / PatchWall can stay. */
+    private final Runnable disarmIfLongHome = () -> {
+        try {
+            if (homeHold.held()) {
+                homeCatch.disarm();
+                Log.i(HomeCatch.TAG, "long home, disarmed");
+            }
+        } catch (RuntimeException ignored) {
+        }
+    };
     private final Runnable openControlCenter = () -> {
         if (!homeHold.shouldOpen(SystemClock.uptimeMillis(), MainActivity.inFront, RemoteKeys.HOLD_MS)) {
             return;
@@ -85,6 +99,14 @@ public class InputKeyService extends AccessibilityService {
         appKeys = RemoteKeys.parseAppKeys(config.appKeys);
         appScancodes = RemoteKeys.parseAppScancodes(config.appKeys);
         RemoteKeys.applyKeyFilter(this, config.keyFilter);
+        try {
+            AccessibilityServiceInfo info = getServiceInfo();
+            if (info != null) {
+                info.eventTypes |= AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+                setServiceInfo(info);
+            }
+        } catch (RuntimeException ignored) {
+        }
         holdAppKeys = RemoteKeys.parseHoldAppKeys(config.appKeys);
         holdAppScancodes = RemoteKeys.parseHoldAppScancodes(config.appKeys);
         // gamepad_passthrough, off by default. Only with key_filter on: off, the service never filters keys.
@@ -165,23 +187,46 @@ public class InputKeyService extends AccessibilityService {
      */
     private boolean onHome(KeyEvent event) {
         boolean inFront = MainActivity.inFront;
+        long now = SystemClock.uptimeMillis();
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getRepeatCount() == 0) {
                 homeHold.onDown(event.getDownTime());
+                homeCatch.noteHomeKey(now);
+                handler.removeCallbacks(disarmIfLongHome);
+                handler.postDelayed(disarmIfLongHome, ViewConfiguration.getLongPressTimeout());
                 handler.removeCallbacks(openControlCenter);
                 // While Glass is in front a long HOME goes to launcherx, not Control Center.
                 if (homeHoldPanel && !inFront) {
                     handler.postDelayed(openControlCenter, RemoteKeys.HOLD_MS);
                 }
+                Log.i(HomeCatch.TAG, "home key, armed");
             }
             return HomeOverride.consumeDown(inFront);
         }
         handler.removeCallbacks(openControlCenter);
+        handler.removeCallbacks(disarmIfLongHome);
         boolean canceled = event.isCanceled();
         if (canceled) homeHold.onCancel();
         else homeHold.onUp();
         boolean should = HomeOverride.shouldLaunch(event.getAction(), canceled, event.getDownTime(),
                 event.getEventTime(), ViewConfiguration.getLongPressTimeout());
+        if (should) {
+            // Down already armed this press; a lone up (no down delivered) still opens the 3s window.
+            if (!homeCatch.armed(now)) homeCatch.noteHomeKey(now);
+            if (homeCatch.consumePending(now) == HomeCatch.REDIRECT) {
+                handler.post(() -> {
+                    try {
+                        boolean ok = HomeOverride.startGlass(this, true);
+                        Log.i(HomeCatch.TAG, ok ? "redirect pending" : "redirect failed, fail open");
+                    } catch (RuntimeException e) {
+                        Log.i(HomeCatch.TAG, "redirect failed, fail open");
+                    }
+                });
+            }
+        } else {
+            homeCatch.disarm();
+            Log.i(HomeCatch.TAG, "long home, disarmed");
+        }
         if (homeHold.shouldDismissOnUp(should)) {
             handler.post(() -> {
                 ControlCenterActivity.dismissIfShown();
@@ -194,7 +239,9 @@ public class InputKeyService extends AccessibilityService {
 
     private void clearHomeHold() {
         handler.removeCallbacks(openControlCenter);
+        handler.removeCallbacks(disarmIfLongHome);
         homeHold.onUnbind();
+        homeCatch.disarm();
     }
 
     /**
@@ -269,6 +316,24 @@ public class InputKeyService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
+        try {
+            if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                return;
+            }
+            CharSequence pkgCs = event.getPackageName();
+            CharSequence clsCs = event.getClassName();
+            String pkg = pkgCs == null ? null : pkgCs.toString();
+            String cls = clsCs == null ? null : clsCs.toString();
+            int want = homeCatch.onWindow(SystemClock.uptimeMillis(), pkg, cls, homeHold.held());
+            if (want == HomeCatch.REDIRECT) {
+                boolean ok = HomeOverride.startGlass(this, true);
+                Log.i(HomeCatch.TAG, ok ? "redirect " + pkg : "redirect failed, fail open " + pkg);
+            } else if (HomeCatch.isStockHome(pkg, cls)) {
+                Log.i(HomeCatch.TAG, "skip " + pkg + " " + homeCatch.lastSkip());
+            }
+        } catch (RuntimeException e) {
+            Log.i(HomeCatch.TAG, "event fail open");
+        }
     }
 
     @Override
