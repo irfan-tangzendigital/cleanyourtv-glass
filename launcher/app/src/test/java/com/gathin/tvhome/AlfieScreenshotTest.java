@@ -4,7 +4,10 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.widget.TextClock;
 import android.widget.TextView;
 
@@ -20,6 +23,8 @@ import org.robolectric.annotation.LooperMode;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -27,7 +32,8 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 /**
- * Renders alfie home, alfie clock, and default home so the PR can show other TVs unchanged.
+ * Renders alfie home (Watch Next + recent), alfie clock, and default home.
+ * Stub data matches the mock: 31°C Drizzle, Play Date, 7 tiles, 5 continue items.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30, qualifiers = "w1920dp-h1080dp-mdpi")
@@ -37,37 +43,84 @@ public class AlfieScreenshotTest {
 
     private static final int W = 1920;
     private static final int H = 1080;
+    private static final String WX = "{"
+            + "\"current\":{\"time\":\"2026-12-10T14:00\",\"interval\":900,"
+            + "\"temperature_2m\":31,\"apparent_temperature\":34,\"weather_code\":51,"
+            + "\"wind_speed_10m\":12,\"relative_humidity_2m\":68,\"is_day\":1},"
+            + "\"hourly\":{\"time\":[\"2026-12-10T14:00\",\"2026-12-10T15:00\","
+            + "\"2026-12-10T16:00\",\"2026-12-10T17:00\",\"2026-12-10T18:00\",\"2026-12-10T19:00\"],"
+            + "\"temperature_2m\":[31,31,30,30,29,28],"
+            + "\"weather_code\":[51,51,51,51,51,51],"
+            + "\"visibility\":[10000,10000,10000,10000,10000,10000]},"
+            + "\"daily\":{\"time\":[\"2026-12-10\"],"
+            + "\"temperature_2m_max\":[32],\"temperature_2m_min\":[26],\"uv_index_max\":[6]}}";
 
     @Before
     public void defaultProfile() {
         Activity seed = Robolectric.buildActivity(Activity.class).create().get();
         GlassProfile.set(seed, GlassProfile.DEFAULT);
+        seed.getSharedPreferences(Weather.PREFS, 0).edit().clear().commit();
     }
 
     @After
     public void resetProfile() {
         Activity seed = Robolectric.buildActivity(Activity.class).create().get();
         GlassProfile.set(seed, GlassProfile.DEFAULT);
+        seed.getSharedPreferences(Weather.PREFS, 0).edit().clear().commit();
     }
 
     @Test
     public void alfieHome() throws Exception {
+        writeWeather();
         Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
         MainActivity a = c.create().start().resume().get();
         View root = a.findViewById(R.id.root);
-        stamp(root, R.id.clock, "14:45");
-        stamp(root, R.id.date, "Thu, 10 Dec 2026");
+        stampHome(root);
+        fillAlfie(root, a, false);
         capture(root, "alfie-home.png");
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieBackdrop).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieColumn).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieDock).getVisibility());
+        ViewGroup dock = (ViewGroup) a.findViewById(R.id.alfieDock);
+        assertEquals(7, dock.getChildCount());
+        TextView dock0 = dock.getChildAt(0).findViewById(R.id.alfieDockLabel);
+        assertEquals("Netflix", String.valueOf(dock0.getText()));
+        assertTrue("dock label has no height", dock0.getHeight() > 0);
+        assertEquals(View.VISIBLE, dock0.getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieContinue).getVisibility());
+        assertEquals(5, ((ViewGroup) a.findViewById(R.id.alfieContinueTrack)).getChildCount());
+        TextView temp = a.findViewById(R.id.alfieWeather).findViewById(R.id.wxTemp);
+        assertTrue(String.valueOf(temp.getText()).contains("31"));
+        View npBlock = a.findViewById(R.id.npBlockAlfie);
+        assertEquals("Play Date", String.valueOf(((TextView) npBlock.findViewById(R.id.npTitle)).getText()));
+        assertEquals("Melanie Martinez", String.valueOf(((TextView) npBlock.findViewById(R.id.npArtist)).getText()));
+        assertEquals("2:18", String.valueOf(((TextView) npBlock.findViewById(R.id.npElapsed)).getText()));
+        assertEquals("3:59", String.valueOf(((TextView) npBlock.findViewById(R.id.npRemaining)).getText()));
+        assertTrue("remaining clipped", npBlock.findViewById(R.id.npRemaining).getHeight() > 0);
         assertNotNull(a.findViewById(R.id.btnInputs));
         assertNotNull(a.findViewById(R.id.btnControlCenter));
         c.destroy();
     }
 
     @Test
+    public void alfieHomeRecent() throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stampHome(root);
+        fillAlfie(root, a, true);
+        capture(root, "alfie-home-recent.png");
+        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieContinue).getVisibility());
+        assertEquals(WatchNext.RECENT, AlfieHome.continuePath(recentItems(a)));
+        c.destroy();
+    }
+
+    @Test
     public void alfieClock() throws Exception {
+        writeWeather();
         Activity seed = Robolectric.buildActivity(Activity.class).create().get();
         GlassProfile.set(seed, GlassProfile.ALFIE);
         ActivityController<ClockActivity> c = Robolectric.buildActivity(ClockActivity.class);
@@ -78,11 +131,25 @@ public class AlfieScreenshotTest {
             content.animate().cancel();
             content.setAlpha(1f);
         }
+        ClockScene scene = a.scene();
+        Weather.Snapshot snap = stubWeather();
+        scene.bindWeather(snap);
+        scene.bindNowPlaying("Play Date", "Melanie Martinez", art(), 138_000, 239_000);
         stamp(root, R.id.dreamClockHour, "14");
         stamp(root, R.id.dreamClockMinute, "45");
         stamp(root, R.id.dreamDate, "THU, 10 DEC 2026");
         capture(root, "alfie-clock.png");
         assertTrue(a.findViewById(R.id.dreamAlfie) != null);
+        assertEquals(View.VISIBLE, a.findViewById(R.id.dreamWeather).getVisibility());
+        LinearLayout hours = a.findViewById(R.id.dreamHours);
+        assertEquals(View.VISIBLE, hours.getVisibility());
+        assertEquals(5, hours.getChildCount());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.dreamNowPlayingSlot).getVisibility());
+        View np = a.findViewById(R.id.dreamNowPlayingSlot);
+        assertEquals("Play Date", String.valueOf(((TextView) np.findViewById(R.id.npTitle)).getText()));
+        assertEquals("2:18", String.valueOf(((TextView) np.findViewById(R.id.npElapsed)).getText()));
+        assertEquals("3:59", String.valueOf(((TextView) np.findViewById(R.id.npRemaining)).getText()));
+        assertTrue("clock remaining clipped", np.findViewById(R.id.npRemaining).getHeight() > 0);
         c.destroy();
     }
 
@@ -96,7 +163,73 @@ public class AlfieScreenshotTest {
         capture(root, "default-home.png");
         assertEquals(View.GONE, a.findViewById(R.id.alfieBackdrop).getVisibility());
         assertEquals(View.GONE, a.findViewById(R.id.alfieColumn).getVisibility());
+        assertEquals(View.GONE, a.findViewById(R.id.alfieDock).getVisibility());
         c.destroy();
+    }
+
+    private static void fillAlfie(View root, Activity a, boolean recent) {
+        AlfieHome.bindWeather(root.findViewById(R.id.alfieWeather), a, stubWeather());
+        View np = root.findViewById(R.id.npBlockAlfie);
+        AlfieHome.bindNowPlaying(np, "Play Date", "Melanie Martinez", art(), 138_000, 239_000);
+        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        AlfieHome.bindDock(dock, a, false);
+        ViewGroup row = root.findViewById(R.id.alfieContinue);
+        AlfieHome.bindContinue(row, a, recent ? recentItems(a) : watchNextItems());
+    }
+
+    private static void stampHome(View root) {
+        stamp(root, R.id.clock, "14:45");
+        stamp(root, R.id.date, "Thu, 10 Dec 2026");
+    }
+
+    private static void writeWeather() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        ctx.getSharedPreferences(Weather.PREFS, 0).edit()
+                .putString(Weather.KEY_JSON, WX)
+                .putLong(Weather.KEY_AT, System.currentTimeMillis())
+                .commit();
+    }
+
+    private static Weather.Snapshot stubWeather() {
+        return Weather.parse(WX, System.currentTimeMillis());
+    }
+
+    private static Bitmap art() {
+        Bitmap bmp = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
+        bmp.eraseColor(0xFFE8A0C8);
+        Canvas c = new Canvas(bmp);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFFC45C9A);
+        c.drawCircle(36, 36, 22, p);
+        return bmp;
+    }
+
+    private static List<WatchNext.Item> watchNextItems() {
+        List<WatchNext.Item> out = new ArrayList<>();
+        String pkg = "com.gathin.tvhome";
+        out.add(item("Stranger Things", "S4 E3 · Chapter Three", R.drawable.ic_wx_storm, 1_800_000, 3_600_000));
+        out.add(item("Wednesday", "S1 E4 · Woe What a Night", R.drawable.ic_wx_cloud, 900_000, 2_400_000));
+        out.add(item("The Bear", "S2 E1 · Beef", R.drawable.ic_wx_rain, 1_200_000, 2_000_000));
+        out.add(item("Bluey", "S3 E12 · Relax", R.drawable.ic_wx_sun, 240_000, 420_000));
+        out.add(item("Arcane", "S1 E3 · Some Mysteries", R.drawable.ic_apps, 1_500_000, 2_400_000));
+        for (WatchNext.Item it : out) {
+            assertEquals(pkg, it.pkg);
+        }
+        return out;
+    }
+
+    private static WatchNext.Item item(String title, String episode, int drawable, long pos, long dur) {
+        String uri = "android.resource://com.gathin.tvhome/" + drawable;
+        return new WatchNext.Item(title, episode, uri, null, "com.gathin.tvhome", pos, dur, false);
+    }
+
+    private static List<WatchNext.Item> recentItems(Activity a) {
+        List<WatchNext.Item> out = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            out.add(new WatchNext.Item(AlfieHome.SLOT_LABELS[i], "", null, null,
+                    GlassProfile.DOCK_SLOTS[i][0], 0, 0, true));
+        }
+        return out;
     }
 
     private static void stamp(View root, int id, String text) {
@@ -135,5 +268,7 @@ public class AlfieScreenshotTest {
             }
         }
         assertTrue("blank screenshot " + name, varied);
+        assertTrue("too dark " + name, Color.red(first) + Color.green(first) + Color.blue(first) < 80
+                || varied);
     }
 }

@@ -375,6 +375,11 @@ final class NowPlaying {
         String a = MediaSessions.artist(meta);
         String album = meta.getString(MediaMetadata.METADATA_KEY_ALBUM);
         strip.setText(t, a);
+        if (GlassProfile.isAlfie(activity)) {
+            View np = activity.findViewById(R.id.npBlockAlfie);
+            if (np != null) AlfieHome.bindNowPlaying(np, t, a, MediaSessions.bitmapArt(meta),
+                    position(), duration());
+        }
         listenTitle.setText(t);
         listenArtist.setText(a);
         listenArtist.setVisibility(a == null ? View.GONE : View.VISIBLE);

@@ -84,14 +84,13 @@
 
         <LinearLayout
             android:id="@+id/dreamCards"
-            android:layout_width="0dp"
+            android:layout_width="480dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:orientation="vertical">
 
             <include
                 android:id="@+id/dreamWeather"
-                layout="@layout/weather_card"
+                layout="@layout/weather_card_alfie_clock"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content" />
 
@@ -99,17 +98,17 @@
                 android:id="@+id/dreamHours"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:minHeight="72dp"
                 android:layout_marginTop="10dp"
                 android:padding="12dp"
                 android:orientation="horizontal"
-                android:gravity="center_vertical" />
+                android:gravity="center" />
 
             <FrameLayout
                 android:id="@+id/dreamNowPlayingSlot"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:visibility="gone" />
+                android:layout_marginTop="10dp" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

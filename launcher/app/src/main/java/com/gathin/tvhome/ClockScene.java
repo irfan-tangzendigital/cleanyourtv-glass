@@ -196,6 +196,11 @@ final class ClockScene {
         nowPlaying.setArt(art);
         nowPlaying.setProgress(pos, dur);
         nowPlaying.setMarqueeEnabled(live);
+        if (alfie && nowPlaying.remaining != null) {
+            nowPlaying.remaining.setVisibility(View.VISIBLE);
+            nowPlaying.remaining.setTextColor(0xFFFFFFFF);
+            nowPlaying.remaining.bringToFront();
+        }
         sizeNowPlayingToCards();
         content.post(this::placeClock);
     }
@@ -359,26 +364,15 @@ final class ClockScene {
     void bindWeather(Weather.Snapshot snap) {
         if (weatherRow == null) return;
         try {
-            WeatherCard.bind(weatherRow, snap, weatherPlace, false);
-            if (alfie && snap != null) {
-                TextView cond = weatherRow.findViewById(R.id.wxCondition);
-                if (cond != null) {
-                    String line = Weather.label(snap.code);
-                    if (snap.feelsLikeC != null) line += " · Feels " + snap.feelsLikeC + "°";
-                    if (snap.uvIndex != null) line += " · UV " + snap.uvIndex;
-                    cond.setText(line);
-                }
-                View wxHours = weatherRow.findViewById(R.id.wxHours);
-                if (wxHours != null) wxHours.setVisibility(View.GONE);
+            if (alfie) {
+                AlfieHome.bindClockWeather(weatherRow, snap, weatherPlace);
                 android.widget.LinearLayout hours = content.findViewById(R.id.dreamHours);
-                if (hours != null) {
-                    WeatherCard.lockFocus(hours);
-                    WeatherCard.frost(hours);
-                    WeatherCard.bindHours(hours, snap);
-                }
+                AlfieHome.bindClockHours(hours, snap);
+            } else {
+                WeatherCard.bind(weatherRow, snap, weatherPlace, false);
             }
         } catch (RuntimeException e) {
-            weatherRow.setVisibility(View.GONE);
+            if (!alfie) weatherRow.setVisibility(View.GONE);
         }
         content.post(this::placeClock);
     }
@@ -484,6 +478,7 @@ final class ClockScene {
      * not full-screen. When the cards are hidden it uses {@code clock_np_min_width}.
      */
     private void sizeNowPlayingToCards() {
+        if (alfie) return;
         if (nowPlayingSlot == null || content == null) return;
         View cards = content.findViewById(R.id.dreamCards);
         int cardsW = 0;

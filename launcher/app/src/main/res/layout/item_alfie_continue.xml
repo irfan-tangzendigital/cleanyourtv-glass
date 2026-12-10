@@ -1,20 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="140dp"
+    android:layout_width="160dp"
     android:layout_height="wrap_content"
     android:layout_marginEnd="12dp"
     android:orientation="vertical"
     android:padding="8dp"
     android:focusable="true"
-    android:clickable="true"
-    android:background="@drawable/tile_bg">
+    android:clickable="true">
 
     <ImageView
         android:id="@+id/alfieItemPoster"
         android:layout_width="match_parent"
-        android:layout_height="72dp"
+        android:layout_height="90dp"
         android:scaleType="centerCrop"
-        android:background="#33FFFFFF"
+        android:background="#40FFFFFF"
         android:importantForAccessibility="no" />
 
     <TextView
@@ -33,6 +32,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
+        android:minHeight="12dp"
         android:singleLine="true"
         android:ellipsize="end"
         android:textColor="#99FFFFFF"

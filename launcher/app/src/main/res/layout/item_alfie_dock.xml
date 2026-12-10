@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/alfieDockCard"
+    android:layout_width="160dp"
+    android:layout_height="wrap_content"
+    android:layout_marginEnd="12dp"
+    android:orientation="vertical"
+    android:padding="8dp"
+    android:focusable="true"
+    android:clickable="true"
+    android:background="@drawable/tile_bg">
+
+    <ImageView
+        android:id="@+id/alfieDockIcon"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:scaleType="centerInside"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/alfieDockLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textColor="#FFFFFFFF"
+        android:textSize="12sp"
+        android:fontFamily="@string/font_semibold" />
+</LinearLayout>

@@ -316,7 +316,7 @@
                 <!-- Alfie: weather + now-playing under the clock. GONE on every other TV. -->
                 <LinearLayout
                     android:id="@+id/alfieColumn"
-                    android:layout_width="320dp"
+                    android:layout_width="380dp"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:orientation="vertical"
@@ -328,7 +328,10 @@
                         android:id="@+id/alfieNowPlaying"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp" />
+                        android:layout_marginTop="12dp">
+
+                        <include layout="@layout/now_playing_alfie_home" />
+                    </FrameLayout>
                 </LinearLayout>
 
             </LinearLayout>
@@ -453,12 +456,23 @@
                 android:visibility="gone" />
         </LinearLayout>
 
+        <!-- Alfie: 7 equal glass app tiles. GONE on every other TV. Keep in step with layout/activity_main.xml. -->
+        <LinearLayout
+            android:id="@+id/alfieDock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:orientation="horizontal"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:visibility="gone" />
+
         <!-- Alfie Continue Watching / recent apps. GONE on every other TV. -->
         <LinearLayout
             android:id="@+id/alfieContinue"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="20dp"
             android:orientation="vertical"
             android:visibility="gone">
 

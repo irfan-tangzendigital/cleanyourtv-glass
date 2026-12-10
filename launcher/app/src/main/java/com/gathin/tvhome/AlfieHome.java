@@ -4,8 +4,11 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -23,6 +26,12 @@ final class AlfieHome {
 
     static final String DATE_FORMAT = "EEE, d MMM yyyy";
     static final int CONTINUE_MAX = 6;
+    static final String[] SLOT_LABELS = {
+            "Netflix", "YouTube", "Disney+", "HBO Max", "Prime Video", "bilibili", "Apps"
+    };
+    private static final int[] SLOT_COLORS = {
+            0xFFE50914, 0xFFFF0000, 0xFF113CCF, 0xFF7B2FBE, 0xFF00A8E1, 0xFFFB7299, 0xFF5AC8FA
+    };
 
     private AlfieHome() {
     }
@@ -49,70 +58,336 @@ final class AlfieHome {
             View strip = root.findViewById(R.id.widgetRow);
             if (strip != null) strip.setVisibility(View.GONE);
             View slot = root.findViewById(R.id.nowPlayingSlot);
+            if (slot != null) slot.setVisibility(View.GONE);
+            View gridWrap = root.findViewById(R.id.gridWrap);
+            if (gridWrap != null) gridWrap.setVisibility(View.GONE);
             View column = root.findViewById(R.id.alfieColumn);
             if (column != null) {
                 column.setVisibility(View.VISIBLE);
                 bindWeather(column.findViewById(R.id.alfieWeather), activity);
-                if (nowPlaying != null) {
-                    View block = nowPlaying.homeBlock();
+                View np = column.findViewById(R.id.npBlockAlfie);
+                if (np == null) {
                     View npSlot = column.findViewById(R.id.alfieNowPlaying);
-                    reparent(block, npSlot instanceof ViewGroup ? (ViewGroup) npSlot : (ViewGroup) column);
-                    if (block != null) {
-                        ViewGroup.LayoutParams lp = block.getLayoutParams();
-                        if (lp != null) {
-                            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                            block.setLayoutParams(lp);
-                        }
-                        WeatherCard.frost(block);
+                    if (npSlot instanceof ViewGroup && ((ViewGroup) npSlot).getChildCount() > 0) {
+                        np = ((ViewGroup) npSlot).getChildAt(0);
                     }
                 }
+                if (np != null) {
+                    WeatherCard.frost(np);
+                    bindNowPlaying(np, "—", "", null, 0, 0);
+                    if (nowPlaying != null && nowPlaying.isShown()) {
+                        syncFrom(nowPlaying, np);
+                    }
+                    wireTransport(np, nowPlaying);
+                }
             }
-            if (slot != null) slot.setVisibility(View.GONE);
             styleTopButtons(root);
+            View dock = root.findViewById(R.id.alfieDock);
+            if (dock instanceof ViewGroup) bindDock((ViewGroup) dock, activity, true);
             View continueRow = root.findViewById(R.id.alfieContinue);
-            if (continueRow instanceof ViewGroup) {
-                bindContinue((ViewGroup) continueRow, activity);
-            }
+            if (continueRow instanceof ViewGroup) bindContinue((ViewGroup) continueRow, activity);
         } catch (RuntimeException ignored) {
         }
     }
 
     static void bindWeather(View card, Context ctx) {
+        bindWeather(card, ctx, Widgets.cachedWeather(ctx));
+    }
+
+    static void bindWeather(View card, Context ctx, Weather.Snapshot snap) {
         if (card == null || ctx == null) return;
         try {
             WeatherCard.lockFocus(card);
             WeatherCard.frost(card);
-            Weather.Snapshot snap = Widgets.cachedWeather(ctx);
+            card.setVisibility(View.VISIBLE);
             String place;
             try {
                 place = ctx.getString(R.string.weather_place);
             } catch (RuntimeException e) {
                 place = "";
             }
+            ImageView glyph = card.findViewById(R.id.wxGlyph);
+            TextView temp = card.findViewById(R.id.wxTemp);
+            TextView condition = card.findViewById(R.id.wxCondition);
+            TextView placeView = card.findViewById(R.id.wxPlace);
+            TextView hl = card.findViewById(R.id.wxHighLow);
+            if (placeView != null) placeView.setText(place);
             if (snap == null) {
-                card.setVisibility(View.VISIBLE);
-                TextView temp = card.findViewById(R.id.wxTemp);
-                if (temp != null) temp.setText(ctx.getString(R.string.wx_loading));
+                if (glyph != null) {
+                    glyph.setImageResource(R.drawable.ic_wx_cloud);
+                    glyph.setAlpha(0.45f);
+                }
+                if (temp != null) temp.setText("—");
+                if (condition != null) condition.setText(" ");
+                if (hl != null) hl.setText("H —  L —");
                 return;
             }
-            ImageView glyph = card.findViewById(R.id.wxGlyph);
-            if (glyph != null) glyph.setImageResource(Weather.iconRes(snap.code, snap.day));
-            TextView temp = card.findViewById(R.id.wxTemp);
+            if (glyph != null) {
+                glyph.setAlpha(1f);
+                glyph.setImageResource(Weather.iconRes(snap.code, snap.day));
+            }
             if (temp != null) temp.setText(snap.tempC + "°");
-            TextView condition = card.findViewById(R.id.wxCondition);
             if (condition != null) condition.setText(Weather.label(snap.code));
-            TextView placeView = card.findViewById(R.id.wxPlace);
-            if (placeView != null) placeView.setText(place);
-            TextView hl = card.findViewById(R.id.wxHighLow);
             if (hl != null) hl.setText("H " + snap.highC + "°  L " + snap.lowC + "°");
-            card.setVisibility(View.VISIBLE);
         } catch (RuntimeException e) {
-            card.setVisibility(View.GONE);
+            card.setVisibility(View.VISIBLE);
         }
     }
 
+    static void bindClockWeather(View card, Weather.Snapshot snap, String place) {
+        if (card == null) return;
+        try {
+            WeatherCard.lockFocus(card);
+            WeatherCard.frost(card);
+            card.setVisibility(View.VISIBLE);
+            TextView placeView = card.findViewById(R.id.wxPlace);
+            TextView cond = card.findViewById(R.id.wxCondition);
+            ImageView glyph = card.findViewById(R.id.wxGlyph);
+            TextView temp = card.findViewById(R.id.wxTemp);
+            TextView humidity = card.findViewById(R.id.wxHumidity);
+            TextView wind = card.findViewById(R.id.wxWind);
+            TextView uv = card.findViewById(R.id.wxUv);
+            if (placeView != null) placeView.setText(place == null ? "" : place);
+            if (snap == null) {
+                if (glyph != null) {
+                    glyph.setImageResource(R.drawable.ic_wx_cloud);
+                    glyph.setAlpha(0.45f);
+                }
+                if (temp != null) temp.setText("—");
+                if (cond != null) cond.setText(" ");
+                if (humidity != null) humidity.setText("Humidity — %");
+                if (wind != null) wind.setText("Wind — km/h");
+                if (uv != null) uv.setText("UV —");
+                return;
+            }
+            if (glyph != null) {
+                glyph.setAlpha(1f);
+                glyph.setImageResource(Weather.iconRes(snap.code, snap.day));
+            }
+            if (temp != null) temp.setText(String.valueOf(snap.tempC));
+            if (cond != null) {
+                String line = Weather.label(snap.code);
+                if (snap.feelsLikeC != null) line += " · Feels like " + snap.feelsLikeC + "°";
+                cond.setText(line);
+            }
+            if (humidity != null) {
+                humidity.setText(snap.humidityPct == null ? "Humidity — %"
+                        : "Humidity " + snap.humidityPct + "%");
+            }
+            if (wind != null) {
+                wind.setText(snap.windKmh == null ? "Wind — km/h"
+                        : "Wind " + snap.windKmh + " km/h");
+            }
+            if (uv != null) {
+                uv.setText(snap.uvIndex == null ? "UV —" : "UV " + snap.uvIndex);
+            }
+        } catch (RuntimeException e) {
+            card.setVisibility(View.VISIBLE);
+        }
+    }
+
+    static void bindClockHours(LinearLayout row, Weather.Snapshot snap) {
+        if (row == null) return;
+        try {
+            WeatherCard.lockFocus(row);
+            WeatherCard.frost(row);
+            row.setVisibility(View.VISIBLE);
+            row.removeAllViews();
+            Context ctx = row.getContext();
+            float dp = ctx.getResources().getDisplayMetrics().density;
+            Weather.Hour[] hours = snap == null ? new Weather.Hour[0] : snap.hours;
+            int n = 5;
+            for (int i = 0; i < n; i++) {
+                Weather.Hour h = i < hours.length ? hours[i] : null;
+                LinearLayout col = new LinearLayout(ctx);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+                col.setFocusable(false);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                TextView hour = new TextView(ctx);
+                hour.setText(h == null ? "—" : hourLabel(h.label));
+                hour.setTextColor(0x99FFFFFF);
+                hour.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                hour.setIncludeFontPadding(false);
+                ImageView icon = new ImageView(ctx);
+                int s = Math.round(18 * dp);
+                LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(s, s);
+                ip.topMargin = Math.round(4 * dp);
+                icon.setImageResource(h == null ? R.drawable.ic_wx_cloud
+                        : Weather.iconRes(h.code, snap == null || snap.day));
+                if (h == null) icon.setAlpha(0.4f);
+                TextView temp = new TextView(ctx);
+                temp.setText(h == null ? "—" : h.tempC + "°");
+                temp.setTextColor(0xE6FFFFFF);
+                temp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                temp.setIncludeFontPadding(false);
+                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                tp.topMargin = Math.round(2 * dp);
+                col.addView(hour);
+                col.addView(icon, ip);
+                col.addView(temp, tp);
+                row.addView(col, lp);
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private static String hourLabel(String label) {
+        if (label == null || label.isEmpty()) return "—";
+        if (label.length() == 2) return label + ":00";
+        return label;
+    }
+
+    static void bindNowPlaying(View card, String title, String artist, Bitmap art, long pos, long dur) {
+        if (card == null) return;
+        card.setVisibility(View.VISIBLE);
+        WeatherCard.frost(card);
+        NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
+        strip.show();
+        boolean empty = title == null || title.isEmpty() || "—".equals(title);
+        strip.setText(empty ? "—" : title, artist == null ? "" : artist);
+        strip.setArt(art);
+        if (dur > 0) strip.setProgress(pos, dur);
+        else {
+            strip.setProgress(0, 1);
+            TextView elapsed = card.findViewById(R.id.npElapsed);
+            TextView remain = card.findViewById(R.id.npRemaining);
+            if (elapsed != null) elapsed.setText("0:00");
+            if (remain != null) remain.setText("0:00");
+        }
+        TextView remain = card.findViewById(R.id.npRemaining);
+        if (remain != null) {
+            remain.setVisibility(View.VISIBLE);
+            remain.bringToFront();
+            remain.setTextColor(0xFFFFFFFF);
+        }
+        View controls = card.findViewById(R.id.npControls);
+        if (controls != null) controls.setVisibility(View.VISIBLE);
+        View heart = card.findViewById(R.id.npHeart);
+        if (heart != null) heart.setVisibility(View.VISIBLE);
+        View shuffle = card.findViewById(R.id.npShuffle);
+        if (shuffle != null) shuffle.setVisibility(View.VISIBLE);
+        View repeat = card.findViewById(R.id.npRepeat);
+        if (repeat != null) repeat.setVisibility(View.VISIBLE);
+    }
+
+    static void syncFrom(NowPlaying nowPlaying, View card) {
+        if (nowPlaying == null || card == null || !nowPlaying.isShown()) return;
+        View block = nowPlaying.homeBlock();
+        if (block == null) return;
+        TextView t = block.findViewById(R.id.npTitle);
+        TextView a = block.findViewById(R.id.npArtist);
+        ImageView src = block.findViewById(R.id.npArt);
+        Bitmap bmp = null;
+        if (src != null && src.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
+            bmp = ((android.graphics.drawable.BitmapDrawable) src.getDrawable()).getBitmap();
+        }
+        String title = t == null ? "—" : String.valueOf(t.getText());
+        String artist = a == null ? "" : String.valueOf(a.getText());
+        bindNowPlaying(card, title, artist, bmp, 0, 0);
+    }
+
+    private static void wireTransport(View card, NowPlaying nowPlaying) {
+        if (card == null || nowPlaying == null) return;
+        View prev = card.findViewById(R.id.npPrevious);
+        View play = card.findViewById(R.id.npPlay);
+        View next = card.findViewById(R.id.npNext);
+        if (prev != null) prev.setOnClickListener(v -> nowPlaying.stripPrevious());
+        if (play != null) play.setOnClickListener(v -> nowPlaying.stripTogglePlay());
+        if (next != null) next.setOnClickListener(v -> nowPlaying.stripNext());
+    }
+
+    static void bindDock(ViewGroup row, Context ctx) {
+        bindDock(row, ctx, true);
+    }
+
+    /** requireInstalled false: screenshot/demo of all 7 slots with labels (no fake movie posters). */
+    static void bindDock(ViewGroup row, Context ctx, boolean requireInstalled) {
+        if (row == null || ctx == null) return;
+        try {
+            row.removeAllViews();
+            LayoutInflater inf = LayoutInflater.from(ctx);
+            float dp = ctx.getResources().getDisplayMetrics().density;
+            int shown = 0;
+            View first = null;
+            for (int i = 0; i < GlassProfile.DOCK_SLOTS.length; i++) {
+                String pkg = firstInstalled(ctx, GlassProfile.DOCK_SLOTS[i]);
+                if (pkg == null && requireInstalled) continue;
+                View tile = inf.inflate(R.layout.item_alfie_dock, row, false);
+                float screen = ctx.getResources().getDisplayMetrics().widthPixels;
+                int gap = Math.round(10 * dp);
+                int side = Math.round(56 * dp);
+                int tw = Math.max(Math.round(120 * dp),
+                        (int) ((screen - side * 2 - gap * 6) / 7f));
+                ViewGroup.LayoutParams tlp = tile.getLayoutParams();
+                if (tlp == null) {
+                    tlp = new LinearLayout.LayoutParams(tw, ViewGroup.LayoutParams.WRAP_CONTENT);
+                } else {
+                    tlp.width = tw;
+                }
+                tile.setLayoutParams(tlp);
+                TextView label = tile.findViewById(R.id.alfieDockLabel);
+                ImageView icon = tile.findViewById(R.id.alfieDockIcon);
+                if (label != null) {
+                    label.setText(SLOT_LABELS[i]);
+                    label.setVisibility(View.VISIBLE);
+                    label.setTextColor(0xFFFFFFFF);
+                }
+                Drawable d = appIcon(ctx, pkg);
+                if (icon != null) {
+                    if (d != null) icon.setImageDrawable(d);
+                    else icon.setImageDrawable(swatch(SLOT_COLORS[i], dp));
+                }
+                glowTile(tile, false, dp);
+                tile.setOnFocusChangeListener((v, has) -> glowTile(v, has, dp));
+                final String launch = pkg;
+                tile.setOnClickListener(v -> openPkg(ctx, launch));
+                row.addView(tile);
+                if (first == null) first = tile;
+                shown++;
+            }
+            if (shown == 0) {
+                row.setVisibility(View.GONE);
+                return;
+            }
+            View last = row.getChildAt(row.getChildCount() - 1);
+            if (last != null && last.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ((ViewGroup.MarginLayoutParams) last.getLayoutParams()).setMarginEnd(0);
+            }
+            row.setVisibility(View.VISIBLE);
+            if (first != null) first.requestFocus();
+            if (first != null) glowTile(first, true, dp);
+        } catch (RuntimeException e) {
+            row.setVisibility(View.GONE);
+        }
+    }
+
+    private static void glowTile(View tile, boolean on, float dp) {
+        View card = tile.findViewById(R.id.alfieDockCard);
+        if (card == null) card = tile;
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(18 * dp);
+        g.setColor(on ? 0x38FFFFFF : 0x22FFFFFF);
+        int stroke = on ? Math.max(3, Math.round(3 * dp)) : Math.max(1, Math.round(dp));
+        g.setStroke(stroke, on ? 0xFFFFFFFF : 0x55FFFFFF);
+        card.setBackground(g);
+    }
+
+    private static GradientDrawable swatch(int color, float dp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(color);
+        g.setSize(Math.round(44 * dp), Math.round(44 * dp));
+        return g;
+    }
+
     static void bindContinue(ViewGroup row, Context ctx) {
+        bindContinue(row, ctx, WatchNext.load(ctx, CONTINUE_MAX));
+    }
+
+    static void bindContinue(ViewGroup row, Context ctx, java.util.List<WatchNext.Item> items) {
         if (row == null || ctx == null) return;
         try {
             TextView title = row.findViewById(R.id.alfieContinueTitle);
@@ -122,8 +397,7 @@ final class AlfieHome {
                 return;
             }
             track.removeAllViews();
-            java.util.List<WatchNext.Item> items = WatchNext.load(ctx, CONTINUE_MAX);
-            if (items.isEmpty()) {
+            if (items == null || items.isEmpty()) {
                 row.setVisibility(View.GONE);
                 return;
             }
@@ -141,28 +415,39 @@ final class AlfieHome {
                 View bar = card.findViewById(R.id.alfieItemProgress);
                 if (name != null) name.setText(item.title);
                 if (episode != null) {
-                    if (item.episode.isEmpty()) episode.setVisibility(View.GONE);
-                    else episode.setText(item.episode);
+                    if (item.episode == null || item.episode.isEmpty()) {
+                        episode.setText(item.recentApp ? " " : " ");
+                    } else {
+                        episode.setText(item.episode);
+                    }
                 }
                 if (poster != null) {
+                    boolean drawn = false;
                     android.net.Uri uri = WatchNext.poster(item);
                     String scheme = uri == null ? null : uri.getScheme();
-                    if (uri != null && ("content".equals(scheme) || "android.resource".equals(scheme)
-                            || "file".equals(scheme))) {
+                    if (uri != null && "android.resource".equals(scheme)) {
+                        drawn = setResourcePoster(poster, uri);
+                    } else if (uri != null && ("content".equals(scheme) || "file".equals(scheme))) {
                         poster.setImageURI(uri);
-                    } else {
+                        drawn = true;
+                    }
+                    if (!drawn) {
                         Drawable icon = appIcon(ctx, item.pkg);
-                        if (icon != null) poster.setImageDrawable(icon);
+                        if (icon != null) {
+                            poster.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                            poster.setImageDrawable(icon);
+                        }
                     }
                 }
                 WeatherCard.frost(card);
                 if (bar != null) {
                     float p = item.progress();
                     if (p < 0f) {
-                        bar.setVisibility(View.GONE);
+                        bar.setVisibility(View.INVISIBLE);
                     } else {
+                        bar.setVisibility(View.VISIBLE);
                         ViewGroup.LayoutParams lp = bar.getLayoutParams();
-                        int full = Math.round(120 * dp);
+                        int full = Math.round(144 * dp);
                         lp.width = Math.max(Math.round(8 * dp), Math.round(full * p));
                         bar.setLayoutParams(lp);
                     }
@@ -173,6 +458,18 @@ final class AlfieHome {
             row.setVisibility(View.VISIBLE);
         } catch (RuntimeException e) {
             row.setVisibility(View.GONE);
+        }
+    }
+
+    private static boolean setResourcePoster(ImageView poster, android.net.Uri uri) {
+        try {
+            String last = uri.getLastPathSegment();
+            if (last == null) return false;
+            int id = Integer.parseInt(last);
+            poster.setImageResource(id);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 
@@ -189,6 +486,27 @@ final class AlfieHome {
             if (item.pkg != null) LastOpened.record(ctx, item.pkg);
         } catch (RuntimeException ignored) {
         }
+    }
+
+    private static void openPkg(Context ctx, String pkg) {
+        if (pkg == null) return;
+        try {
+            Intent i = ctx.getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
+            if (i == null) i = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i == null) return;
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            LastOpened.record(ctx, pkg);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private static String firstInstalled(Context ctx, String[] slot) {
+        PackageManager pm = ctx.getPackageManager();
+        for (String pkg : slot) {
+            if (GlassProfile.installed(pm, pkg)) return pkg;
+        }
+        return null;
     }
 
     private static Drawable appIcon(Context ctx, String pkg) {
@@ -216,14 +534,4 @@ final class AlfieHome {
             b.setBackground(g);
         }
     }
-
-    private static void reparent(View child, ViewGroup parent) {
-        if (child == null || parent == null) return;
-        if (child.getParent() instanceof ViewGroup) {
-            ((ViewGroup) child.getParent()).removeView(child);
-        }
-        parent.addView(child, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    }
-
 }

@@ -15,6 +15,10 @@ public class ClockActivity extends Activity {
 
     private ClockScene scene;
 
+    ClockScene scene() {
+        return scene;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
