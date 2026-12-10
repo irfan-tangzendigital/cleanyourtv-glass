@@ -313,6 +313,19 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 fresh.add(new Entry(label, component, banner, icon));
             }
         }
+        if (GlassProfile.isAlfie(ctx)) {
+            List<Entry> keep = new ArrayList<>();
+            for (String pkg : favourites) {
+                for (Entry e : fresh) {
+                    if (e.kind == Entry.APP && pkg.equals(e.pkg)) {
+                        keep.add(e);
+                        break;
+                    }
+                }
+            }
+            fresh.clear();
+            fresh.addAll(keep);
+        }
         Collections.sort(fresh, (a, b) -> {
             // The owner's own order first; tiles it does not know (new installs) follow by the rule below.
             int saved = Order.compare(savedRanks, a.component.flattenToShortString(), b.component.flattenToShortString());
@@ -607,7 +620,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         }
         try {
             ctx.startActivity(i);
-            if (cinematic) LastOpened.record(ctx, e.pkg);
+            LastOpened.record(ctx, e.pkg);
             if (advancedEffects && !reducedMotion && ctx instanceof Activity) {
                 ((Activity) ctx).overridePendingTransition(R.anim.app_open_enter, R.anim.app_open_exit);
             }

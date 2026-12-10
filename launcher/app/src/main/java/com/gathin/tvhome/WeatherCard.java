@@ -154,6 +154,13 @@ final class WeatherCard {
         }
     }
 
+    static void bindHours(LinearLayout row, Weather.Snapshot snap) {
+        if (row == null) return;
+        fillHours(row, snap == null ? null : snap.hours, 5, snap == null || snap.day, false);
+        boolean any = snap != null && snap.hours != null && snap.hours.length > 0;
+        row.setVisibility(any ? View.VISIBLE : View.GONE);
+    }
+
     private static void fillHours(LinearLayout row, Weather.Hour[] hours, int max, boolean day, boolean compact) {
         if (row == null) return;
         row.removeAllViews();

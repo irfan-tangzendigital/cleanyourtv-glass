@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Alfie clock / screensaver: stacked hour+minute on the left, weather + hours + now-playing on the right. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF071018">
+
+    <com.gathin.tvhome.AlfieBackdrop
+        android:id="@+id/dreamAmbient"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:id="@+id/dreamContent"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical"
+        android:layout_marginStart="48dp"
+        android:layout_marginEnd="48dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <LinearLayout
+            android:id="@+id/dreamAlfie"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="left">
+
+            <TextClock
+                android:id="@+id/dreamClockHour"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="h"
+                android:format24Hour="HH"
+                android:textColor="#CCFFFFFF"
+                android:textSize="160sp"
+                android:fontFamily="@string/font_extralight"
+                android:letterSpacing="0.08"
+                android:includeFontPadding="false" />
+
+            <TextClock
+                android:id="@+id/dreamClockMinute"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="mm"
+                android:format24Hour="mm"
+                android:textColor="#CCFFFFFF"
+                android:textSize="160sp"
+                android:fontFamily="@string/font_extralight"
+                android:letterSpacing="0.08"
+                android:includeFontPadding="false" />
+
+            <!-- Hidden stand-in so ClockScene.paintDigits and tests that look for dreamClock still work. -->
+            <TextClock
+                android:id="@+id/dreamClock"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone"
+                android:format12Hour="h:mm"
+                android:format24Hour="HH:mm" />
+
+            <TextClock
+                android:id="@+id/dreamDate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:format12Hour="@string/date_format_alfie"
+                android:format24Hour="@string/date_format_alfie"
+                android:textColor="#99FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@string/font_regular"
+                android:letterSpacing="0.22"
+                android:textAllCaps="true" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="280dp"
+            android:layout_marginStart="28dp"
+            android:layout_marginEnd="28dp"
+            android:background="#4DFFFFFF" />
+
+        <LinearLayout
+            android:id="@+id/dreamCards"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <include
+                android:id="@+id/dreamWeather"
+                layout="@layout/weather_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <LinearLayout
+                android:id="@+id/dreamHours"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:padding="12dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical" />
+
+            <FrameLayout
+                android:id="@+id/dreamNowPlayingSlot"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

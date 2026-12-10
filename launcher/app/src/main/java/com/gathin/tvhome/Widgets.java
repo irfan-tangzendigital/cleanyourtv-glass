@@ -88,7 +88,8 @@ final class Widgets {
         });
         strip.setOnTouchListener(this::onTouch);
         boolean weatherOn = bool(context, R.bool.weather_widget, true);
-        boolean prayerOn = bool(context, R.bool.prayer_widget, true);
+        boolean prayerOn = GlassProfile.prayerEnabled(
+                bool(context, R.bool.prayer_widget, true), GlassProfile.isAlfie(context));
         if (weatherOn) {
             try {
                 items.add(new WeatherWidget(context, this, latitude, longitude, timezone, place));

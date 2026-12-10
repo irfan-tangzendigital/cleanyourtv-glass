@@ -428,6 +428,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        GlassProfile.applyIntent(this, getIntent());
         setContentView(R.layout.activity_main);
         density = getResources().getDisplayMetrics().density;
         // config.xml, overlaid by config.json from a pushed theme (see Config and tools/theme.sh).
@@ -473,7 +474,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
         ViewGroup widgetRow = findViewById(R.id.widgetRow);
         boolean weatherOn = getResources().getBoolean(R.bool.weather_widget);
-        boolean prayerOn = getResources().getBoolean(R.bool.prayer_widget);
+        boolean prayerOn = GlassProfile.prayerEnabled(
+                getResources().getBoolean(R.bool.prayer_widget), GlassProfile.isAlfie(this));
         boolean nowPlayingOn = getResources().getBoolean(R.bool.now_playing);
         if (weatherOn || prayerOn || nowPlayingOn) {
             try {
@@ -678,6 +680,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (widgets != null) {
                 widgets.setNowPlaying(nowPlaying);
                 widgets.setNowPlayingPage(nowPlaying.homeBlock());
+            }
+        }
+        if (GlassProfile.isAlfie(this)) {
+            AlfieHome.apply(this, root, nowPlaying);
+            if (checkSelfPermission(WatchNext.PERMISSION_LISTINGS) != PackageManager.PERMISSION_GRANTED) {
+                try {
+                    requestPermissions(new String[]{WatchNext.PERMISSION_LISTINGS}, 41);
+                } catch (RuntimeException ignored) {
+                }
             }
         }
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
@@ -1013,6 +1024,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (GlassProfile.applyIntent(this, intent)) {
+            recreate();
+            return;
+        }
         if (openLauncherSettingsIfAsked(intent)) return;
         if (openInputsIfAsked(intent)) return;
         if (!HomeOverride.isHomePress(intent)) return;
@@ -1027,6 +1042,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // so only go back to the first one; rebuilding would replay the entrance animation for nothing.
             grid.post(() -> focusTile(0));
         }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != 41 || root == null || !GlassProfile.isAlfie(this)) return;
+        View row = root.findViewById(R.id.alfieContinue);
+        if (row instanceof ViewGroup) AlfieHome.bindContinue((ViewGroup) row, this);
     }
 
     /**

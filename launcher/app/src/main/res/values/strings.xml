@@ -25,6 +25,11 @@
     <string name="date_format">EEEE  d MMMM yyyy</string>
     <!-- Date next to the clock on Home; a locale can split it over two lines with \n. -->
     <string name="date_format_home" translatable="false">EEEE, d MMMM</string>
+    <string name="date_format_alfie" translatable="false">EEE, d MMM yyyy</string>
+    <string name="alfie_now_playing" translatable="false">Now Playing</string>
+    <string name="alfie_continue" translatable="false">Continue Watching</string>
+    <string name="alfie_recent" translatable="false">Recent apps</string>
+    <string name="alfie_see_all" translatable="false">See All</string>
     <string name="shamsi_month_farvardin">Farvardin</string>
     <string name="shamsi_month_ordibehesht">Ordibehesht</string>
     <string name="shamsi_month_khordad">Khordad</string>

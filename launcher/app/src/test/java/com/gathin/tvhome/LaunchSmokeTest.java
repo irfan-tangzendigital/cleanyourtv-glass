@@ -1,6 +1,7 @@
 package com.gathin.tvhome;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Handler;
@@ -16,6 +17,7 @@ import android.widget.TextView;
 
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -51,6 +53,12 @@ import static org.robolectric.Shadows.shadowOf;
 @Config(sdk = 30, qualifiers = "w1920dp-h1080dp")
 @LooperMode(LooperMode.Mode.PAUSED)
 public class LaunchSmokeTest {
+
+    @Before
+    public void defaultGlassProfile() {
+        Activity seed = Robolectric.buildActivity(Activity.class).create().get();
+        GlassProfile.set(seed, GlassProfile.DEFAULT);
+    }
 
     private static final String SAMPLE = "{"
             + "\"current\":{\"time\":\"2026-12-08T13:00\",\"interval\":900,"
@@ -934,5 +942,51 @@ public class LaunchSmokeTest {
 
     private static View findPrayer(View row) {
         return row == null ? null : row.findViewById(R.id.ptCard);
+    }
+
+    @Test
+    public void alfieHomeHidesPrayerKeepsTopRightIconsAndShowsContinueSlot() {
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity activity = controller.create().get();
+        assertTrue(GlassProfile.isAlfie(activity));
+        assertNull("alfie must not bind the MUIS prayer card",
+                findPrayer(activity.findViewById(R.id.widgetRow)));
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.alfieBackdrop).getVisibility());
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.alfieColumn).getVisibility());
+        assertEquals(View.GONE, activity.findViewById(R.id.widgetRow).getVisibility());
+        assertNotNull(activity.findViewById(R.id.btnInputs));
+        assertNotNull(activity.findViewById(R.id.btnControlCenter));
+        assertEquals(View.GONE, activity.findViewById(R.id.greeting).getVisibility());
+        GlassProfile.set(activity, GlassProfile.DEFAULT);
+        controller.destroy();
+    }
+
+    @Test
+    public void defaultHomeStillHasPrayerAfterAlfieTest() {
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class);
+        MainActivity activity = controller.create().get();
+        assertFalse(GlassProfile.isAlfie(activity));
+        View prayer = findPrayer(activity.findViewById(R.id.widgetRow));
+        assertNotNull(prayer);
+        assertEquals(View.GONE, activity.findViewById(R.id.alfieBackdrop).getVisibility());
+        assertEquals(View.GONE, activity.findViewById(R.id.alfieColumn).getVisibility());
+        controller.destroy();
+    }
+
+    @Test
+    public void alfieClockHidesPrayerAndUsesStackedDigits() {
+        Activity seed = Robolectric.buildActivity(Activity.class).create().get();
+        GlassProfile.set(seed, GlassProfile.ALFIE);
+        ActivityController<ClockActivity> controller = Robolectric.buildActivity(ClockActivity.class);
+        ClockActivity activity = controller.create().get();
+        assertEquals(R.layout.dream_clock_alfie, GlassProfile.clockLayout(activity));
+        assertNotNull(activity.findViewById(R.id.dreamAlfie));
+        assertNotNull(activity.findViewById(R.id.dreamClockHour));
+        assertNotNull(activity.findViewById(R.id.dreamClockMinute));
+        assertNull(activity.findViewById(R.id.dreamPrayer));
+        assertNull(activity.findViewById(R.id.dreamHijri));
+        GlassProfile.set(activity, GlassProfile.DEFAULT);
+        controller.destroy();
     }
 }

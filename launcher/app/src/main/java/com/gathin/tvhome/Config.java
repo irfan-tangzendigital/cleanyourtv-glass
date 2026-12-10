@@ -612,6 +612,25 @@ final class Config {
         Festival festival = json == null ? Festival.NONE : Festival.parse(string(json, "festival", ""),
                 string(json, "festival_until", ""), string(json, "greeting", ""), string(json, "accent_color", ""));
 
+        if (GlassProfile.isAlfie(ctx)) {
+            List<String> resolved = GlassProfile.dockPackages(ctx);
+            if (!resolved.isEmpty()) dock = resolved;
+            fillDock = false;
+            columns = Math.max(1, Math.min(7, dock.size()));
+            rowsBelow = 0;
+            cinematicWhiteFocus = true;
+            homeSettings = false;
+            libraryButton = false;
+            wallpaperEnabled = false;
+            wallpaper = null;
+            wallpapers = new ArrayList<>();
+            boolean labeled = false;
+            for (String e : appLabels) {
+                if (e.startsWith("com.android.vending=")) labeled = true;
+            }
+            if (!labeled) appLabels.add("com.android.vending=Apps");
+        }
+
         return new Config(dock, fillDock, hidden, libraryApps, liveTv, liveTvAction, liveTvInputId, packageMap(launchActions), packageMap(appLabels),
                 packageMap(appBanners), panelService,
                 panelAction, panelExtra, coocaaSources, inputAction, inputUriScheme,

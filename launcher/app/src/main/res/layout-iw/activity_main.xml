@@ -14,6 +14,14 @@
         android:layout_height="match_parent"
         android:importantForAccessibility="no" />
 
+    <!-- Alfie profile only: drawn waves. GONE on every other TV. Keep in step with layout/activity_main.xml. -->
+    <com.gathin.tvhome.AlfieBackdrop
+        android:id="@+id/alfieBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
     <!-- Cinematic top shelf (cinematic_home): the focused dock app's artwork, a few pixels across and
          stretched over the screen, which softens it like a blur without the cost of one. Hidden otherwise. -->
     <ImageView
@@ -304,6 +312,25 @@
                     </LinearLayout>
 
                 </LinearLayout>
+
+                <!-- Alfie: weather + now-playing under the clock. GONE on every other TV. -->
+                <LinearLayout
+                    android:id="@+id/alfieColumn"
+                    android:layout_width="320dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <include layout="@layout/weather_card_alfie_home" />
+
+                    <FrameLayout
+                        android:id="@+id/alfieNowPlaying"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp" />
+                </LinearLayout>
+
             </LinearLayout>
 
             <!-- Shown only when show_stats is on. Outside leftBlock, so the top buttons stay level with the clock
@@ -424,6 +451,38 @@
                 android:descendantFocusability="blocksDescendants"
                 android:nextFocusDown="@+id/grid"
                 android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Alfie Continue Watching / recent apps. GONE on every other TV. -->
+        <LinearLayout
+            android:id="@+id/alfieContinue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/alfieContinueTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="#E6FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@string/font_semibold"
+                android:text="@string/alfie_continue" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/alfieContinueTrack"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
         </LinearLayout>
 
         <!-- The wrapper clips at the grid's edge; the grid itself must not clip so scaled tiles can overflow their cells. -->

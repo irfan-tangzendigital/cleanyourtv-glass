@@ -32,6 +32,13 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <!-- BootReceiver brings Glass to the front after boot; launcherx stays the system home. Normal permission. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Alfie Continue Watching: Android TV Watch Next / TvProvider. Privileged on most TVs;
+         READ_TV_LISTINGS is dangerous and can be granted with pm grant or the runtime prompt. -->
+    <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="com.android.providers.tv.permission.ACCESS_WATCHED_PROGRAMS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
     <!-- The Radio switch helper takes orders only from apps signed with the same key. Both
          apps define it, so either can be installed first. -->
     <permission
@@ -87,6 +94,8 @@
         <!-- Coocaa OS sources for the Inputs menu (coocaa_sources); see CoocaaSources. -->
         <provider android:authorities="com.skyworth.tv.provider" />
         <provider android:authorities="com.skyworth.tv.sdk.provider" />
+        <!-- Watch Next / TvProvider programs (Continue Watching on the alfie profile). -->
+        <provider android:authorities="android.media.tv" />
     </queries>
 
     <application
@@ -265,6 +274,16 @@
             android:permission="android.permission.RECEIVE_BOOT_COMPLETED">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Per-TV look (alfie). WRITE_SECURE_SETTINGS: adb shell has it, ordinary apps don't. -->
+        <receiver
+            android:name=".ProfileReceiver"
+            android:exported="true"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS">
+            <intent-filter>
+                <action android:name="com.gathin.tvhome.SET_PROFILE" />
             </intent-filter>
         </receiver>
 

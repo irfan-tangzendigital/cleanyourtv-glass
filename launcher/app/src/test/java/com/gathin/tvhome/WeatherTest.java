@@ -27,9 +27,9 @@ public class WeatherTest {
     @Test
     public void urlMatchesOpenMeteoSingapore() {
         assertEquals("https://api.open-meteo.com/v1/forecast?latitude=1.29&longitude=103.85"
-                        + "&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m,is_day"
+                        + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day"
                         + "&hourly=temperature_2m,weather_code,visibility&forecast_hours=6"
-                        + "&daily=temperature_2m_max,temperature_2m_min&timezone=Asia/Singapore",
+                        + "&daily=temperature_2m_max,temperature_2m_min,uv_index_max&timezone=Asia/Singapore",
                 Weather.url(1.29, 103.85, "Asia/Singapore"));
         assertEquals("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=1.29&longitude=103.85&current=us_aqi",
                 Weather.aqUrl(1.29, 103.85));

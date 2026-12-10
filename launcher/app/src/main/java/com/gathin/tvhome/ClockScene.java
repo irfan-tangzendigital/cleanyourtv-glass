@@ -89,6 +89,7 @@ final class ClockScene {
     private Resources wallpaperRes;
     /** Bumped by stop(): a decode started before it finds a different number and drops its result. Main thread only. */
     private int wallpaperGeneration;
+    private final boolean alfie;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -102,6 +103,7 @@ final class ClockScene {
     /** root is the inflated dream_clock layout. */
     ClockScene(View root) {
         paintDigits(root);
+        alfie = root.findViewById(R.id.dreamAlfie) != null;
         content = root.findViewById(R.id.dreamContent);
         ambient = root.findViewById(R.id.dreamAmbient);
         weatherRow = root.findViewById(R.id.dreamWeather);
@@ -112,10 +114,11 @@ final class ClockScene {
         if (nowPlayingSlot instanceof ViewGroup) {
             try {
                 LayoutInflater.from(root.getContext())
-                        .inflate(R.layout.clock_now_playing, (ViewGroup) nowPlayingSlot, true);
+                        .inflate(alfie ? R.layout.clock_now_playing_alfie : R.layout.clock_now_playing,
+                                (ViewGroup) nowPlayingSlot, true);
                 View inner = ((ViewGroup) nowPlayingSlot).getChildAt(0);
                 strip = new NowPlayingStrip(inner, handler);
-                strip.hideControls();
+                if (!alfie) strip.hideControls();
                 strip.roundArt(12f * root.getResources().getDisplayMetrics().density);
                 WeatherCard.lockFocus(inner);
                 WeatherCard.frost(inner);
@@ -145,12 +148,17 @@ final class ClockScene {
         }
         glow = new GradientDrawable();
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        // Black until useHomeWallpaper attaches Home's picture. Never the pink glow (PALETTE[4]).
-        ambient.setBackground(new ColorDrawable(0xFF000000));
-        ambient.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
-                glow.setGradientRadius((r - l) * 0.55f));
-        colorIndex = random.nextInt(PALETTE.length);
-        setGlow(PALETTE[colorIndex]);
+        if (alfie) {
+            wallpaperShown = true;
+            if (ambient instanceof AlfieBackdrop) ((AlfieBackdrop) ambient).setClockLeaves(true);
+        } else {
+            // Black until useHomeWallpaper attaches Home's picture. Never the pink glow (PALETTE[4]).
+            ambient.setBackground(new ColorDrawable(0xFF000000));
+            ambient.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                    glow.setGradientRadius((r - l) * 0.55f));
+            colorIndex = random.nextInt(PALETTE.length);
+            setGlow(PALETTE[colorIndex]);
+        }
     }
 
     void start() {
@@ -319,6 +327,12 @@ final class ClockScene {
      * a picture exists. Call before start().
      */
     void useHomeWallpaper(Context ctx) {
+        if (alfie) {
+            wallpaperShown = true;
+            wallpaperFile = null;
+            if (ambient instanceof AlfieBackdrop) ((AlfieBackdrop) ambient).setClockLeaves(true);
+            return;
+        }
         Config cfg;
         try {
             cfg = Config.load(ctx);
@@ -346,6 +360,23 @@ final class ClockScene {
         if (weatherRow == null) return;
         try {
             WeatherCard.bind(weatherRow, snap, weatherPlace, false);
+            if (alfie && snap != null) {
+                TextView cond = weatherRow.findViewById(R.id.wxCondition);
+                if (cond != null) {
+                    String line = Weather.label(snap.code);
+                    if (snap.feelsLikeC != null) line += " · Feels " + snap.feelsLikeC + "°";
+                    if (snap.uvIndex != null) line += " · UV " + snap.uvIndex;
+                    cond.setText(line);
+                }
+                View wxHours = weatherRow.findViewById(R.id.wxHours);
+                if (wxHours != null) wxHours.setVisibility(View.GONE);
+                android.widget.LinearLayout hours = content.findViewById(R.id.dreamHours);
+                if (hours != null) {
+                    WeatherCard.lockFocus(hours);
+                    WeatherCard.frost(hours);
+                    WeatherCard.bindHours(hours, snap);
+                }
+            }
         } catch (RuntimeException e) {
             weatherRow.setVisibility(View.GONE);
         }
@@ -354,6 +385,12 @@ final class ClockScene {
 
     /** MUIS times and Hijri date from the disk cache, or a local estimate. Never a live fetch. */
     void bindPrayer(Context ctx) {
+        if (alfie || (ctx != null && GlassProfile.isAlfie(ctx))) {
+            if (prayerRow != null) prayerRow.setVisibility(View.GONE);
+            if (hijriView != null) hijriView.setVisibility(View.GONE);
+            if (content != null) content.post(this::placeClock);
+            return;
+        }
         try {
             boolean on = ctx.getResources().getBoolean(R.bool.prayer_widget);
             if (!on) {
@@ -431,6 +468,7 @@ final class ClockScene {
 
     /** The clock block sits in the middle of the screen; time and date are centred in it. */
     private void placeClock() {
+        if (alfie) return;
         sizeNowPlayingToCards();
         View parent = (View) content.getParent();
         if (parent.getWidth() <= 0 || parent.getHeight() <= 0) return;
@@ -499,6 +537,16 @@ final class ClockScene {
         if (shadow != null) {
             shadow.setTextColor(DIGIT_SHADOW);
             shadow.setShadowLayer(0f, 0f, 0f, 0);
+        }
+        TextView hour = root.findViewById(R.id.dreamClockHour);
+        if (hour != null) {
+            hour.setTextColor(DIGIT_FILL);
+            hour.setShadowLayer(0f, 0f, 0f, 0);
+        }
+        TextView minute = root.findViewById(R.id.dreamClockMinute);
+        if (minute != null) {
+            minute.setTextColor(DIGIT_FILL);
+            minute.setShadowLayer(0f, 0f, 0f, 0);
         }
     }
 }

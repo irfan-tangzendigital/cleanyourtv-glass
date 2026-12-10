@@ -44,13 +44,22 @@ final class Weather {
         final Integer visibilityKm;
         final Integer usAqi;
         final Hour[] hours;
+        final Integer feelsLikeC;
+        final Integer uvIndex;
 
         Snapshot(int tempC, int code, int highC, int lowC, long fetchedAt) {
-            this(tempC, code, highC, lowC, fetchedAt, true, null, null, null, null, null, new Hour[0]);
+            this(tempC, code, highC, lowC, fetchedAt, true, null, null, null, null, null, new Hour[0], null, null);
         }
 
         Snapshot(int tempC, int code, int highC, int lowC, long fetchedAt, boolean day, String observedAt,
                  Integer windKmh, Integer humidityPct, Integer visibilityKm, Integer usAqi, Hour[] hours) {
+            this(tempC, code, highC, lowC, fetchedAt, day, observedAt, windKmh, humidityPct, visibilityKm,
+                    usAqi, hours, null, null);
+        }
+
+        Snapshot(int tempC, int code, int highC, int lowC, long fetchedAt, boolean day, String observedAt,
+                 Integer windKmh, Integer humidityPct, Integer visibilityKm, Integer usAqi, Hour[] hours,
+                 Integer feelsLikeC, Integer uvIndex) {
             this.tempC = tempC;
             this.code = code;
             this.highC = highC;
@@ -63,11 +72,13 @@ final class Weather {
             this.visibilityKm = visibilityKm;
             this.usAqi = usAqi;
             this.hours = hours == null ? new Hour[0] : hours;
+            this.feelsLikeC = feelsLikeC;
+            this.uvIndex = uvIndex;
         }
 
         Snapshot withAqi(Integer aqi) {
             return new Snapshot(tempC, code, highC, lowC, fetchedAt, day, observedAt,
-                    windKmh, humidityPct, visibilityKm, aqi, hours);
+                    windKmh, humidityPct, visibilityKm, aqi, hours, feelsLikeC, uvIndex);
         }
     }
 
@@ -78,9 +89,9 @@ final class Weather {
         String tz = timezone == null || timezone.isEmpty() ? DEFAULT_TIMEZONE : timezone;
         return String.format(Locale.ROOT,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f"
-                        + "&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m,is_day"
+                        + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day"
                         + "&hourly=temperature_2m,weather_code,visibility&forecast_hours=6"
-                        + "&daily=temperature_2m_max,temperature_2m_min&timezone=%s",
+                        + "&daily=temperature_2m_max,temperature_2m_min,uv_index_max&timezone=%s",
                 latitude, longitude, tz);
     }
 
@@ -114,6 +125,11 @@ final class Weather {
         }
         Integer wind = roundOrNull(numberAfter(current, "wind_speed_10m"));
         Integer humidity = roundOrNull(numberAfter(current, "relative_humidity_2m"));
+        Integer feels = roundOrNull(numberAfter(current, "apparent_temperature"));
+        Integer uv = null;
+        if (dailyAt >= 0) {
+            uv = roundOrNull(numberAfter(json.substring(dailyAt), "uv_index_max"));
+        }
         Double isDay = numberAfter(current, "is_day");
         boolean day = isDay == null || isDay >= 0.5;
         String observedAt = hm(stringAfter(current, "time"));
@@ -126,7 +142,7 @@ final class Weather {
             visibilityKm = visibilityKm(hourly);
         }
         return new Snapshot((int) Math.round(temp), (int) Math.round(code), high, low, fetchedAt,
-                day, observedAt, wind, humidity, visibilityKm, null, hours);
+                day, observedAt, wind, humidity, visibilityKm, null, hours, feels, uv);
     }
 
     static Integer parseAqi(String json) {
