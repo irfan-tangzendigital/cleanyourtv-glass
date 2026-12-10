@@ -115,6 +115,7 @@ public class AlfieScreenshotTest {
         android.widget.ImageView dockIcon = dock.getChildAt(0).findViewById(R.id.alfieDockIcon);
         assertNotNull(dockIcon.getDrawable());
         assertFalse(dockIcon.getDrawable() instanceof android.graphics.drawable.GradientDrawable);
+        assertDarkGlyphOnWhite(npBlock.findViewById(R.id.npPlay));
         c.destroy();
     }
 
@@ -188,6 +189,7 @@ public class AlfieScreenshotTest {
         assertTrue("clock column " + colW, colW <= Math.round(W * 0.45f) && colW >= Math.round(W * 0.40f));
         TextView clockHl = a.findViewById(R.id.dreamWeather).findViewById(R.id.wxHighLow);
         assertTrue(String.valueOf(clockHl.getText()), String.valueOf(clockHl.getText()).contains("H: 34°C"));
+        assertDarkGlyphOnWhite(np.findViewById(R.id.npPlay));
         c.destroy();
     }
 
@@ -297,6 +299,27 @@ public class AlfieScreenshotTest {
                     GlassProfile.DOCK_SLOTS[i][0], 0, 0, true));
         }
         return out;
+    }
+
+    private static void assertDarkGlyphOnWhite(View play) {
+        assertNotNull(play);
+        int w = Math.max(1, play.getWidth());
+        int h = Math.max(1, play.getHeight());
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        play.draw(c);
+        boolean white = false;
+        boolean dark = false;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int p = bmp.getPixel(x, y);
+                int sum = Color.red(p) + Color.green(p) + Color.blue(p);
+                if (Color.alpha(p) > 80 && sum > 600) white = true;
+                if (Color.alpha(p) > 80 && sum < 120) dark = true;
+            }
+        }
+        assertTrue("play button missing white disc", white);
+        assertTrue("play button missing dark glyph", dark);
     }
 
     private static void stamp(View root, int id, String text) {

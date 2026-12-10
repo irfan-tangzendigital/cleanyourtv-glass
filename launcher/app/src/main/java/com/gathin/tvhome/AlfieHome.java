@@ -16,9 +16,11 @@ import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -298,7 +300,7 @@ final class AlfieHome {
         if (card == null) return;
         frost(card);
         card.setVisibility(View.VISIBLE);
-        styleNpControls(card);
+        styleNpControls(card, false);
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
         strip.show();
         String idle;
@@ -345,7 +347,7 @@ final class AlfieHome {
         }
         card.setVisibility(View.VISIBLE);
         frost(card);
-        styleNpControls(card);
+        styleNpControls(card, true);
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
         strip.show();
         strip.setText(title, artist == null ? "" : artist);
@@ -409,8 +411,12 @@ final class AlfieHome {
         bindNowPlaying(card, title, artist, bmp, 0, 0);
     }
 
-    /** Thin white transport; round white pause. No filled glass pills. */
+    /** Thin white transport; round white play/pause with a dark glyph. No filled glass pills. */
     private static void styleNpControls(View card) {
+        styleNpControls(card, true);
+    }
+
+    private static void styleNpControls(View card, boolean playing) {
         if (card == null) return;
         float dp = card.getResources().getDisplayMetrics().density;
         int[] thin = {R.id.npShuffle, R.id.npPrevious, R.id.npNext, R.id.npRepeat, R.id.npHeart};
@@ -432,23 +438,43 @@ final class AlfieHome {
         }
         View play = card.findViewById(R.id.npPlay);
         if (play != null) {
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(0xFFFFFFFF);
-            int s = Math.round(36 * dp);
-            g.setSize(s, s);
-            play.setBackground(g);
-            if (play instanceof TextView) {
-                ((TextView) play).setCompoundDrawablesRelativeWithIntrinsicBounds(
-                        R.drawable.ic_alfie_pause_dark, 0, 0, 0);
-            }
-            play.setOnFocusChangeListener((b, has) -> {
-                GradientDrawable bg = new GradientDrawable();
-                bg.setShape(GradientDrawable.OVAL);
-                bg.setColor(0xFFFFFFFF);
-                if (has) bg.setStroke(Math.max(2, Math.round(2 * dp)), 0x66FFFFFF);
-                b.setBackground(bg);
-            });
+            paintPlayButton(play, playing, false);
+            play.setOnFocusChangeListener((b, has) -> paintPlayButton(b, playing, has));
+        }
+    }
+
+    /** White circle with a centred dark pause (playing) or play (idle) glyph. Not a tinted compound drawable. */
+    private static void paintPlayButton(View play, boolean playing, boolean focused) {
+        if (play == null) return;
+        float dp = play.getResources().getDisplayMetrics().density;
+        int s = Math.round(36 * dp);
+        GradientDrawable oval = new GradientDrawable();
+        oval.setShape(GradientDrawable.OVAL);
+        oval.setColor(0xFFFFFFFF);
+        oval.setSize(s, s);
+        if (focused) oval.setStroke(Math.max(2, Math.round(2 * dp)), 0x66FFFFFF);
+        Drawable glyph = null;
+        try {
+            glyph = play.getContext().getDrawable(
+                    playing ? R.drawable.ic_alfie_pause_dark : R.drawable.ic_alfie_play_dark);
+        } catch (RuntimeException ignored) {
+        }
+        if (glyph != null) glyph = glyph.mutate();
+        Drawable bg;
+        if (glyph == null) {
+            bg = oval;
+        } else {
+            LayerDrawable layer = new LayerDrawable(new Drawable[]{oval, glyph});
+            layer.setLayerGravity(1, Gravity.CENTER);
+            int inset = Math.round(9 * dp);
+            layer.setLayerInset(1, inset, inset, inset, inset);
+            bg = layer;
+        }
+        play.setBackground(bg);
+        if (play instanceof TextView) {
+            TextView tv = (TextView) play;
+            tv.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0);
+            tv.setCompoundDrawableTintList(null);
         }
     }
 
