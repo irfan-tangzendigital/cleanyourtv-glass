@@ -9,6 +9,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /** Continue Watching path: Watch Next, else LastOpened, else installed apps. */
@@ -64,12 +65,13 @@ public class WatchNextTest {
     @Test
     public void dockOrderPersistsAndRestoreDropsUninstalled() {
         android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
-        List<String> saved = Arrays.asList("com.netflix.ninja", "gone.app", "com.android.vending");
-        AlfieHome.saveOrder(ctx, saved);
-        String raw = ctx.getSharedPreferences("alfie_dock_order", 0).getString("pkgs", "");
-        assertEquals("com.netflix.ninja,gone.app,com.android.vending", raw);
-        List<String> installed = Arrays.asList("com.android.vending", "com.netflix.ninja", "new.app");
-        assertEquals(Arrays.asList("com.netflix.ninja", "com.android.vending", "new.app"),
-                ReorderModel.restore(saved, installed));
+        List<String> saved = Arrays.asList("com.netflix.ninja", "gone.app", AlfieHome.APPS_KEY);
+        AlfieHome.savePins(ctx, saved);
+        String raw = ctx.getSharedPreferences("alfie_dock_order", 0).getString("pins", "");
+        assertEquals("com.netflix.ninja,gone.app," + AlfieHome.APPS_KEY, raw);
+        List<String> installed = Arrays.asList("com.netflix.ninja", "new.app");
+        assertEquals(Arrays.asList("com.netflix.ninja", AlfieHome.APPS_KEY),
+                AlfieHome.restorePins(saved, installed, true));
+        assertFalse(AlfieHome.restorePins(saved, installed, true).contains("new.app"));
     }
 }

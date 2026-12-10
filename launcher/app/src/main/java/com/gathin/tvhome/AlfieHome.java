@@ -6,14 +6,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.ColorMatrix;
-import android.graphics.ColorMatrixColorFilter;
-import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -25,6 +20,7 @@ import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -48,11 +44,11 @@ final class AlfieHome {
     static final String[] SLOT_LABELS = {
             "Netflix", "YouTube", "Disney+", "HBO Max", "Prime Video", "bilibili", "Apps"
     };
-    private static final int[] SLOT_COLORS = {
-            0xFFE50914, 0xFFFF0000, 0xFF113CCF, 0xFF7B2FBE, 0xFF00A8E1, 0xFFFB7299, 0xFF5AC8FA
-    };
-    private static final String DOCK_PREFS = "alfie_dock_order";
-    private static final String DOCK_KEY = "pkgs";
+    static final String DOCK_PREFS = "alfie_dock_order";
+    static final String DOCK_KEY = "pins";
+    static final String DOCK_SAVED = "saved";
+    static final String APPS_KEY = "alfie.apps";
+    static final String MENU_TAG = "alfieDockMenu";
     private static final String APPS_PKG = "com.android.vending";
     /** Dark smoky glass: #0E1116 at ~80% alpha, 1dp white ~12%. */
     static final int GLASS_FILL = 0xCC0E1116;
@@ -65,6 +61,7 @@ final class AlfieHome {
     private static Context dockCtx;
     /** The OK-up that ends a long-press must not drop the tile. */
     private static boolean ignoreOkUp;
+    private static View menuHost;
 
     private AlfieHome() {
     }
@@ -493,8 +490,8 @@ final class AlfieHome {
     }
 
     /**
-     * requireInstalled false: screenshot/demo of the 7 mock tiles with labels.
-     * true: every launchable app, 7 mock slots first, Apps last, saved order restored.
+     * requireInstalled false: screenshot/demo of the short pin set with labels.
+     * true: pinned packages only (default short set, no auto-pin of new installs).
      */
     static void bindDock(ViewGroup row, Context ctx, boolean requireInstalled) {
         if (row == null || ctx == null) return;
@@ -504,7 +501,7 @@ final class AlfieHome {
             dockRow = row;
             dockCtx = ctx;
             dockDp = ctx.getResources().getDisplayMetrics().density;
-            List<String> keys = requireInstalled ? orderedPackages(ctx) : stubPackages();
+            List<String> keys = requireInstalled ? pinnedPackages(ctx) : stubPackages();
             paintDock(row, ctx, keys, -1);
             View scroll = parentScroll(row);
             if (keys.isEmpty()) {
@@ -521,12 +518,79 @@ final class AlfieHome {
 
     private static List<String> stubPackages() {
         List<String> keys = new ArrayList<>();
-        for (int i = 0; i < GlassProfile.DOCK_SLOTS.length; i++) {
+        for (int i = 0; i < GlassProfile.DOCK_SLOTS.length - 1; i++) {
             keys.add(GlassProfile.DOCK_SLOTS[i][0]);
         }
+        keys.add(APPS_KEY);
         return keys;
     }
 
+    /**
+     * Short default pin set: Netflix, YouTube, Disney+, HBO Max, Prime Video, bilibili
+     * where present in {@code installed}, then Apps. Never the rest of the launchable list.
+     */
+    static List<String> defaultPins(List<String> installed) {
+        List<String> have = installed == null ? new ArrayList<>() : installed;
+        List<String> first = new ArrayList<>();
+        for (int i = 0; i < GlassProfile.DOCK_SLOTS.length - 1; i++) {
+            for (String pkg : GlassProfile.DOCK_SLOTS[i]) {
+                if (have.contains(pkg) && !first.contains(pkg)) {
+                    first.add(pkg);
+                    break;
+                }
+            }
+        }
+        first.add(APPS_KEY);
+        return first;
+    }
+
+    static List<String> installedForPins(Context ctx) {
+        List<String> installed = WatchNext.launchablePackages(ctx);
+        if (ctx != null) {
+            PackageManager pm = ctx.getPackageManager();
+            for (String[] slot : GlassProfile.DOCK_SLOTS) {
+                for (String pkg : slot) {
+                    if (!installed.contains(pkg) && GlassProfile.installed(pm, pkg)) installed.add(pkg);
+                }
+            }
+        }
+        return installed;
+    }
+
+    static List<String> defaultPins(Context ctx) {
+        return defaultPins(installedForPins(ctx));
+    }
+
+    /**
+     * Saved pins that are still installed, then Apps. New installs are not appended.
+     * Auto-add used to be {@link #defaultPackages} feeding {@link ReorderModel#restore}.
+     */
+    static List<String> restorePins(List<String> saved, List<String> installed, boolean explicit) {
+        List<String> source = explicit ? (saved == null ? new ArrayList<>() : saved)
+                : defaultPins(installed);
+        List<String> have = installed == null ? new ArrayList<>() : installed;
+        List<String> out = new ArrayList<>();
+        for (String k : source) {
+            if (k == null || k.isEmpty() || APPS_KEY.equals(k) || APPS_PKG.equals(k)) continue;
+            if (have.contains(k) && !out.contains(k)) out.add(k);
+        }
+        out.add(APPS_KEY);
+        return out;
+    }
+
+    static List<String> pinnedPackages(Context ctx) {
+        if (ctx == null) return defaultPins(new ArrayList<>());
+        List<String> installed = installedForPins(ctx);
+        boolean explicit = false;
+        try {
+            explicit = ctx.getSharedPreferences(DOCK_PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(DOCK_SAVED, false);
+        } catch (RuntimeException ignored) {
+        }
+        return restorePins(loadOrder(ctx), installed, explicit);
+    }
+
+    /** Round 23 auto-add: mock slots then every leftover launchable. Kept so tests name the old path. */
     static List<String> defaultPackages(Context ctx) {
         List<String> installed = WatchNext.launchablePackages(ctx);
         List<String> first = new ArrayList<>();
@@ -546,7 +610,7 @@ final class AlfieHome {
     }
 
     static List<String> orderedPackages(Context ctx) {
-        return ReorderModel.restore(loadOrder(ctx), defaultPackages(ctx));
+        return pinnedPackages(ctx);
     }
 
     private static void paintDock(ViewGroup row, Context ctx, List<String> keys, int lifted) {
@@ -572,18 +636,19 @@ final class AlfieHome {
             tile.setTag(pkg);
             TextView label = tile.findViewById(R.id.alfieDockLabel);
             ImageView icon = tile.findViewById(R.id.alfieDockIcon);
-            int slot = slotIndex(pkg);
             if (label != null) {
-                label.setText(tileLabel(ctx, pkg, slot));
+                label.setText(AlfieIcons.label(ctx, pkg));
                 label.setVisibility(View.VISIBLE);
                 label.setTextColor(0xCCFFFFFF);
                 label.setTypeface(font(ctx, R.font.alfie_light));
             }
-            Drawable d = markFor(ctx, pkg, dp);
             if (icon != null) {
-                icon.setImageDrawable(d);
+                icon.setImageDrawable(AlfieIcons.glyph(ctx, pkg));
+                icon.setBackground(null);
                 icon.setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
             }
+            View pin = tile.findViewById(R.id.alfieDockPin);
+            if (pin != null) pin.setVisibility(View.GONE);
             boolean on = i == lifted || (lifted < 0 && i == 0);
             glowTile(tile, on, dp);
             liftTile(tile, i == lifted, dp);
@@ -609,7 +674,9 @@ final class AlfieHome {
             tile.setLongClickable(true);
             final int index = i;
             tile.setOnLongClickListener(v -> {
-                pickUpDock(index);
+                View root = findRoot(row);
+                if (root != null) showDockMenu(root, v, index);
+                else pickUpDock(index);
                 return true;
             });
             row.addView(tile);
@@ -680,7 +747,7 @@ final class AlfieHome {
         dockMove.drop();
         dockMove = null;
         ignoreOkUp = false;
-        if (dockCtx != null) saveOrder(dockCtx, keys);
+        if (dockCtx != null) savePins(dockCtx, keys);
         if (dockRow != null && dockCtx != null) {
             paintDock(dockRow, dockCtx, keys, -1);
         }
@@ -708,30 +775,18 @@ final class AlfieHome {
         return p instanceof HorizontalScrollView ? (View) p : null;
     }
 
-    private static int slotIndex(String pkg) {
+    static int slotIndex(String pkg) {
         if (pkg == null) return 0;
         for (int i = 0; i < GlassProfile.DOCK_SLOTS.length; i++) {
             for (String p : GlassProfile.DOCK_SLOTS[i]) {
                 if (pkg.equals(p)) return i;
             }
         }
-        return SLOT_COLORS.length - 1;
+        return SLOT_LABELS.length - 1;
     }
 
-    private static String tileLabel(Context ctx, String pkg, int slot) {
-        if (slot >= 0 && slot < SLOT_LABELS.length && isSlotPkg(pkg, slot)) {
-            return SLOT_LABELS[slot];
-        }
-        try {
-            CharSequence name = ctx.getPackageManager().getApplicationLabel(
-                    ctx.getPackageManager().getApplicationInfo(pkg, 0));
-            if (name != null && name.length() > 0) return name.toString();
-        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
-        }
-        return SLOT_LABELS[Math.max(0, Math.min(slot, SLOT_LABELS.length - 1))];
-    }
-
-    private static boolean isSlotPkg(String pkg, int slot) {
+    static boolean isSlotPkg(String pkg, int slot) {
+        if (pkg == null || slot < 0 || slot >= GlassProfile.DOCK_SLOTS.length) return false;
         for (String p : GlassProfile.DOCK_SLOTS[slot]) {
             if (p.equals(pkg)) return true;
         }
@@ -752,7 +807,7 @@ final class AlfieHome {
         return out;
     }
 
-    static void saveOrder(Context ctx, List<String> keys) {
+    static void savePins(Context ctx, List<String> keys) {
         if (ctx == null || keys == null) return;
         StringBuilder sb = new StringBuilder();
         for (String k : keys) {
@@ -761,7 +816,55 @@ final class AlfieHome {
             sb.append(k);
         }
         ctx.getSharedPreferences(DOCK_PREFS, Context.MODE_PRIVATE).edit()
-                .putString(DOCK_KEY, sb.toString()).apply();
+                .putString(DOCK_KEY, sb.toString())
+                .putBoolean(DOCK_SAVED, true)
+                .apply();
+    }
+
+    static void saveOrder(Context ctx, List<String> keys) {
+        savePins(ctx, keys);
+    }
+
+    static void pin(Context ctx, String pkg) {
+        if (ctx == null || pkg == null || pkg.isEmpty() || APPS_KEY.equals(pkg)) return;
+        List<String> keys = editablePins(ctx);
+        if (keys.contains(pkg)) return;
+        int apps = keys.indexOf(APPS_KEY);
+        if (apps >= 0) keys.add(apps, pkg);
+        else keys.add(pkg);
+        savePins(ctx, keys);
+        if (dockRow != null) paintDock(dockRow, ctx, pinnedPackages(ctx), -1);
+    }
+
+    static void unpin(Context ctx, String pkg) {
+        if (ctx == null || pkg == null || APPS_KEY.equals(pkg)) return;
+        List<String> keys = editablePins(ctx);
+        if (!keys.remove(pkg)) return;
+        if (!keys.contains(APPS_KEY)) keys.add(APPS_KEY);
+        savePins(ctx, keys);
+        if (dockRow != null) paintDock(dockRow, ctx, pinnedPackages(ctx), -1);
+    }
+
+    static boolean isPinned(Context ctx, String pkg) {
+        return pkg != null && editablePins(ctx).contains(pkg);
+    }
+
+    /** Saved pin list (or default from this TV's launchables). Always ends with Apps. */
+    static List<String> editablePins(Context ctx) {
+        boolean explicit = false;
+        try {
+            explicit = ctx.getSharedPreferences(DOCK_PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(DOCK_SAVED, false);
+        } catch (RuntimeException ignored) {
+        }
+        if (!explicit) return defaultPins(ctx);
+        List<String> out = new ArrayList<>();
+        for (String k : loadOrder(ctx)) {
+            if (k == null || k.isEmpty() || APPS_KEY.equals(k) || APPS_PKG.equals(k)) continue;
+            if (!out.contains(k)) out.add(k);
+        }
+        out.add(APPS_KEY);
+        return out;
     }
 
     private static void glowTile(View tile, boolean on, float dp) {
@@ -775,72 +878,128 @@ final class AlfieHome {
         card.setBackground(g);
     }
 
-    private static GradientDrawable swatch(int color, float dp) {
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(color);
-        g.setSize(Math.round(44 * dp), Math.round(44 * dp));
-        return g;
-    }
-
     static Drawable markFor(Context ctx, String pkg, float dp) {
-        int res = markRes(pkg);
-        if (res != 0) {
-            try {
-                Drawable d = ctx.getDrawable(res);
-                if (d != null) return d.mutate();
-            } catch (RuntimeException ignored) {
+        return AlfieIcons.glyph(ctx, pkg);
+    }
+
+    static int[] offsetIn(View root, View child) {
+        int x = 0, y = 0;
+        View v = child;
+        while (v != null && v != root) {
+            x += v.getLeft();
+            y += v.getTop();
+            if (v instanceof HorizontalScrollView) {
+                x -= ((HorizontalScrollView) v).getScrollX();
             }
+            if (!(v.getParent() instanceof View)) break;
+            v = (View) v.getParent();
         }
-        Drawable src = bannerOrIcon(ctx, pkg);
-        if (src != null) return whiteMono(ctx, src, dp);
-        return swatch(0xFFFFFFFF, dp);
+        return new int[]{x, y};
     }
 
-    private static int markRes(String pkg) {
-        if (pkg == null) return 0;
-        if (pkg.contains("netflix")) return R.drawable.ic_alfie_netflix;
-        if (pkg.contains("youtube")) return R.drawable.ic_alfie_youtube;
-        if (pkg.contains("disney")) return R.drawable.ic_alfie_disney;
-        if (pkg.contains("wbd") || pkg.contains("hbo")) return R.drawable.ic_alfie_hbo;
-        if (pkg.contains("amazon")) return R.drawable.ic_alfie_prime;
-        if (pkg.contains("bilibili") || pkg.contains("danmaku")) return R.drawable.ic_alfie_bili;
-        if (APPS_PKG.equals(pkg) || pkg.contains("vending")) return R.drawable.ic_alfie_apps;
-        return 0;
-    }
-
-    private static Drawable bannerOrIcon(Context ctx, String pkg) {
-        if (pkg == null || pkg.isEmpty()) return null;
-        try {
-            PackageManager pm = ctx.getPackageManager();
-            Drawable d = pm.getApplicationBanner(pkg);
-            if (d == null) d = pm.getApplicationLogo(pkg);
-            if (d == null) d = pm.getApplicationIcon(pkg);
-            return d;
-        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
-            return null;
+    static View findRoot(View start) {
+        View cur = start;
+        while (cur != null) {
+            if (cur.getId() == R.id.root || cur.getId() == R.id.alfieAppsRoot) return cur;
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
         }
+        return cur;
     }
 
-    /** Colour filter to white, then luminance as alpha so full-colour banners never show. */
-    static Drawable whiteMono(Context ctx, Drawable src, float dp) {
-        if (src == null) return swatch(0xFFFFFFFF, dp);
-        int size = Math.max(1, Math.round(44 * dp));
-        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bmp);
-        src.setBounds(0, 0, size, size);
-        src.draw(c);
-        ColorMatrix cm = new ColorMatrix(new float[]{
-                0, 0, 0, 0, 255,
-                0, 0, 0, 0, 255,
-                0, 0, 0, 0, 255,
-                0.2126f, 0.7152f, 0.0722f, 0, 0
+    static boolean menuOpen(View root) {
+        return findMenu(root) != null;
+    }
+
+    static View findMenu(View root) {
+        if (!(root instanceof ViewGroup)) return null;
+        ViewGroup g = (ViewGroup) root;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (MENU_TAG.equals(c.getTag())) return c;
+        }
+        return null;
+    }
+
+    static void dismissMenu(View root) {
+        View menu = findMenu(root);
+        if (menu != null && menu.getParent() instanceof ViewGroup) {
+            ((ViewGroup) menu.getParent()).removeView(menu);
+        }
+        menuHost = null;
+    }
+
+    static void showDockMenu(View root, View tile, int index) {
+        if (root == null || tile == null || !(root instanceof ViewGroup)) return;
+        dismissMenu(root);
+        Context ctx = tile.getContext();
+        Object tag = tile.getTag();
+        String pkg = tag instanceof String ? (String) tag : null;
+        boolean canUnpin = pkg != null && !APPS_KEY.equals(pkg);
+        View panel = LayoutInflater.from(ctx).inflate(R.layout.popup_inputs, (ViewGroup) root, false);
+        LinearLayout rows = panel.findViewById(R.id.rows);
+        addMenuRow(rows, ctx.getString(R.string.tile_move), () -> {
+            dismissMenu(root);
+            pickUpDock(index);
         });
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColorFilter(new ColorMatrixColorFilter(cm));
-        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        new Canvas(out).drawBitmap(bmp, 0, 0, p);
-        return new BitmapDrawable(ctx.getResources(), out);
+        if (canUnpin) {
+            addMenuRow(rows, ctx.getString(R.string.alfie_unpin), () -> {
+                unpin(ctx, pkg);
+                dismissMenu(root);
+            });
+        }
+        panel.setTag(MENU_TAG);
+        float dp = tile.getResources().getDisplayMetrics().density;
+        panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int[] at = offsetIn(root, tile);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                Math.max(panel.getMeasuredWidth(), Math.round(180 * dp)),
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.leftMargin = Math.max(0, at[0]);
+        int above = at[1] - panel.getMeasuredHeight() - Math.round(8 * dp);
+        lp.topMargin = above > 8 ? above : at[1] + tile.getHeight() + Math.round(8 * dp);
+        ((ViewGroup) root).addView(panel, lp);
+        menuHost = root;
+        if (rows.getChildCount() > 0) rows.getChildAt(0).requestFocus();
+    }
+
+    static void addMenuRow(LinearLayout rows, String title, Runnable action) {
+        if (rows == null) return;
+        View row = LayoutInflater.from(rows.getContext()).inflate(R.layout.item_input, rows, false);
+        View icon = row.findViewById(R.id.icon);
+        View dot = row.findViewById(R.id.dot);
+        View status = row.findViewById(R.id.status);
+        if (icon != null) icon.setVisibility(View.GONE);
+        if (dot != null) dot.setVisibility(View.GONE);
+        if (status != null) status.setVisibility(View.GONE);
+        TextView tv = row.findViewById(R.id.title);
+        if (tv != null) tv.setText(title);
+        final boolean[] pressed = {false};
+        row.setOnClickListener(v -> action.run());
+        row.setOnKeyListener((v, code, event) -> {
+            if (code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER) return false;
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) pressed[0] = true;
+                return true;
+            }
+            boolean go = pressed[0];
+            pressed[0] = false;
+            if (go) action.run();
+            return true;
+        });
+        rows.addView(row);
+    }
+
+    static boolean onMenuKey(KeyEvent event) {
+        if (event == null) return false;
+        int code = event.getKeyCode();
+        boolean back = code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE;
+        if (back) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && menuHost != null) dismissMenu(menuHost);
+            return true;
+        }
+        return false;
     }
 
     static void bindContinue(ViewGroup row, Context ctx) {
@@ -945,8 +1104,17 @@ final class AlfieHome {
         }
     }
 
-    private static void openPkg(Context ctx, String pkg) {
+    static void openPkg(Context ctx, String pkg) {
         if (pkg == null) return;
+        if (APPS_KEY.equals(pkg)) {
+            try {
+                Intent i = new Intent(ctx, AlfieAppsActivity.class);
+                if (!(ctx instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+            } catch (RuntimeException ignored) {
+            }
+            return;
+        }
         try {
             Intent i = ctx.getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
             if (i == null) i = ctx.getPackageManager().getLaunchIntentForPackage(pkg);

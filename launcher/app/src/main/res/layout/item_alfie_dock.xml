@@ -8,14 +8,29 @@
     android:padding="8dp"
     android:focusable="true"
     android:clickable="true"
-    android:background="@drawable/tile_bg">
+    android:background="@android:color/transparent">
 
-    <ImageView
-        android:id="@+id/alfieDockIcon"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:scaleType="centerInside"
-        android:importantForAccessibility="no" />
+        android:layout_height="48dp">
+
+        <ImageView
+            android:id="@+id/alfieDockIcon"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerInside"
+            android:background="@android:color/transparent"
+            android:importantForAccessibility="no" />
+
+        <ImageView
+            android:id="@+id/alfieDockPin"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
+            android:layout_gravity="end|top"
+            android:src="@drawable/ic_alfie_pin_check"
+            android:visibility="gone"
+            android:importantForAccessibility="no" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/alfieDockLabel"

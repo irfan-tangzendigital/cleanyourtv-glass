@@ -1122,6 +1122,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             default:
                 break;
         }
+        if (GlassProfile.isAlfie(this)) {
+            View dock = findViewById(R.id.alfieDock);
+            if (dock instanceof ViewGroup) AlfieHome.bindDock((ViewGroup) dock, this, true);
+        }
         if (openLiveTvAfterBoot()) return;
         updateGreeting();
         updateRace();
@@ -1432,6 +1436,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 }
                 return true;
             }
+        }
+        if (GlassProfile.isAlfie(this) && AlfieHome.menuOpen(root) && AlfieHome.onMenuKey(event)) {
+            return true;
         }
         if (GlassProfile.isAlfie(this) && AlfieHome.carrying()) {
             if (AlfieHome.onKey(event)) return true;

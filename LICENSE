@@ -25,3 +25,7 @@ SOFTWARE.
 The Outfit typeface in launcher/app/src/main/res/font/outfit.ttf is copyright
 The Outfit Project Authors and licensed under the SIL Open Font License 1.1,
 see launcher/FONT-LICENSE-OFL.txt.
+
+Alfie brand glyphs (launcher/app/src/main/res/drawable/ic_si_*.xml) are path
+data from Simple Icons, https://simpleicons.org, CC0 1.0 Universal; see
+launcher/SIMPLE-ICONS-CC0.txt.

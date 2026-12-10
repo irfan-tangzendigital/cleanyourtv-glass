@@ -115,7 +115,68 @@ public class AlfieScreenshotTest {
         android.widget.ImageView dockIcon = dock.getChildAt(0).findViewById(R.id.alfieDockIcon);
         assertNotNull(dockIcon.getDrawable());
         assertFalse(dockIcon.getDrawable() instanceof android.graphics.drawable.GradientDrawable);
+        assertEquals(R.drawable.ic_si_netflix, AlfieIcons.resFor("com.netflix.ninja"));
+        assertEquals(R.drawable.ic_alfie_generic, AlfieIcons.resFor("com.disney.disneyplus"));
         assertDarkGlyphOnWhite(npBlock.findViewById(R.id.npPlay));
+        c.destroy();
+    }
+
+    @Test
+    public void alfieAllApps() throws Exception {
+        writeWeather();
+        Activity seed = Robolectric.buildActivity(Activity.class).create().get();
+        GlassProfile.set(seed, GlassProfile.ALFIE);
+        seed.getSharedPreferences(AlfieHome.DOCK_PREFS, 0).edit().clear().commit();
+        AlfieHome.savePins(seed, AlfieHome.defaultPins(allApps()));
+        ActivityController<AlfieAppsActivity> c = Robolectric.buildActivity(AlfieAppsActivity.class);
+        AlfieAppsActivity a = c.create().get();
+        AlfieAppsActivity.bind(a, allApps(), AlfieHome.defaultPins(allApps()));
+        View root = a.findViewById(R.id.alfieAppsRoot);
+        capture(root, "alfie-all-apps.png");
+        ViewGroup grid = a.findViewById(R.id.alfieAppsGrid);
+        assertTrue(grid.getChildCount() > 0);
+        ViewGroup firstRow = (ViewGroup) grid.getChildAt(0);
+        assertEquals("Netflix", String.valueOf(
+                ((TextView) firstRow.getChildAt(0).findViewById(R.id.alfieDockLabel)).getText()));
+        assertEquals(View.VISIBLE, firstRow.getChildAt(0).findViewById(R.id.alfieDockPin).getVisibility());
+        boolean zeus = false;
+        for (int r = 0; r < grid.getChildCount(); r++) {
+            ViewGroup row = (ViewGroup) grid.getChildAt(r);
+            for (int i = 0; i < row.getChildCount(); i++) {
+                if ("Zeus".equals(String.valueOf(
+                        ((TextView) row.getChildAt(i).findViewById(R.id.alfieDockLabel)).getText()))) {
+                    zeus = true;
+                    assertEquals(View.GONE, row.getChildAt(i).findViewById(R.id.alfieDockPin).getVisibility());
+                }
+            }
+        }
+        assertTrue("Zeus belongs in All apps", zeus);
+        c.destroy();
+    }
+
+    @Test
+    public void alfieUnpinMenu() throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stampHome(root);
+        fillAlfie(root, a, false);
+        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, W, H);
+        ViewGroup dock = (ViewGroup) a.findViewById(R.id.alfieDock);
+        AlfieHome.showDockMenu(root, dock.getChildAt(0), 0);
+        capture(root, "alfie-unpin-menu.png");
+        assertTrue(AlfieHome.menuOpen(root));
+        View menu = AlfieHome.findMenu(root);
+        assertNotNull(menu);
+        LinearLayout rows = menu.findViewById(R.id.rows);
+        assertEquals(2, rows.getChildCount());
+        assertEquals("Move", String.valueOf(((TextView) rows.getChildAt(0).findViewById(R.id.title)).getText()));
+        assertEquals("Unpin", String.valueOf(((TextView) rows.getChildAt(1).findViewById(R.id.title)).getText()));
+        AlfieHome.dismissMenu(root);
         c.destroy();
     }
 
@@ -271,6 +332,21 @@ public class AlfieScreenshotTest {
         p.setColor(0xFFC45C9A);
         c.drawCircle(36, 36, 22, p);
         return bmp;
+    }
+
+    private static List<String> allApps() {
+        List<String> out = new ArrayList<>();
+        out.add("com.netflix.ninja");
+        out.add("com.google.android.youtube.tv");
+        out.add("com.disney.disneyplus");
+        out.add("com.wbd.stream");
+        out.add("com.amazon.amazonvideo.livingroom");
+        out.add("com.bilibili.bilithv");
+        out.add("com.spotify.tv.android");
+        out.add("com.zeus.browser");
+        out.add("org.telegram.messenger");
+        out.add("com.plexapp.android");
+        return out;
     }
 
     private static List<WatchNext.Item> watchNextItems() {
