@@ -25,7 +25,7 @@
         android:ellipsize="end"
         android:textColor="#FFFFFFFF"
         android:textSize="12sp"
-        android:fontFamily="@string/font_semibold" />
+        android:fontFamily="@font/alfie_light" />
 
     <TextView
         android:id="@+id/alfieItemEpisode"
@@ -37,7 +37,7 @@
         android:ellipsize="end"
         android:textColor="#99FFFFFF"
         android:textSize="10sp"
-        android:fontFamily="@string/font_regular" />
+        android:fontFamily="@font/alfie_light" />
 
     <View
         android:id="@+id/alfieItemProgress"

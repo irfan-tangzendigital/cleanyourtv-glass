@@ -34,7 +34,7 @@
             android:minHeight="32dp"
             android:textColor="#FFFFFFFF"
             android:textSize="28sp"
-            android:fontFamily="@string/font_light"
+            android:fontFamily="@font/alfie_thin"
             android:includeFontPadding="false" />
 
         <TextView
@@ -45,7 +45,7 @@
             android:minHeight="14dp"
             android:textColor="#B3FFFFFF"
             android:textSize="12sp"
-            android:fontFamily="@string/font_regular"
+            android:fontFamily="@font/alfie_light"
             android:includeFontPadding="false" />
 
         <LinearLayout
@@ -80,7 +80,7 @@
             android:minHeight="13dp"
             android:textColor="#B3FFFFFF"
             android:textSize="11sp"
-            android:fontFamily="@string/font_regular"
+            android:fontFamily="@font/alfie_light"
             android:includeFontPadding="false" />
     </LinearLayout>
 </LinearLayout>

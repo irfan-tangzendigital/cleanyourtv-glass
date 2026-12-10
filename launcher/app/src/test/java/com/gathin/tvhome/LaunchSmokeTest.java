@@ -958,6 +958,7 @@ public class LaunchSmokeTest {
         assertNotNull(activity.findViewById(R.id.btnInputs));
         assertNotNull(activity.findViewById(R.id.btnControlCenter));
         assertEquals(View.GONE, activity.findViewById(R.id.greeting).getVisibility());
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.alfieContinue).getVisibility());
         GlassProfile.set(activity, GlassProfile.DEFAULT);
         controller.destroy();
     }

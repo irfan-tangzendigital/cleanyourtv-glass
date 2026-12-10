@@ -100,6 +100,28 @@ public class AlfieScreenshotTest {
         assertTrue("remaining clipped", npBlock.findViewById(R.id.npRemaining).getHeight() > 0);
         assertNotNull(a.findViewById(R.id.btnInputs));
         assertNotNull(a.findViewById(R.id.btnControlCenter));
+        View content = a.findViewById(R.id.homeContent);
+        int pad = Math.round(AlfieHome.PAD_DP * a.getResources().getDisplayMetrics().density);
+        assertEquals(pad, content.getPaddingStart());
+        assertEquals(pad, content.getPaddingTop());
+        c.destroy();
+    }
+
+    @Test
+    public void alfieHomeReorder() throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stampHome(root);
+        fillAlfie(root, a, false);
+        ViewGroup dock = (ViewGroup) a.findViewById(R.id.alfieDock);
+        assertTrue(AlfieHome.pickUpDock(0));
+        assertTrue(AlfieHome.carrying());
+        capture(root, "alfie-home-reorder.png");
+        assertTrue("lifted tile", dock.getChildAt(0).getTranslationY() < 0);
+        AlfieHome.dropDock();
         c.destroy();
     }
 
@@ -150,6 +172,35 @@ public class AlfieScreenshotTest {
         assertEquals("2:18", String.valueOf(((TextView) np.findViewById(R.id.npElapsed)).getText()));
         assertEquals("3:59", String.valueOf(((TextView) np.findViewById(R.id.npRemaining)).getText()));
         assertTrue("clock remaining clipped", np.findViewById(R.id.npRemaining).getHeight() > 0);
+        c.destroy();
+    }
+
+    @Test
+    public void alfieClockIdle() throws Exception {
+        writeWeather();
+        Activity seed = Robolectric.buildActivity(Activity.class).create().get();
+        GlassProfile.set(seed, GlassProfile.ALFIE);
+        ActivityController<ClockActivity> c = Robolectric.buildActivity(ClockActivity.class);
+        ClockActivity a = c.create().get();
+        View root = a.findViewById(android.R.id.content);
+        View content = a.findViewById(R.id.dreamContent);
+        if (content != null) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+        }
+        ClockScene scene = a.scene();
+        scene.bindWeather(stubWeather());
+        scene.bindNowPlaying("", "", null, 0, 0);
+        stamp(root, R.id.dreamClockHour, "17");
+        stamp(root, R.id.dreamClockMinute, "26");
+        stamp(root, R.id.dreamDate, "THU, 10 DEC 2026");
+        capture(root, "alfie-clock-idle.png");
+        View np = a.findViewById(R.id.dreamNowPlayingSlot);
+        assertEquals(View.VISIBLE, np.getVisibility());
+        assertEquals("Nothing playing", String.valueOf(((TextView) np.findViewById(R.id.npTitle)).getText()));
+        assertTrue("idle times hidden",
+                np.findViewById(R.id.npElapsed).getVisibility() != View.VISIBLE
+                        || String.valueOf(((TextView) np.findViewById(R.id.npElapsed)).getText()).isEmpty());
         c.destroy();
     }
 

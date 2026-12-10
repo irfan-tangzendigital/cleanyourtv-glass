@@ -11,11 +11,13 @@ import android.util.AttributeSet;
 import android.view.View;
 
 /**
- * Alfie-only wallpaper. Home: near-black field, faint stars, a glowing bundle of thin
- * blue-white ribbons. Clock: the same dark field with soft leaf-shaped shadows in the
- * top-right and no ribbons. Drawn in code so the APK stays small.
+ * Alfie-only wallpaper. Home and clock: near-black {@code #05070A}. Home adds dim,
+ * desaturated blue-white ribbon bundles (no blue gradient fill). Clock adds soft leaf
+ * shadows in the top-right. Drawn in code so the APK stays small.
  */
 public class AlfieBackdrop extends View {
+
+    static final int BASE = 0xFF05070A;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ribbon = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -60,23 +62,20 @@ public class AlfieBackdrop extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
+        fill.setShader(null);
+        fill.setColor(BASE);
+        canvas.drawRect(0, 0, w, h, fill);
+
         if (clockLeaves) {
-            fill.setShader(new LinearGradient(0, 0, 0, h,
-                    0xFF05070A, 0xFF0A1210, Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, w, h, fill);
-            drawStars(canvas, w, h, 0.4f);
+            drawStars(canvas, w, h, 0.35f);
             drawLeaves(canvas, w, h);
             return;
         }
 
-        fill.setShader(new LinearGradient(0, 0, w * 0.15f, h,
-                new int[]{0xFF04080F, 0xFF071624, 0xFF0A2032},
-                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, 0, w, h, fill);
-        drawStars(canvas, w, h, 1f);
-        drawRibbonBundle(canvas, w, h, h * 0.40f, 0.12f, 0.15f);
-        drawRibbonBundle(canvas, w, h, h * 0.54f, 0.10f, 1.05f);
-        drawRibbonBundle(canvas, w, h, h * 0.67f, 0.08f, 2.1f);
+        drawStars(canvas, w, h, 0.7f);
+        drawRibbonBundle(canvas, w, h, h * 0.42f, 0.10f, 0.15f);
+        drawRibbonBundle(canvas, w, h, h * 0.55f, 0.08f, 1.05f);
+        drawRibbonBundle(canvas, w, h, h * 0.68f, 0.06f, 2.1f);
     }
 
     private void drawStars(Canvas canvas, int w, int h, float alpha) {
@@ -87,7 +86,7 @@ public class AlfieBackdrop extends View {
                 float x = (c + 0.35f + ((r * 17) % 7) * 0.05f) * w / cols;
                 float y = (r + 0.4f + ((c * 13) % 5) * 0.08f) * h / rows;
                 float s = 1.0f + ((c * r + c) % 4);
-                int a = Math.round(0x66 * alpha);
+                int a = Math.round(0x44 * alpha);
                 star.setColor((a << 24) | 0x00FFFFFF);
                 canvas.drawCircle(x, y, s, star);
             }
@@ -125,15 +124,15 @@ public class AlfieBackdrop extends View {
             float phaseS = phase + frac * 0.22f;
             float ampS = amplitude * (1f - Math.abs(frac) * 0.28f);
             sine(w, midY + yOff, ampS, phaseS);
-            float glow = Math.max(10f, h * 0.022f) * (1f - Math.abs(frac) * 0.45f);
+            float glow = Math.max(8f, h * 0.018f) * (1f - Math.abs(frac) * 0.45f);
             ribbon.setShader(null);
-            int ga = Math.max(0x10, Math.round(0x28 * (1f - Math.abs(frac) * 0.5f)));
-            ribbon.setColor((ga << 24) | 0x00A8E7FF);
+            int ga = Math.max(0x08, Math.round(0x14 * (1f - Math.abs(frac) * 0.5f)));
+            ribbon.setColor((ga << 24) | 0x00B8C8D4);
             ribbon.setStrokeWidth(glow);
             canvas.drawPath(wave, ribbon);
-            ribbon.setStrokeWidth(Math.max(1.4f, h * 0.0036f));
+            ribbon.setStrokeWidth(Math.max(1.1f, h * 0.0028f));
             ribbon.setShader(new LinearGradient(0, midY, w, midY,
-                    new int[]{0x00FFFFFF, 0x66D6F4FF, 0xE8F4FCFF, 0xB090D8FF, 0x00A0D0FF},
+                    new int[]{0x00B8C8D4, 0x28C8D4DE, 0x55D0DCE6, 0x3898A8B4, 0x00A0B0B8},
                     new float[]{0f, 0.18f, 0.48f, 0.78f, 1f}, Shader.TileMode.CLAMP));
             canvas.drawPath(wave, ribbon);
         }

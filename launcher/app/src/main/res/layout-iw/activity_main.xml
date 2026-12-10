@@ -456,16 +456,27 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Alfie: 7 equal glass app tiles. GONE on every other TV. Keep in step with layout/activity_main.xml. -->
-        <LinearLayout
-            android:id="@+id/alfieDock"
+        <!-- Alfie: scrolling labelled app row. GONE on every other TV. Keep in step with layout/activity_main.xml. -->
+        <HorizontalScrollView
+            android:id="@+id/alfieDockScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
-            android:orientation="horizontal"
+            android:scrollbars="none"
             android:clipChildren="false"
             android:clipToPadding="false"
-            android:visibility="gone" />
+            android:fillViewport="false"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/alfieDock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:visibility="gone" />
+        </HorizontalScrollView>
 
         <!-- Alfie Continue Watching / recent apps. GONE on every other TV. -->
         <LinearLayout
@@ -482,7 +493,7 @@
                 android:layout_height="wrap_content"
                 android:textColor="#E6FFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@string/font_semibold"
+                android:fontFamily="@font/alfie_light"
                 android:text="@string/alfie_continue" />
 
             <HorizontalScrollView

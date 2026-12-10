@@ -3,35 +3,57 @@ package com.gathin.tvhome;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextClock;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * Alfie profile restyle of the existing Home: left weather + now-playing, 7 dock tiles,
- * Continue Watching from Watch Next (or recent apps). Default TVs never call this.
+ * Alfie profile restyle of the existing Home: left weather + now-playing, scrolling app row,
+ * Continue Watching. Default TVs never call this.
  */
 final class AlfieHome {
 
     static final String DATE_FORMAT = "EEE, d MMM yyyy";
     static final int CONTINUE_MAX = 6;
+    static final int PAD_DP = 28;
     static final String[] SLOT_LABELS = {
             "Netflix", "YouTube", "Disney+", "HBO Max", "Prime Video", "bilibili", "Apps"
     };
     private static final int[] SLOT_COLORS = {
             0xFFE50914, 0xFFFF0000, 0xFF113CCF, 0xFF7B2FBE, 0xFF00A8E1, 0xFFFB7299, 0xFF5AC8FA
     };
+    private static final String DOCK_PREFS = "alfie_dock_order";
+    private static final String DOCK_KEY = "pkgs";
+    private static final String APPS_PKG = "com.android.vending";
+    /** Dark smoky glass: #0E1116 at ~80% alpha, 1dp white ~12%. */
+    static final int GLASS_FILL = 0xCC0E1116;
+    static final int GLASS_STROKE = 0x1FFFFFFF;
+    static final int GLASS_STROKE_FOCUS = 0xE6FFFFFF;
+
+    private static ReorderModel dockMove;
+    private static ViewGroup dockRow;
+    private static float dockDp;
+    private static Context dockCtx;
+    /** The OK-up that ends a long-press must not drop the tile. */
+    private static boolean ignoreOkUp;
 
     private AlfieHome() {
     }
@@ -41,17 +63,30 @@ final class AlfieHome {
         try {
             View backdrop = root.findViewById(R.id.alfieBackdrop);
             if (backdrop != null) backdrop.setVisibility(View.VISIBLE);
+            int pad = Math.round(PAD_DP * activity.getResources().getDisplayMetrics().density);
+            View content = root.findViewById(R.id.homeContent);
+            if (content != null) {
+                content.setPaddingRelative(pad, pad, pad, content.getPaddingBottom());
+            }
+            View left = root.findViewById(R.id.leftBlock);
+            if (left != null && left.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ((ViewGroup.MarginLayoutParams) left.getLayoutParams()).topMargin = 0;
+            }
             TextClock clock = root.findViewById(R.id.clock);
             if (clock != null) {
                 clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 56);
-                clock.setLetterSpacing(-0.03f);
+                clock.setLetterSpacing(-0.04f);
+                clock.setTypeface(font(activity, R.font.alfie_thin));
+                clock.setTextColor(0xE6FFFFFF);
             }
             TextClock date = root.findViewById(R.id.date);
             if (date != null) {
                 date.setFormat12Hour(DATE_FORMAT);
                 date.setFormat24Hour(DATE_FORMAT);
-                date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-                date.setLetterSpacing(0.04f);
+                date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                date.setLetterSpacing(0.06f);
+                date.setTypeface(font(activity, R.font.alfie_light));
+                date.setTextColor(0x99FFFFFF);
             }
             View greeting = root.findViewById(R.id.greeting);
             if (greeting != null) greeting.setVisibility(View.GONE);
@@ -73,10 +108,11 @@ final class AlfieHome {
                     }
                 }
                 if (np != null) {
-                    WeatherCard.frost(np);
-                    bindNowPlaying(np, "—", "", null, 0, 0);
+                    frost(np);
                     if (nowPlaying != null && nowPlaying.isShown()) {
                         syncFrom(nowPlaying, np);
+                    } else {
+                        bindNowPlayingIdle(np);
                     }
                     wireTransport(np, nowPlaying);
                 }
@@ -90,6 +126,27 @@ final class AlfieHome {
         }
     }
 
+    static Typeface font(Context ctx, int id) {
+        try {
+            return ctx.getResources().getFont(id);
+        } catch (RuntimeException e) {
+            return Typeface.SANS_SERIF;
+        }
+    }
+
+    static void frost(View card) {
+        if (card == null) return;
+        try {
+            float dp = card.getResources().getDisplayMetrics().density;
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(20 * dp);
+            bg.setColor(GLASS_FILL);
+            bg.setStroke(Math.max(1, Math.round(dp)), GLASS_STROKE);
+            card.setBackground(bg);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     static void bindWeather(View card, Context ctx) {
         bindWeather(card, ctx, Widgets.cachedWeather(ctx));
     }
@@ -98,7 +155,7 @@ final class AlfieHome {
         if (card == null || ctx == null) return;
         try {
             WeatherCard.lockFocus(card);
-            WeatherCard.frost(card);
+            frost(card);
             card.setVisibility(View.VISIBLE);
             String place;
             try {
@@ -138,7 +195,7 @@ final class AlfieHome {
         if (card == null) return;
         try {
             WeatherCard.lockFocus(card);
-            WeatherCard.frost(card);
+            frost(card);
             card.setVisibility(View.VISIBLE);
             TextView placeView = card.findViewById(R.id.wxPlace);
             TextView cond = card.findViewById(R.id.wxCondition);
@@ -190,7 +247,7 @@ final class AlfieHome {
         if (row == null) return;
         try {
             WeatherCard.lockFocus(row);
-            WeatherCard.frost(row);
+            frost(row);
             row.setVisibility(View.VISIBLE);
             row.removeAllViews();
             Context ctx = row.getContext();
@@ -209,6 +266,7 @@ final class AlfieHome {
                 hour.setText(h == null ? "—" : hourLabel(h.label));
                 hour.setTextColor(0x99FFFFFF);
                 hour.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                hour.setTypeface(font(ctx, R.font.alfie_light));
                 hour.setIncludeFontPadding(false);
                 ImageView icon = new ImageView(ctx);
                 int s = Math.round(18 * dp);
@@ -221,6 +279,7 @@ final class AlfieHome {
                 temp.setText(h == null ? "—" : h.tempC + "°");
                 temp.setTextColor(0xE6FFFFFF);
                 temp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                temp.setTypeface(font(ctx, R.font.alfie_light));
                 temp.setIncludeFontPadding(false);
                 LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -240,43 +299,100 @@ final class AlfieHome {
         return label;
     }
 
-    static void bindNowPlaying(View card, String title, String artist, Bitmap art, long pos, long dur) {
+    static void bindNowPlayingIdle(View card) {
         if (card == null) return;
+        frost(card);
         card.setVisibility(View.VISIBLE);
-        WeatherCard.frost(card);
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
         strip.show();
+        String idle;
+        try {
+            idle = card.getResources().getString(R.string.alfie_idle);
+        } catch (RuntimeException e) {
+            idle = "Nothing playing";
+        }
+        strip.setText(idle, "");
+        strip.setArt(null);
+        TextView elapsed = card.findViewById(R.id.npElapsed);
+        TextView remain = card.findViewById(R.id.npRemaining);
+        if (elapsed != null) {
+            elapsed.setText("");
+            elapsed.setVisibility(View.INVISIBLE);
+        }
+        if (remain != null) {
+            remain.setText("");
+            remain.setVisibility(View.INVISIBLE);
+        }
+        if (strip.ribbon != null) strip.ribbon.setProgress(-1f);
+        View controls = card.findViewById(R.id.npControls);
+        if (controls != null) {
+            controls.setVisibility(View.VISIBLE);
+            controls.setAlpha(0.35f);
+        }
+        View heart = card.findViewById(R.id.npHeart);
+        if (heart != null) {
+            heart.setVisibility(View.VISIBLE);
+            heart.setAlpha(0.35f);
+        }
+        View shuffle = card.findViewById(R.id.npShuffle);
+        if (shuffle != null) shuffle.setAlpha(0.35f);
+        View repeat = card.findViewById(R.id.npRepeat);
+        if (repeat != null) repeat.setAlpha(0.35f);
+    }
+
+    static void bindNowPlaying(View card, String title, String artist, Bitmap art, long pos, long dur) {
+        if (card == null) return;
         boolean empty = title == null || title.isEmpty() || "—".equals(title);
-        strip.setText(empty ? "—" : title, artist == null ? "" : artist);
+        if (empty) {
+            bindNowPlayingIdle(card);
+            return;
+        }
+        card.setVisibility(View.VISIBLE);
+        frost(card);
+        NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
+        strip.show();
+        strip.setText(title, artist == null ? "" : artist);
         strip.setArt(art);
+        TextView elapsed = card.findViewById(R.id.npElapsed);
+        TextView remain = card.findViewById(R.id.npRemaining);
+        if (elapsed != null) elapsed.setVisibility(View.VISIBLE);
+        if (remain != null) remain.setVisibility(View.VISIBLE);
         if (dur > 0) strip.setProgress(pos, dur);
         else {
             strip.setProgress(0, 1);
-            TextView elapsed = card.findViewById(R.id.npElapsed);
-            TextView remain = card.findViewById(R.id.npRemaining);
             if (elapsed != null) elapsed.setText("0:00");
             if (remain != null) remain.setText("0:00");
         }
-        TextView remain = card.findViewById(R.id.npRemaining);
         if (remain != null) {
-            remain.setVisibility(View.VISIBLE);
+            remain.setTextColor(0xB3FFFFFF);
             remain.bringToFront();
-            remain.setTextColor(0xFFFFFFFF);
         }
         View controls = card.findViewById(R.id.npControls);
-        if (controls != null) controls.setVisibility(View.VISIBLE);
+        if (controls != null) {
+            controls.setVisibility(View.VISIBLE);
+            controls.setAlpha(1f);
+        }
         View heart = card.findViewById(R.id.npHeart);
-        if (heart != null) heart.setVisibility(View.VISIBLE);
+        if (heart != null) {
+            heart.setVisibility(View.VISIBLE);
+            heart.setAlpha(1f);
+        }
         View shuffle = card.findViewById(R.id.npShuffle);
-        if (shuffle != null) shuffle.setVisibility(View.VISIBLE);
+        if (shuffle != null) shuffle.setAlpha(1f);
         View repeat = card.findViewById(R.id.npRepeat);
-        if (repeat != null) repeat.setVisibility(View.VISIBLE);
+        if (repeat != null) repeat.setAlpha(1f);
     }
 
     static void syncFrom(NowPlaying nowPlaying, View card) {
-        if (nowPlaying == null || card == null || !nowPlaying.isShown()) return;
+        if (nowPlaying == null || card == null || !nowPlaying.isShown()) {
+            bindNowPlayingIdle(card);
+            return;
+        }
         View block = nowPlaying.homeBlock();
-        if (block == null) return;
+        if (block == null) {
+            bindNowPlayingIdle(card);
+            return;
+        }
         TextView t = block.findViewById(R.id.npTitle);
         TextView a = block.findViewById(R.id.npArtist);
         ImageView src = block.findViewById(R.id.npArt);
@@ -284,7 +400,7 @@ final class AlfieHome {
         if (src != null && src.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
             bmp = ((android.graphics.drawable.BitmapDrawable) src.getDrawable()).getBitmap();
         }
-        String title = t == null ? "—" : String.valueOf(t.getText());
+        String title = t == null ? "" : String.valueOf(t.getText());
         String artist = a == null ? "" : String.valueOf(a.getText());
         bindNowPlaying(card, title, artist, bmp, 0, 0);
     }
@@ -303,75 +419,286 @@ final class AlfieHome {
         bindDock(row, ctx, true);
     }
 
-    /** requireInstalled false: screenshot/demo of all 7 slots with labels (no fake movie posters). */
+    /**
+     * requireInstalled false: screenshot/demo of the 7 mock tiles with labels.
+     * true: every launchable app, 7 mock slots first, Apps last, saved order restored.
+     */
     static void bindDock(ViewGroup row, Context ctx, boolean requireInstalled) {
         if (row == null || ctx == null) return;
         try {
-            row.removeAllViews();
-            LayoutInflater inf = LayoutInflater.from(ctx);
-            float dp = ctx.getResources().getDisplayMetrics().density;
-            int shown = 0;
-            View first = null;
-            for (int i = 0; i < GlassProfile.DOCK_SLOTS.length; i++) {
-                String pkg = firstInstalled(ctx, GlassProfile.DOCK_SLOTS[i]);
-                if (pkg == null && requireInstalled) continue;
-                View tile = inf.inflate(R.layout.item_alfie_dock, row, false);
-                float screen = ctx.getResources().getDisplayMetrics().widthPixels;
-                int gap = Math.round(10 * dp);
-                int side = Math.round(56 * dp);
-                int tw = Math.max(Math.round(120 * dp),
-                        (int) ((screen - side * 2 - gap * 6) / 7f));
-                ViewGroup.LayoutParams tlp = tile.getLayoutParams();
-                if (tlp == null) {
-                    tlp = new LinearLayout.LayoutParams(tw, ViewGroup.LayoutParams.WRAP_CONTENT);
-                } else {
-                    tlp.width = tw;
-                }
-                tile.setLayoutParams(tlp);
-                TextView label = tile.findViewById(R.id.alfieDockLabel);
-                ImageView icon = tile.findViewById(R.id.alfieDockIcon);
-                if (label != null) {
-                    label.setText(SLOT_LABELS[i]);
-                    label.setVisibility(View.VISIBLE);
-                    label.setTextColor(0xFFFFFFFF);
-                }
-                Drawable d = appIcon(ctx, pkg);
-                if (icon != null) {
-                    if (d != null) icon.setImageDrawable(d);
-                    else icon.setImageDrawable(swatch(SLOT_COLORS[i], dp));
-                }
-                glowTile(tile, false, dp);
-                tile.setOnFocusChangeListener((v, has) -> glowTile(v, has, dp));
-                final String launch = pkg;
-                tile.setOnClickListener(v -> openPkg(ctx, launch));
-                row.addView(tile);
-                if (first == null) first = tile;
-                shown++;
-            }
-            if (shown == 0) {
+            dockMove = null;
+            ignoreOkUp = false;
+            dockRow = row;
+            dockCtx = ctx;
+            dockDp = ctx.getResources().getDisplayMetrics().density;
+            List<String> keys = requireInstalled ? orderedPackages(ctx) : stubPackages();
+            paintDock(row, ctx, keys, -1);
+            View scroll = parentScroll(row);
+            if (keys.isEmpty()) {
                 row.setVisibility(View.GONE);
+                if (scroll != null) scroll.setVisibility(View.GONE);
                 return;
             }
-            View last = row.getChildAt(row.getChildCount() - 1);
-            if (last != null && last.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-                ((ViewGroup.MarginLayoutParams) last.getLayoutParams()).setMarginEnd(0);
-            }
             row.setVisibility(View.VISIBLE);
-            if (first != null) first.requestFocus();
-            if (first != null) glowTile(first, true, dp);
+            if (scroll != null) scroll.setVisibility(View.VISIBLE);
         } catch (RuntimeException e) {
             row.setVisibility(View.GONE);
         }
+    }
+
+    private static List<String> stubPackages() {
+        List<String> keys = new ArrayList<>();
+        for (int i = 0; i < GlassProfile.DOCK_SLOTS.length; i++) {
+            keys.add(GlassProfile.DOCK_SLOTS[i][0]);
+        }
+        return keys;
+    }
+
+    static List<String> defaultPackages(Context ctx) {
+        List<String> installed = WatchNext.launchablePackages(ctx);
+        List<String> first = new ArrayList<>();
+        List<String> rest = new ArrayList<>(installed);
+        for (int i = 0; i < GlassProfile.DOCK_SLOTS.length - 1; i++) {
+            String pkg = firstInstalled(ctx, GlassProfile.DOCK_SLOTS[i]);
+            if (pkg == null) continue;
+            if (!first.contains(pkg)) first.add(pkg);
+            rest.remove(pkg);
+        }
+        rest.remove(APPS_PKG);
+        first.addAll(rest);
+        if (GlassProfile.installed(ctx.getPackageManager(), APPS_PKG) || installed.contains(APPS_PKG)) {
+            first.add(APPS_PKG);
+        }
+        return first;
+    }
+
+    static List<String> orderedPackages(Context ctx) {
+        return ReorderModel.restore(loadOrder(ctx), defaultPackages(ctx));
+    }
+
+    private static void paintDock(ViewGroup row, Context ctx, List<String> keys, int lifted) {
+        row.removeAllViews();
+        LayoutInflater inf = LayoutInflater.from(ctx);
+        float dp = ctx.getResources().getDisplayMetrics().density;
+        float screen = ctx.getResources().getDisplayMetrics().widthPixels;
+        int gap = Math.round(10 * dp);
+        int side = Math.round(PAD_DP * dp);
+        int tw = Math.max(Math.round(120 * dp),
+                (int) ((screen - side * 2 - gap * 6) / 7f));
+        View first = null;
+        for (int i = 0; i < keys.size(); i++) {
+            String pkg = keys.get(i);
+            View tile = inf.inflate(R.layout.item_alfie_dock, row, false);
+            ViewGroup.LayoutParams tlp = tile.getLayoutParams();
+            if (tlp == null) {
+                tlp = new LinearLayout.LayoutParams(tw, ViewGroup.LayoutParams.WRAP_CONTENT);
+            } else {
+                tlp.width = tw;
+            }
+            tile.setLayoutParams(tlp);
+            tile.setTag(pkg);
+            TextView label = tile.findViewById(R.id.alfieDockLabel);
+            ImageView icon = tile.findViewById(R.id.alfieDockIcon);
+            int slot = slotIndex(pkg);
+            if (label != null) {
+                label.setText(tileLabel(ctx, pkg, slot));
+                label.setVisibility(View.VISIBLE);
+                label.setTextColor(0xCCFFFFFF);
+                label.setTypeface(font(ctx, R.font.alfie_light));
+            }
+            Drawable d = appIcon(ctx, pkg);
+            if (icon != null) {
+                if (d != null) icon.setImageDrawable(d);
+                else icon.setImageDrawable(swatch(SLOT_COLORS[Math.max(0, slot)] , dp));
+            }
+            boolean on = i == lifted || (lifted < 0 && i == 0);
+            glowTile(tile, on, dp);
+            liftTile(tile, i == lifted, dp);
+            tile.setOnFocusChangeListener((v, has) -> {
+                if (dockMove != null && dockMove.carrying()) return;
+                glowTile(v, has, dp);
+                if (has) {
+                    View scroll = parentScroll(row);
+                    if (scroll instanceof HorizontalScrollView) {
+                        int left = v.getLeft() - Math.round(24 * dp);
+                        ((HorizontalScrollView) scroll).smoothScrollTo(Math.max(0, left), 0);
+                    }
+                }
+            });
+            final String launch = pkg;
+            tile.setOnClickListener(v -> {
+                if (dockMove != null && dockMove.carrying()) {
+                    dropDock();
+                    return;
+                }
+                openPkg(ctx, launch);
+            });
+            tile.setLongClickable(true);
+            final int index = i;
+            tile.setOnLongClickListener(v -> {
+                pickUpDock(index);
+                return true;
+            });
+            row.addView(tile);
+            if (first == null) first = tile;
+        }
+        if (row.getChildCount() == 0) return;
+        View last = row.getChildAt(row.getChildCount() - 1);
+        if (last != null && last.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ((ViewGroup.MarginLayoutParams) last.getLayoutParams()).setMarginEnd(0);
+        }
+        if (lifted >= 0 && lifted < row.getChildCount()) {
+            row.getChildAt(lifted).requestFocus();
+        } else if (first != null) {
+            first.requestFocus();
+            glowTile(first, true, dp);
+        }
+    }
+
+    static boolean pickUpDock(int index) {
+        if (dockRow == null || dockCtx == null) return false;
+        List<String> keys = packagesOf(dockRow);
+        if (index < 0 || index >= keys.size()) return false;
+        dockMove = new ReorderModel(keys, keys.size(), false, true);
+        if (!dockMove.pickUp(index)) return false;
+        ignoreOkUp = true;
+        paintDock(dockRow, dockCtx, dockMove.keys(), index);
+        return true;
+    }
+
+    static boolean carrying() {
+        return dockMove != null && dockMove.carrying();
+    }
+
+    /** Long-press reorder: L/R move, OK or Back drop and save. True when consumed. */
+    static boolean onKey(KeyEvent event) {
+        if (dockMove == null || !dockMove.carrying() || event == null) return false;
+        int code = event.getKeyCode();
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        boolean ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+                || code == KeyEvent.KEYCODE_NUMPAD_ENTER;
+        boolean back = code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE;
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (down) {
+                int dir = code == KeyEvent.KEYCODE_DPAD_LEFT ? ReorderModel.LEFT : ReorderModel.RIGHT;
+                int to = dockMove.nudge(dir);
+                paintDock(dockRow, dockCtx, dockMove.keys(), to);
+            }
+            return true;
+        }
+        if (ok) {
+            if (down) {
+                if (!ignoreOkUp) dropDock();
+            } else {
+                ignoreOkUp = false;
+            }
+            return true;
+        }
+        if (back) {
+            if (down) dropDock();
+            return true;
+        }
+        return false;
+    }
+
+    static void dropDock() {
+        if (dockMove == null) return;
+        List<String> keys = new ArrayList<>(dockMove.keys());
+        dockMove.drop();
+        dockMove = null;
+        ignoreOkUp = false;
+        if (dockCtx != null) saveOrder(dockCtx, keys);
+        if (dockRow != null && dockCtx != null) {
+            paintDock(dockRow, dockCtx, keys, -1);
+        }
+    }
+
+    static List<String> packagesOf(ViewGroup row) {
+        List<String> out = new ArrayList<>();
+        if (row == null) return out;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            Object tag = row.getChildAt(i).getTag();
+            if (tag instanceof String) out.add((String) tag);
+        }
+        return out;
+    }
+
+    private static void liftTile(View tile, boolean on, float dp) {
+        tile.setTranslationY(on ? -16 * dp : 0f);
+        tile.setScaleX(on ? 1.12f : 1f);
+        tile.setScaleY(on ? 1.12f : 1f);
+        glowTile(tile, on, dp);
+    }
+
+    private static View parentScroll(View row) {
+        android.view.ViewParent p = row.getParent();
+        return p instanceof HorizontalScrollView ? (View) p : null;
+    }
+
+    private static int slotIndex(String pkg) {
+        if (pkg == null) return 0;
+        for (int i = 0; i < GlassProfile.DOCK_SLOTS.length; i++) {
+            for (String p : GlassProfile.DOCK_SLOTS[i]) {
+                if (pkg.equals(p)) return i;
+            }
+        }
+        return SLOT_COLORS.length - 1;
+    }
+
+    private static String tileLabel(Context ctx, String pkg, int slot) {
+        if (slot >= 0 && slot < SLOT_LABELS.length && isSlotPkg(pkg, slot)) {
+            return SLOT_LABELS[slot];
+        }
+        try {
+            CharSequence name = ctx.getPackageManager().getApplicationLabel(
+                    ctx.getPackageManager().getApplicationInfo(pkg, 0));
+            if (name != null && name.length() > 0) return name.toString();
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+        }
+        return SLOT_LABELS[Math.max(0, Math.min(slot, SLOT_LABELS.length - 1))];
+    }
+
+    private static boolean isSlotPkg(String pkg, int slot) {
+        for (String p : GlassProfile.DOCK_SLOTS[slot]) {
+            if (p.equals(pkg)) return true;
+        }
+        return false;
+    }
+
+    private static List<String> loadOrder(Context ctx) {
+        List<String> out = new ArrayList<>();
+        try {
+            String raw = ctx.getSharedPreferences(DOCK_PREFS, Context.MODE_PRIVATE)
+                    .getString(DOCK_KEY, "");
+            if (raw == null || raw.isEmpty()) return out;
+            for (String p : raw.split(",")) {
+                if (!p.isEmpty() && !out.contains(p)) out.add(p);
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return out;
+    }
+
+    static void saveOrder(Context ctx, List<String> keys) {
+        if (ctx == null || keys == null) return;
+        StringBuilder sb = new StringBuilder();
+        for (String k : keys) {
+            if (k == null || k.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append(k);
+        }
+        ctx.getSharedPreferences(DOCK_PREFS, Context.MODE_PRIVATE).edit()
+                .putString(DOCK_KEY, sb.toString()).apply();
     }
 
     private static void glowTile(View tile, boolean on, float dp) {
         View card = tile.findViewById(R.id.alfieDockCard);
         if (card == null) card = tile;
         GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(18 * dp);
-        g.setColor(on ? 0x38FFFFFF : 0x22FFFFFF);
+        g.setCornerRadius(16 * dp);
+        g.setColor(GLASS_FILL);
         int stroke = on ? Math.max(3, Math.round(3 * dp)) : Math.max(1, Math.round(dp));
-        g.setStroke(stroke, on ? 0xFFFFFFFF : 0x55FFFFFF);
+        g.setStroke(stroke, on ? GLASS_STROKE_FOCUS : GLASS_STROKE);
         card.setBackground(g);
     }
 
@@ -397,17 +724,18 @@ final class AlfieHome {
                 return;
             }
             track.removeAllViews();
-            if (items == null || items.isEmpty()) {
-                row.setVisibility(View.GONE);
-                return;
+            java.util.List<WatchNext.Item> list = items;
+            if (list == null || list.isEmpty()) {
+                list = WatchNext.load(ctx, CONTINUE_MAX);
             }
-            boolean watch = !items.get(0).recentApp;
+            if (list == null) list = new java.util.ArrayList<>();
+            int path = continuePath(list);
             if (title != null) {
-                title.setText(watch ? R.string.alfie_continue : R.string.alfie_recent);
+                title.setText(path == WatchNext.WATCH_NEXT ? R.string.alfie_continue : R.string.alfie_recent);
             }
             LayoutInflater inf = LayoutInflater.from(ctx);
             float dp = ctx.getResources().getDisplayMetrics().density;
-            for (WatchNext.Item item : items) {
+            for (WatchNext.Item item : list) {
                 View card = inf.inflate(R.layout.item_alfie_continue, track, false);
                 TextView name = card.findViewById(R.id.alfieItemTitle);
                 TextView episode = card.findViewById(R.id.alfieItemEpisode);
@@ -415,11 +743,7 @@ final class AlfieHome {
                 View bar = card.findViewById(R.id.alfieItemProgress);
                 if (name != null) name.setText(item.title);
                 if (episode != null) {
-                    if (item.episode == null || item.episode.isEmpty()) {
-                        episode.setText(item.recentApp ? " " : " ");
-                    } else {
-                        episode.setText(item.episode);
-                    }
+                    episode.setText(item.episode == null || item.episode.isEmpty() ? " " : item.episode);
                 }
                 if (poster != null) {
                     boolean drawn = false;
@@ -439,7 +763,7 @@ final class AlfieHome {
                         }
                     }
                 }
-                WeatherCard.frost(card);
+                frost(card);
                 if (bar != null) {
                     float p = item.progress();
                     if (p < 0f) {
@@ -457,7 +781,7 @@ final class AlfieHome {
             }
             row.setVisibility(View.VISIBLE);
         } catch (RuntimeException e) {
-            row.setVisibility(View.GONE);
+            row.setVisibility(View.VISIBLE);
         }
     }
 
@@ -518,7 +842,7 @@ final class AlfieHome {
         }
     }
 
-    /** Existing Glass top-right icons (inputs, wifi, reorder, control centre, settings). No mock row. */
+    /** Existing Glass top-right icons. No mock row. */
     private static void styleTopButtons(View root) {
         View group = root.findViewById(R.id.topButtons);
         if (!(group instanceof ViewGroup)) return;
@@ -529,8 +853,8 @@ final class AlfieHome {
             if (b.getVisibility() != View.VISIBLE) continue;
             GradientDrawable g = new GradientDrawable();
             g.setShape(GradientDrawable.OVAL);
-            g.setColor(0x22FFFFFF);
-            g.setStroke(Math.max(1, Math.round(dp)), 0x66FFFFFF);
+            g.setColor(GLASS_FILL);
+            g.setStroke(Math.max(1, Math.round(dp)), GLASS_STROKE);
             b.setBackground(g);
         }
     }

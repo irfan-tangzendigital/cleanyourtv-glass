@@ -121,9 +121,15 @@ final class ClockScene {
                 if (!alfie) strip.hideControls();
                 strip.roundArt(12f * root.getResources().getDisplayMetrics().density);
                 WeatherCard.lockFocus(inner);
-                WeatherCard.frost(inner);
-                strip.hide();
-                nowPlayingSlot.setVisibility(View.GONE);
+                if (alfie) {
+                    AlfieHome.frost(inner);
+                    AlfieHome.bindNowPlayingIdle(inner);
+                    nowPlayingSlot.setVisibility(View.VISIBLE);
+                } else {
+                    WeatherCard.frost(inner);
+                    strip.hide();
+                    nowPlayingSlot.setVisibility(View.GONE);
+                }
             } catch (RuntimeException ignored) {
             }
         }
@@ -138,7 +144,8 @@ final class ClockScene {
         try {
             if (weatherRow != null) {
                 WeatherCard.lockFocus(weatherRow);
-                WeatherCard.frost(weatherRow);
+                if (alfie) AlfieHome.frost(weatherRow);
+                else WeatherCard.frost(weatherRow);
             }
             if (prayerRow != null) {
                 WeatherCard.lockFocus(prayerRow);
@@ -186,6 +193,13 @@ final class ClockScene {
     /** Test and bind path: show the shared now-playing row. Hidden when title is empty. */
     void bindNowPlaying(String title, String artist, Bitmap art, long pos, long dur) {
         if (nowPlaying == null || nowPlayingSlot == null) return;
+        if (alfie) {
+            AlfieHome.bindNowPlaying(nowPlaying.root, title, artist, art, pos, dur);
+            nowPlayingSlot.setVisibility(View.VISIBLE);
+            nowPlaying.setMarqueeEnabled(live && title != null && !title.isEmpty());
+            if (content != null) content.post(this::placeClock);
+            return;
+        }
         if (title == null || title.isEmpty()) {
             hideNowPlaying();
             return;
@@ -196,16 +210,17 @@ final class ClockScene {
         nowPlaying.setArt(art);
         nowPlaying.setProgress(pos, dur);
         nowPlaying.setMarqueeEnabled(live);
-        if (alfie && nowPlaying.remaining != null) {
-            nowPlaying.remaining.setVisibility(View.VISIBLE);
-            nowPlaying.remaining.setTextColor(0xFFFFFFFF);
-            nowPlaying.remaining.bringToFront();
-        }
         sizeNowPlayingToCards();
         content.post(this::placeClock);
     }
 
     void hideNowPlaying() {
+        if (alfie && nowPlaying != null) {
+            AlfieHome.bindNowPlayingIdle(nowPlaying.root);
+            if (nowPlayingSlot != null) nowPlayingSlot.setVisibility(View.VISIBLE);
+            if (content != null) content.post(this::placeClock);
+            return;
+        }
         if (nowPlaying != null) nowPlaying.hide();
         if (nowPlayingSlot != null) nowPlayingSlot.setVisibility(View.GONE);
         if (content != null) content.post(this::placeClock);
@@ -523,10 +538,21 @@ final class ClockScene {
      */
     static void paintDigits(View root) {
         if (root == null) return;
+        boolean alfieDigits = root.findViewById(R.id.dreamAlfie) != null;
+        android.graphics.Typeface thin = null;
+        android.graphics.Typeface light = null;
+        if (alfieDigits) {
+            try {
+                thin = root.getResources().getFont(R.font.alfie_thin);
+                light = root.getResources().getFont(R.font.alfie_light);
+            } catch (RuntimeException ignored) {
+            }
+        }
         TextView clock = root.findViewById(R.id.dreamClock);
         if (clock != null) {
             clock.setTextColor(DIGIT_FILL);
             clock.setShadowLayer(0f, 0f, 0f, 0);
+            if (thin != null) clock.setTypeface(thin);
         }
         TextView shadow = root.findViewById(R.id.dreamClockShadow);
         if (shadow != null) {
@@ -537,11 +563,15 @@ final class ClockScene {
         if (hour != null) {
             hour.setTextColor(DIGIT_FILL);
             hour.setShadowLayer(0f, 0f, 0f, 0);
+            if (thin != null) hour.setTypeface(thin);
         }
         TextView minute = root.findViewById(R.id.dreamClockMinute);
         if (minute != null) {
             minute.setTextColor(DIGIT_FILL);
             minute.setShadowLayer(0f, 0f, 0f, 0);
+            if (thin != null) minute.setTypeface(thin);
         }
+        TextView date = root.findViewById(R.id.dreamDate);
+        if (date != null && light != null) date.setTypeface(light);
     }
 }

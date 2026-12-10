@@ -29,6 +29,7 @@
     <string name="alfie_now_playing" translatable="false">Now Playing</string>
     <string name="alfie_continue" translatable="false">Continue Watching</string>
     <string name="alfie_recent" translatable="false">Recent apps</string>
+    <string name="alfie_idle" translatable="false">Nothing playing</string>
     <string name="alfie_see_all" translatable="false">See All</string>
     <string name="shamsi_month_farvardin">Farvardin</string>
     <string name="shamsi_month_ordibehesht">Ordibehesht</string>

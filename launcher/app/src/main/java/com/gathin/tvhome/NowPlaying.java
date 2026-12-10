@@ -671,6 +671,10 @@ final class NowPlaying {
         trackKey = "";
         artGeneration++;
         if (hadFocus && !host.stripHasFocus()) host.focusDock();
+        if (GlassProfile.isAlfie(activity)) {
+            View np = activity.findViewById(R.id.npBlockAlfie);
+            if (np != null) AlfieHome.bindNowPlayingIdle(np);
+        }
     }
 
     // ---- focus -----------------------------------------------------------------------------------

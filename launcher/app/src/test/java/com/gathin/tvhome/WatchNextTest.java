@@ -1,16 +1,23 @@
 package com.gathin.tvhome;
 
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.annotation.Config;
+
+import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-/** Continue Watching path: Watch Next programs, else recent apps Home opened, else hide. */
+/** Continue Watching path: Watch Next, else LastOpened, else installed apps. */
+@RunWith(org.robolectric.RobolectricTestRunner.class)
+@Config(sdk = 30)
 public class WatchNextTest {
 
     @Test
-    public void pathPrefersWatchNextThenRecentThenEmpty() {
+    public void pathPrefersWatchNextThenRecentThenInstalled() {
         assertEquals(WatchNext.WATCH_NEXT, WatchNext.path(true, 3, 2));
         assertEquals(WatchNext.WATCH_NEXT, WatchNext.path(true, 1, 0));
         assertEquals(WatchNext.RECENT, WatchNext.path(true, 0, 4));
@@ -18,6 +25,19 @@ public class WatchNextTest {
         assertEquals(WatchNext.EMPTY, WatchNext.path(true, 0, 0));
         assertEquals(WatchNext.EMPTY, WatchNext.path(false, 0, 0));
         assertEquals(WatchNext.EMPTY, WatchNext.path(false, 2, 0));
+        assertEquals(WatchNext.WATCH_NEXT, WatchNext.path(2, 1, 5));
+        assertEquals(WatchNext.RECENT, WatchNext.path(0, 4, 5));
+        assertEquals(WatchNext.INSTALLED, WatchNext.path(0, 0, 3));
+        assertEquals(WatchNext.EMPTY, WatchNext.path(0, 0, 0));
+    }
+
+    @Test
+    public void glassCwLogNamesSourceAndWatchNextStatus() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        WatchNext.load(ctx, 6);
+        assertTrue(WatchNext.lastLog, WatchNext.lastLog.contains("source="));
+        assertTrue(WatchNext.lastLog, WatchNext.lastLog.contains(" n="));
+        assertTrue(WatchNext.lastLog, WatchNext.lastLog.contains("watchNext="));
     }
 
     @Test
@@ -39,5 +59,17 @@ public class WatchNextTest {
         WatchNext.Item item = new WatchNext.Item("t", "", "", null, "pkg", 0, 0, false);
         assertNull(WatchNext.poster(item));
         assertNull(WatchNext.poster(null));
+    }
+
+    @Test
+    public void dockOrderPersistsAndRestoreDropsUninstalled() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        List<String> saved = Arrays.asList("com.netflix.ninja", "gone.app", "com.android.vending");
+        AlfieHome.saveOrder(ctx, saved);
+        String raw = ctx.getSharedPreferences("alfie_dock_order", 0).getString("pkgs", "");
+        assertEquals("com.netflix.ninja,gone.app,com.android.vending", raw);
+        List<String> installed = Arrays.asList("com.android.vending", "com.netflix.ninja", "new.app");
+        assertEquals(Arrays.asList("com.netflix.ninja", "com.android.vending", "new.app"),
+                ReorderModel.restore(saved, installed));
     }
 }

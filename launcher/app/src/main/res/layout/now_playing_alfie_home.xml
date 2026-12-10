@@ -54,7 +54,7 @@
                 android:layout_marginTop="4dp"
                 android:singleLine="true"
                 android:textSize="16sp"
-                android:fontFamily="@string/font_semibold" />
+                android:fontFamily="@font/alfie_light" />
 
             <TextView
                 android:id="@+id/npArtist"

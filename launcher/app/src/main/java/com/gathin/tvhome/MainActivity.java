@@ -1424,6 +1424,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 return true;
             }
         }
+        if (GlassProfile.isAlfie(this) && AlfieHome.carrying()) {
+            if (AlfieHome.onKey(event)) return true;
+        }
         if (!reordering) return super.dispatchKeyEvent(event);
         if (dockEditing) return dispatchDockEdit(event);
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
@@ -1882,6 +1885,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     private void applySideInsets() {
         View content = findViewById(R.id.homeContent);
+        if (GlassProfile.isAlfie(this)) {
+            int pad = Math.round(AlfieHome.PAD_DP * getResources().getDisplayMetrics().density);
+            if (content.getPaddingStart() != pad || content.getPaddingEnd() != pad
+                    || content.getPaddingTop() != pad) {
+                content.setPaddingRelative(pad, pad, pad, content.getPaddingBottom());
+            }
+            return;
+        }
         int side = HomeLayout.gridPaddingSidePx(content.getPaddingStart(),
                 getResources().getDisplayMetrics().widthPixels);
         if (content.getPaddingStart() != side || content.getPaddingEnd() != side) {

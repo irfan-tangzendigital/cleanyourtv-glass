@@ -3,25 +3,34 @@ package com.gathin.tvhome;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.database.Cursor;
 import android.media.tv.TvContract;
 import android.net.Uri;
+import android.util.Log;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Continue Watching for the alfie profile. Prefers Android TV Watch Next rows (Netflix/YouTube
  * publish them). If the TV denies EPG access or the table is empty, uses apps Home actually
- * opened ({@link LastOpened}). Never invents posters.
+ * opened ({@link LastOpened}). If that is empty too, uses installed launchable apps so the row
+ * is never missing. Never invents posters.
  */
 final class WatchNext {
 
-    static final int WATCH_NEXT = 1, RECENT = 2, EMPTY = 0;
+    static final int WATCH_NEXT = 1, RECENT = 2, INSTALLED = 3, EMPTY = 0;
+    static final String TAG = "GlassCW";
 
     static final String PERMISSION_EPG = "com.android.providers.tv.permission.READ_EPG_DATA";
     static final String PERMISSION_WATCHED = "com.android.providers.tv.permission.ACCESS_WATCHED_PROGRAMS";
     static final String PERMISSION_LISTINGS = "android.permission.READ_TV_LISTINGS";
+
+    /** Last GlassCW line, for tests. */
+    static String lastLog = "";
 
     static final class Item {
         final String title;
@@ -54,6 +63,15 @@ final class WatchNext {
     }
 
     /** Which row to show. JVM tests need no ContentResolver. */
+    static int path(int programCount, int recentCount, int installedCount) {
+        if (programCount > 0) return WATCH_NEXT;
+        if (recentCount > 0) return RECENT;
+        if (installedCount > 0) return INSTALLED;
+        return EMPTY;
+    }
+
+    /** @deprecated tests that still pass the old canRead flag. */
+    @Deprecated
     static int path(boolean canRead, int programCount, int recentCount) {
         if (canRead && programCount > 0) return WATCH_NEXT;
         if (recentCount > 0) return RECENT;
@@ -76,17 +94,44 @@ final class WatchNext {
     }
 
     static List<Item> load(Context ctx, int max) {
-        List<Item> programs = queryPrograms(ctx, max);
-        int recent = LastOpened.recent(ctx, max).size();
-        int p = path(!programs.isEmpty() || canRead(ctx), programs.size(), recent);
-        if (p == WATCH_NEXT) return programs;
-        if (p == RECENT) return recentItems(ctx, max);
-        return new ArrayList<>();
+        Query q = queryPrograms(ctx, max);
+        List<Item> recent = recentItems(ctx, max);
+        List<Item> installed = installedItems(ctx, max);
+        int p = path(q.items.size(), recent.size(), installed.size());
+        List<Item> out;
+        String source;
+        if (p == WATCH_NEXT) {
+            out = q.items;
+            source = "WATCH_NEXT";
+        } else if (p == RECENT) {
+            out = recent;
+            source = "RECENT";
+        } else if (p == INSTALLED) {
+            out = installed;
+            source = "INSTALLED";
+        } else {
+            out = new ArrayList<>();
+            source = "EMPTY";
+        }
+        lastLog = "source=" + source + " n=" + out.size() + " watchNext=" + q.status;
+        try {
+            Log.i(TAG, lastLog);
+        } catch (RuntimeException ignored) {
+        }
+        return out;
     }
 
-    static List<Item> queryPrograms(Context ctx, int max) {
-        List<Item> out = new ArrayList<>();
-        if (ctx == null || max <= 0) return out;
+    static final class Query {
+        final List<Item> items = new ArrayList<>();
+        String status = "count=0";
+    }
+
+    static Query queryPrograms(Context ctx, int max) {
+        Query q = new Query();
+        if (ctx == null || max <= 0) {
+            q.status = "count=0";
+            return q;
+        }
         Cursor c = null;
         try {
             c = ctx.getContentResolver().query(
@@ -101,15 +146,21 @@ final class WatchNext {
                             TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS,
                     },
                     null, null, null);
-            if (c == null) return out;
-            while (c.moveToNext() && out.size() < max) {
+            if (c == null) {
+                q.status = "null";
+                return q;
+            }
+            while (c.moveToNext() && q.items.size() < max) {
                 String title = str(c, 0);
                 if (title.isEmpty()) continue;
-                out.add(new Item(title, str(c, 1), str(c, 2), str(c, 3), str(c, 4),
+                q.items.add(new Item(title, str(c, 1), str(c, 2), str(c, 3), str(c, 4),
                         c.getLong(5), c.getLong(6), false));
             }
-        } catch (RuntimeException ignored) {
-            // Denied or no TV provider: caller falls back to recent apps.
+            q.status = "count=" + q.items.size();
+        } catch (SecurityException e) {
+            q.status = "SecurityException";
+        } catch (RuntimeException e) {
+            q.status = e.getClass().getSimpleName();
         } finally {
             if (c != null) {
                 try {
@@ -118,22 +169,59 @@ final class WatchNext {
                 }
             }
         }
-        return out;
+        return q;
     }
 
     static List<Item> recentItems(Context ctx, int max) {
         List<Item> out = new ArrayList<>();
         for (String pkg : LastOpened.recent(ctx, max)) {
-            String label = pkg;
-            try {
-                CharSequence name = ctx.getPackageManager().getApplicationLabel(
-                        ctx.getPackageManager().getApplicationInfo(pkg, 0));
-                if (name != null && name.length() > 0) label = name.toString();
-            } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
-            }
-            out.add(new Item(label, "", null, null, pkg, 0, 0, true));
+            out.add(appItem(ctx, pkg, true));
         }
         return out;
+    }
+
+    static List<Item> installedItems(Context ctx, int max) {
+        List<Item> out = new ArrayList<>();
+        if (ctx == null || max <= 0) return out;
+        for (String pkg : launchablePackages(ctx)) {
+            if (pkg.equals(ctx.getPackageName())) continue;
+            out.add(appItem(ctx, pkg, true));
+            if (out.size() >= max) break;
+        }
+        return out;
+    }
+
+    static List<String> launchablePackages(Context ctx) {
+        List<String> out = new ArrayList<>();
+        if (ctx == null) return out;
+        Set<String> seen = new LinkedHashSet<>();
+        PackageManager pm = ctx.getPackageManager();
+        String self = ctx.getPackageName();
+        try {
+            for (String cat : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+                List<ResolveInfo> found = pm.queryIntentActivities(
+                        new Intent(Intent.ACTION_MAIN).addCategory(cat), 0);
+                for (ResolveInfo ri : found) {
+                    if (ri.activityInfo == null || !ri.activityInfo.exported) continue;
+                    String pkg = ri.activityInfo.packageName;
+                    if (pkg == null || pkg.equals(self) || !seen.add(pkg)) continue;
+                    out.add(pkg);
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return out;
+    }
+
+    private static Item appItem(Context ctx, String pkg, boolean recentApp) {
+        String label = pkg;
+        try {
+            CharSequence name = ctx.getPackageManager().getApplicationLabel(
+                    ctx.getPackageManager().getApplicationInfo(pkg, 0));
+            if (name != null && name.length() > 0) label = name.toString();
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+        }
+        return new Item(label, "", null, null, pkg, 0, 0, recentApp);
     }
 
     static Intent openIntent(Context ctx, Item item) {

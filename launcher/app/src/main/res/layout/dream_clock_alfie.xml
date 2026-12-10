@@ -3,7 +3,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF071018">
+    android:background="#FF05070A">
 
     <com.gathin.tvhome.AlfieBackdrop
         android:id="@+id/dreamAmbient"
@@ -36,7 +36,7 @@
                 android:format24Hour="HH"
                 android:textColor="#CCFFFFFF"
                 android:textSize="160sp"
-                android:fontFamily="@string/font_extralight"
+                android:fontFamily="@font/alfie_thin"
                 android:letterSpacing="0.08"
                 android:includeFontPadding="false" />
 
@@ -48,7 +48,7 @@
                 android:format24Hour="mm"
                 android:textColor="#CCFFFFFF"
                 android:textSize="160sp"
-                android:fontFamily="@string/font_extralight"
+                android:fontFamily="@font/alfie_thin"
                 android:letterSpacing="0.08"
                 android:includeFontPadding="false" />
 
@@ -70,7 +70,7 @@
                 android:format24Hour="@string/date_format_alfie"
                 android:textColor="#99FFFFFF"
                 android:textSize="16sp"
-                android:fontFamily="@string/font_regular"
+                android:fontFamily="@font/alfie_light"
                 android:letterSpacing="0.22"
                 android:textAllCaps="true" />
         </LinearLayout>

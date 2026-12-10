@@ -75,7 +75,7 @@
             android:layout_height="wrap_content"
             android:textColor="#FFFFFFFF"
             android:textSize="40sp"
-            android:fontFamily="@string/font_light"
+            android:fontFamily="@font/alfie_thin"
             android:includeFontPadding="false" />
 
         <TextView
