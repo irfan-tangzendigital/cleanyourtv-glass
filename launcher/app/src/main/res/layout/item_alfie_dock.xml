@@ -12,13 +12,14 @@
 
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="48dp">
+        android:layout_height="32dp">
 
         <ImageView
             android:id="@+id/alfieDockIcon"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="centerInside"
+            android:layout_height="32dp"
+            android:layout_gravity="center"
+            android:scaleType="fitCenter"
             android:background="@android:color/transparent"
             android:importantForAccessibility="no" />
 

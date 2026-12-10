@@ -115,8 +115,14 @@ public class AlfieScreenshotTest {
         android.widget.ImageView dockIcon = dock.getChildAt(0).findViewById(R.id.alfieDockIcon);
         assertNotNull(dockIcon.getDrawable());
         assertFalse(dockIcon.getDrawable() instanceof android.graphics.drawable.GradientDrawable);
+        float dp = a.getResources().getDisplayMetrics().density;
+        assertEquals(32f * dp, dockIcon.getHeight(), 1f);
         assertEquals(R.drawable.ic_si_netflix, AlfieIcons.resFor("com.netflix.ninja"));
-        assertEquals(R.drawable.ic_alfie_generic, AlfieIcons.resFor("com.disney.disneyplus"));
+        assertEquals("Disney+", AlfieIcons.wordmark("com.disney.disneyplus"));
+        assertEquals("prime video", AlfieIcons.wordmark("com.amazon.amazonvideo.livingroom"));
+        android.widget.ImageView disneyIcon = dock.getChildAt(2).findViewById(R.id.alfieDockIcon);
+        assertTrue(disneyIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+        assertEquals(0, AlfieIcons.resFor("com.disney.disneyplus"));
         assertDarkGlyphOnWhite(npBlock.findViewById(R.id.npPlay));
         c.destroy();
     }
@@ -151,6 +157,22 @@ public class AlfieScreenshotTest {
             }
         }
         assertTrue("Zeus belongs in All apps", zeus);
+        boolean plex = false;
+        for (int r = 0; r < grid.getChildCount(); r++) {
+            ViewGroup row = (ViewGroup) grid.getChildAt(r);
+            for (int i = 0; i < row.getChildCount(); i++) {
+                String name = String.valueOf(
+                        ((TextView) row.getChildAt(i).findViewById(R.id.alfieDockLabel)).getText());
+                if ("Plex".equals(name)) {
+                    plex = true;
+                    android.widget.ImageView icon = row.getChildAt(i).findViewById(R.id.alfieDockIcon);
+                    assertEquals(32f * a.getResources().getDisplayMetrics().density,
+                            icon.getHeight(), 1f);
+                }
+                assertFalse("Plex must not be labelled Android", "Android".equals(name));
+            }
+        }
+        assertTrue("Plex belongs in All apps", plex);
         c.destroy();
     }
 

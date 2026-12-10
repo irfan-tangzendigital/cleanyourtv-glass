@@ -2,22 +2,32 @@ package com.gathin.tvhome;
 
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 
 import java.util.Locale;
 
 /**
  * White brand glyphs for the alfie dock and All apps. Path data from Simple Icons (CC0);
- * see {@code launcher/SIMPLE-ICONS-CC0.txt}. Unknown packages get a generic outline, never
+ * see {@code launcher/SIMPLE-ICONS-CC0.txt}. Mapped streaming apps with no Simple Icons
+ * slug get a thin white wordmark. Unknown packages get a generic outline, never
  * a coloured (or tinted) launcher icon.
  */
 final class AlfieIcons {
+
+    /** Intrinsic tile glyph height; matches the Round 23 Netflix N (32dp). */
+    static final int GLYPH_DP = 32;
 
     private AlfieIcons() {
     }
 
     static Drawable glyph(Context ctx, String pkg) {
         if (ctx == null) return null;
+        String mark = wordmark(pkg);
+        if (mark != null) return textMark(ctx, mark);
         int res = resFor(pkg);
         try {
             Drawable d = ctx.getDrawable(res);
@@ -29,6 +39,7 @@ final class AlfieIcons {
 
     static int resFor(String pkg) {
         if (AlfieHome.APPS_KEY.equals(pkg)) return R.drawable.ic_alfie_apps;
+        if (wordmark(pkg) != null) return 0;
         String slug = slugFor(pkg);
         int res = slug == null ? 0 : resForSlug(slug);
         return res == 0 ? R.drawable.ic_alfie_generic : res;
@@ -38,6 +49,51 @@ final class AlfieIcons {
         if (AlfieHome.APPS_KEY.equals(pkg)) return true;
         String slug = slugFor(pkg);
         return slug != null && resForSlug(slug) != 0;
+    }
+
+    /**
+     * Plain white wordmark for mapped streaming apps Simple Icons does not ship
+     * (Disney+, Prime Video, and the same treatment for Hulu / Peacock).
+     */
+    static String wordmark(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return null;
+        String p = pkg.toLowerCase(Locale.US);
+        if (p.contains("disney")) return "Disney+";
+        if (p.contains("hulu")) return "hulu";
+        if (p.contains("peacock")) return "Peacock";
+        if (p.contains("primevideo") || p.contains("prime.video")
+                || (p.contains("amazon") && (p.contains("video") || p.contains("avod")
+                || p.contains("livingroom") || p.contains("aiv")))) {
+            return "prime video";
+        }
+        return null;
+    }
+
+    static Drawable textMark(Context ctx, String text) {
+        if (ctx == null || text == null || text.isEmpty()) return null;
+        float dp = ctx.getResources().getDisplayMetrics().density;
+        int h = Math.round(GLYPH_DP * dp);
+        int w = Math.round(120 * dp);
+        Bitmap bmp = Bitmap.createBitmap(Math.max(1, w), Math.max(1, h), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(0xFFFFFFFF);
+        paint.setTypeface(AlfieHome.font(ctx, R.font.alfie_thin));
+        paint.setTextAlign(Paint.Align.CENTER);
+        float size = 18f * dp;
+        paint.setTextSize(size);
+        float max = w - 4f * dp;
+        while (paint.measureText(text) > max && size > 11f * dp) {
+            size -= dp;
+            paint.setTextSize(size);
+        }
+        Paint.FontMetrics fm = paint.getFontMetrics();
+        float y = h / 2f - (fm.ascent + fm.descent) / 2f;
+        c.drawText(text, w / 2f, y, paint);
+        BitmapDrawable d = new BitmapDrawable(ctx.getResources(), bmp);
+        d.setBounds(0, 0, w, h);
+        d.setTargetDensity(ctx.getResources().getDisplayMetrics());
+        return d;
     }
 
     static String label(Context ctx, String pkg) {
@@ -55,13 +111,27 @@ final class AlfieIcons {
             } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
             }
         }
-        if (pkg.contains("spotify")) return "Spotify";
-        if (pkg.contains("zeus")) return "Zeus";
-        if (pkg.contains("firefox")) return "Firefox";
+        String named = namedLabel(pkg);
+        if (named != null) return named;
         int dot = pkg.lastIndexOf('.');
         String tail = dot >= 0 && dot < pkg.length() - 1 ? pkg.substring(dot + 1) : pkg;
-        if (tail.isEmpty()) return pkg;
+        if (tail.isEmpty() || genericTail(tail)) return pkg;
         return Character.toUpperCase(tail.charAt(0)) + tail.substring(1);
+    }
+
+    private static String namedLabel(String pkg) {
+        String p = pkg.toLowerCase(Locale.US);
+        if (p.contains("plex")) return "Plex";
+        if (p.contains("spotify")) return "Spotify";
+        if (p.contains("zeus")) return "Zeus";
+        if (p.contains("firefox")) return "Firefox";
+        return null;
+    }
+
+    private static boolean genericTail(String tail) {
+        String t = tail.toLowerCase(Locale.US);
+        return t.equals("android") || t.equals("tv") || t.equals("app") || t.equals("ott")
+                || t.equals("client") || t.equals("mobile") || t.equals("release");
     }
 
     static String slugFor(String pkg) {

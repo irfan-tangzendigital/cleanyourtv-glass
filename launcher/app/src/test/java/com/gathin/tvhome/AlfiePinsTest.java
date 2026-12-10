@@ -14,6 +14,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /** Alfie pin set: short default, no auto-pin, persist, unpin. */
@@ -149,9 +150,14 @@ public class AlfiePinsTest {
         assertFalse(AlfieIcons.known("com.zeus.browser"));
         assertEquals(R.drawable.ic_si_netflix, AlfieIcons.resFor("com.netflix.ninja"));
         assertEquals(R.drawable.ic_alfie_generic, AlfieIcons.resFor("com.zeus.browser"));
+        assertEquals(0, AlfieIcons.resFor("com.disney.disneyplus"));
+        assertEquals("Disney+", AlfieIcons.wordmark("com.disney.disneyplus"));
+        assertEquals("prime video", AlfieIcons.wordmark("com.amazon.amazonvideo.livingroom"));
+        assertNull(AlfieIcons.wordmark("com.zeus.browser"));
         assertEquals(R.drawable.ic_alfie_apps, AlfieIcons.resFor(AlfieHome.APPS_KEY));
         assertEquals("Apps", AlfieIcons.label(ctx, AlfieHome.APPS_KEY));
         assertEquals("Zeus", AlfieIcons.label(ctx, "com.zeus.browser"));
+        assertEquals("Plex", AlfieIcons.label(ctx, "com.plexapp.android"));
     }
 
 }

@@ -4,4 +4,5 @@ data from Simple Icons, https://simpleicons.org, licensed CC0 1.0 Universal
 for this TV profile and are not official brand assets.
 
 Simple Icons does not currently ship Disney+ or Amazon Prime Video, so those
-apps use the generic outline glyph.
+apps use a plain white wordmark in the bundled thin font, not the generic
+outline. Unknown apps still use the generic glyph.
