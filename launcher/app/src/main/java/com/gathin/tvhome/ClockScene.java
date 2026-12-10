@@ -24,6 +24,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 
 import java.io.File;
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -70,7 +71,7 @@ final class ClockScene {
             handler.postDelayed(this, 200);
         }
     };
-    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged = list -> pickNowPlaying();
+    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged = this::onSessionsChanged;
     private final MediaController.Callback npCallback = new MediaController.Callback() {
         @Override public void onPlaybackStateChanged(PlaybackState state) { refreshNowPlaying(true); }
         @Override public void onMetadataChanged(MediaMetadata metadata) { refreshNowPlaying(true); }
@@ -158,6 +159,8 @@ final class ClockScene {
         if (alfie) {
             wallpaperShown = true;
             if (ambient instanceof AlfieBackdrop) ((AlfieBackdrop) ambient).setClockLeaves(true);
+            AlfieHome.sizeColumn(root.findViewById(R.id.dreamCards),
+                    root.getResources().getDisplayMetrics());
         } else {
             // Black until useHomeWallpaper attaches Home's picture. Never the pink glow (PALETTE[4]).
             ambient.setBackground(new ColorDrawable(0xFF000000));
@@ -216,7 +219,12 @@ final class ClockScene {
 
     void hideNowPlaying() {
         if (alfie && nowPlaying != null) {
-            AlfieHome.bindNowPlayingIdle(nowPlaying.root);
+            Context ctx = nowPlayingSlot == null ? null : nowPlayingSlot.getContext();
+            if (ctx != null && !MediaSessions.listenerGranted(ctx)) {
+                AlfieHome.bindNowPlayingDenied(nowPlaying.root);
+            } else {
+                AlfieHome.bindNowPlayingIdle(nowPlaying.root);
+            }
             if (nowPlayingSlot != null) nowPlayingSlot.setVisibility(View.VISIBLE);
             if (content != null) content.post(this::placeClock);
             return;
@@ -248,11 +256,13 @@ final class ClockScene {
         if (nowPlaying == null || nowPlayingSlot == null) return;
         Context ctx = nowPlayingSlot.getContext();
         sessions = ctx.getSystemService(MediaSessionManager.class);
+        MediaSessions.logGlassNp(ctx, sessions);
         if (sessions != null) {
             try {
                 sessions.addOnActiveSessionsChangedListener(sessionsChanged,
                         MediaSessions.listener(ctx), handler);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException e) {
+                if (alfie) hideNowPlaying();
             }
         }
         pickNowPlaying();
@@ -276,6 +286,13 @@ final class ClockScene {
             }
             sessions = null;
         }
+    }
+
+    private void onSessionsChanged(List<MediaController> list) {
+        if (nowPlayingSlot != null) {
+            MediaSessions.logGlassNp(nowPlayingSlot.getContext(), sessions);
+        }
+        pickNowPlaying();
     }
 
     private void pickNowPlaying() {

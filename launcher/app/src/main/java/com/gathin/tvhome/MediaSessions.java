@@ -1,5 +1,6 @@
 package com.gathin.tvhome;
 
+import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -9,8 +10,10 @@ import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 
 import java.io.InputStream;
@@ -28,6 +31,9 @@ import java.util.function.Consumer;
 final class MediaSessions {
 
     private static final String TAG = "MediaSessions";
+    static final String NP_TAG = "GlassNP";
+    /** Last GlassNP line, for tests. */
+    static String lastLog = "";
     /** A paused session stays shown this long, then steps aside (apps like Spotify keep it for days). */
     static final long PAUSED_KEEP_MS = 10 * 60_000;
     private static final Executor ART_IO = Executors.newSingleThreadExecutor();
@@ -37,6 +43,87 @@ final class MediaSessions {
 
     static ComponentName listener(Context context) {
         return new ComponentName(context, MediaListener.class);
+    }
+
+    /**
+     * True when MediaListener is an enabled notification listener. Sideloaded Glass cannot use
+     * {@code MEDIA_CONTENT_CONTROL} (signature|privileged); {@code cmd notification allow_listener}
+     * is the grant that works.
+     */
+    static boolean listenerGranted(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            ComponentName me = listener(ctx);
+            if (Build.VERSION.SDK_INT >= 27) {
+                NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+                if (nm != null) return nm.isNotificationListenerAccessGranted(me);
+            }
+            String flat = Settings.Secure.getString(ctx.getContentResolver(),
+                    "enabled_notification_listeners");
+            if (flat == null || flat.isEmpty()) return false;
+            String full = me.flattenToString();
+            String shortName = me.flattenToShortString();
+            for (String s : flat.split(":")) {
+                if (full.equalsIgnoreCase(s) || shortName.equalsIgnoreCase(s)) return true;
+            }
+            return false;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * One GlassNP line: granted, session count (or the exception), each package/state/title.
+     * Unchanged lines are not logged again.
+     */
+    static String logGlassNp(Context ctx, MediaSessionManager msm) {
+        boolean granted = listenerGranted(ctx);
+        StringBuilder sb = new StringBuilder();
+        sb.append("granted=").append(granted);
+        try {
+            List<MediaController> list = msm == null ? null : msm.getActiveSessions(listener(ctx));
+            int n = list == null ? 0 : list.size();
+            sb.append(" n=").append(n);
+            if (list != null) {
+                for (MediaController c : list) {
+                    PlaybackState st = c.getPlaybackState();
+                    MediaMetadata md = c.getMetadata();
+                    String title = md == null ? "" : md.getString(MediaMetadata.METADATA_KEY_TITLE);
+                    sb.append(" {").append(c.getPackageName())
+                            .append(" state=").append(stateName(st))
+                            .append(" title=").append(title == null ? "" : title)
+                            .append('}');
+                }
+            }
+        } catch (SecurityException e) {
+            sb.append(" n=SecurityException");
+        } catch (RuntimeException e) {
+            sb.append(" n=").append(e.getClass().getSimpleName());
+        }
+        String line = sb.toString();
+        if (!line.equals(lastLog)) {
+            lastLog = line;
+            Log.i(NP_TAG, line);
+        }
+        return line;
+    }
+
+    static String stateName(PlaybackState s) {
+        if (s == null) return "none";
+        switch (s.getState()) {
+            case PlaybackState.STATE_PLAYING:
+                return "PLAYING";
+            case PlaybackState.STATE_PAUSED:
+                return "PAUSED";
+            case PlaybackState.STATE_BUFFERING:
+                return "BUFFERING";
+            case PlaybackState.STATE_STOPPED:
+                return "STOPPED";
+            case PlaybackState.STATE_CONNECTING:
+                return "CONNECTING";
+            default:
+                return String.valueOf(s.getState());
+        }
     }
 
     /** The active sessions, or none without notification access. */

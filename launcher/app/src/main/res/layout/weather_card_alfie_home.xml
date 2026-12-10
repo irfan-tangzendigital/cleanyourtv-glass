@@ -1,39 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Alfie home: compact weather under the clock. Keeps its size while Open-Meteo loads. -->
+<!-- Alfie home: one-row weather. Default TVs never inflate this. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/alfieWeather"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:minHeight="92dp"
+    android:minHeight="64dp"
     android:orientation="horizontal"
     android:gravity="center_vertical"
     android:paddingStart="14dp"
     android:paddingEnd="14dp"
-    android:paddingTop="12dp"
-    android:paddingBottom="12dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp"
     android:focusable="false">
 
     <ImageView
         android:id="@+id/wxGlyph"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
         android:src="@drawable/ic_wx_cloud"
         android:importantForAccessibility="no" />
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="10dp"
         android:orientation="vertical">
 
         <TextView
             android:id="@+id/wxTemp"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minHeight="32dp"
+            android:minHeight="26dp"
             android:textColor="#FFFFFFFF"
-            android:textSize="28sp"
+            android:textSize="22sp"
             android:fontFamily="@font/alfie_thin"
             android:includeFontPadding="false" />
 
@@ -41,17 +40,30 @@
             android:id="@+id/wxCondition"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:minHeight="14dp"
+            android:layout_marginTop="1dp"
+            android:minHeight="12dp"
             android:textColor="#B3FFFFFF"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:fontFamily="@font/alfie_light"
             android:includeFontPadding="false" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="1dp"
+        android:layout_height="36dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:background="#33FFFFFF" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
 
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -66,9 +78,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
-                android:textColor="#99FFFFFF"
-                android:textSize="11sp"
-                android:fontFamily="@string/font_medium"
+                android:textColor="#CCFFFFFF"
+                android:textSize="13sp"
+                android:fontFamily="@font/alfie_light"
                 android:includeFontPadding="false" />
         </LinearLayout>
 
@@ -77,8 +89,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:minHeight="13dp"
-            android:textColor="#B3FFFFFF"
+            android:minHeight="12dp"
+            android:textColor="#99FFFFFF"
             android:textSize="11sp"
             android:fontFamily="@font/alfie_light"
             android:includeFontPadding="false" />

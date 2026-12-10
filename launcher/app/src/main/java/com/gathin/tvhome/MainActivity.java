@@ -838,7 +838,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         });
         btnLibraryTop.setVisibility(cfg.libraryButton && cfg.appLibrary ? View.VISIBLE : View.GONE);
         addTopBarApps(cfg.topBarApps);
-        if (liquidGlass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) glassPills((LiquidGlass) liquidGlass);
+        if (liquidGlass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && !GlassProfile.isAlfie(this)) {
+            glassPills((LiquidGlass) liquidGlass);
+        }
         iconOnlyButtons = cfg.iconOnlyButtons;
         topMenu = cfg.topMenu;
         wifiIconOnly = iconOnlyButtons && cfg.wifiLabelWidth <= 0;
@@ -918,13 +921,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         for (View button : pills) {
             boolean liftThis = advancedEffects || liftPills;
             button.setOnFocusChangeListener((view, focused) -> {
+                if (GlassProfile.isAlfie(MainActivity.this)) {
+                    AlfieHome.topButtonFocus(view, focused);
+                    onTopButtonFocus(view, focused);
+                    return;
+                }
                 if (liftThis) {
                     FocusSpring.lift(view, focused, pillScale, 0f, pillZ, pillOvershoot, reducedMotion, false);
                 }
                 onTopButtonFocus(view, focused);
             });
         }
-        if (festive) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);
+        if (GlassProfile.isAlfie(this)) AlfieHome.styleTopButtons(root);
+        if (festive && !GlassProfile.isAlfie(this)) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);
 
         // Hide the glass when focus leaves the tiles.
         getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> {
@@ -2890,11 +2899,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 wifiIcon = icon;
                 btnWifi.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
             }
-            ColorStateList tint = online ? wifiOnlineTint : wifiPlainTint;
-            // wifi_status_warnings: orange while connected but not validated (a captive portal), red while offline.
-            if (wifiNoInternetTint != null) tint = !online ? wifiOfflineTint : validated ? wifiOnlineTint : wifiNoInternetTint;
-            if (wifiOnlineTint != null && btnWifi.getCompoundDrawableTintList() != tint) {
-                btnWifi.setCompoundDrawableTintList(tint);
+            if (GlassProfile.isAlfie(this)) {
+                btnWifi.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(0xFFFFFFFF));
+            } else {
+                ColorStateList tint = online ? wifiOnlineTint : wifiPlainTint;
+                // wifi_status_warnings: orange while connected but not validated (a captive portal), red while offline.
+                if (wifiNoInternetTint != null) tint = !online ? wifiOfflineTint : validated ? wifiOnlineTint : wifiNoInternetTint;
+                if (wifiOnlineTint != null && btnWifi.getCompoundDrawableTintList() != tint) {
+                    btnWifi.setCompoundDrawableTintList(tint);
+                }
             }
         }
     }

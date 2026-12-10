@@ -16,8 +16,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical"
-        android:layout_marginStart="48dp"
-        android:layout_marginEnd="48dp"
+        android:layout_marginStart="24dp"
+        android:layout_marginEnd="24dp"
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
@@ -90,7 +90,7 @@
 
             <include
                 android:id="@+id/dreamWeather"
-                layout="@layout/weather_card_alfie_clock"
+                layout="@layout/weather_card_alfie_home"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content" />
 

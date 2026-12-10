@@ -153,7 +153,7 @@ final class NowPlaying {
     };
     private float artRadius;
 
-    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged = this::choose;
+    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged = this::onSessionsChanged;
     /** Access granted while Home was already up (the install script grants it after starting Home): try again. */
     private final Runnable retryAccess = () -> {
         if (started) start();
@@ -295,21 +295,33 @@ final class NowPlaying {
     void start() {
         started = true;
         if (sessions == null) return;
+        MediaSessions.logGlassNp(activity, sessions);
         try {
             sessions.addOnActiveSessionsChangedListener(sessionsChanged, listener, handler);
         } catch (SecurityException e) {
             Log.i(TAG, "no notification access for MediaListener yet; now playing waits for it");
+            bindAlfieFallback();
             handler.removeCallbacks(retryAccess);
             handler.postDelayed(retryAccess, 5_000);
             return;
         }
         choose(activeSessions());
+        if (!shown) bindAlfieFallback();
         if (shown) {
             ribbon.setRunning(!inListening);
             handler.removeCallbacks(tick);
             handler.post(tick);
         }
         syncMarquee();
+    }
+
+    /** Alfie card stays visible: Allow access without the listener, Nothing playing when it is idle. */
+    private void bindAlfieFallback() {
+        if (!GlassProfile.isAlfie(activity)) return;
+        View np = activity.findViewById(R.id.npBlockAlfie);
+        if (np == null) return;
+        if (MediaSessions.listenerGranted(activity)) AlfieHome.bindNowPlayingIdle(np);
+        else AlfieHome.bindNowPlayingDenied(np);
     }
 
     void stop() {
@@ -333,6 +345,11 @@ final class NowPlaying {
 
     private List<MediaController> activeSessions() {
         return MediaSessions.active(sessions, listener);
+    }
+
+    private void onSessionsChanged(List<MediaController> list) {
+        MediaSessions.logGlassNp(activity, sessions);
+        choose(list);
     }
 
     /** The session to show (MediaSessions.choose, which the Control Center's tile uses too). */
@@ -672,8 +689,7 @@ final class NowPlaying {
         artGeneration++;
         if (hadFocus && !host.stripHasFocus()) host.focusDock();
         if (GlassProfile.isAlfie(activity)) {
-            View np = activity.findViewById(R.id.npBlockAlfie);
-            if (np != null) AlfieHome.bindNowPlayingIdle(np);
+            bindAlfieFallback();
         }
     }
 

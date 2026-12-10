@@ -6,7 +6,14 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -33,7 +40,9 @@ final class AlfieHome {
 
     static final String DATE_FORMAT = "EEE, d MMM yyyy";
     static final int CONTINUE_MAX = 6;
-    static final int PAD_DP = 28;
+    static final int PAD_DP = 20;
+    /** Weather + now-playing column, at most ~45% so the waves stay on the right. */
+    static final float COLUMN_FRACTION = 0.42f;
     static final String[] SLOT_LABELS = {
             "Netflix", "YouTube", "Disney+", "HBO Max", "Prime Video", "bilibili", "Apps"
     };
@@ -74,10 +83,11 @@ final class AlfieHome {
             }
             TextClock clock = root.findViewById(R.id.clock);
             if (clock != null) {
-                clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 56);
+                clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 76);
                 clock.setLetterSpacing(-0.04f);
                 clock.setTypeface(font(activity, R.font.alfie_thin));
                 clock.setTextColor(0xE6FFFFFF);
+                flushStart(clock);
             }
             TextClock date = root.findViewById(R.id.date);
             if (date != null) {
@@ -99,6 +109,7 @@ final class AlfieHome {
             View column = root.findViewById(R.id.alfieColumn);
             if (column != null) {
                 column.setVisibility(View.VISIBLE);
+                sizeColumn(column, activity.getResources().getDisplayMetrics());
                 bindWeather(column.findViewById(R.id.alfieWeather), activity);
                 View np = column.findViewById(R.id.npBlockAlfie);
                 if (np == null) {
@@ -123,6 +134,27 @@ final class AlfieHome {
             View continueRow = root.findViewById(R.id.alfieContinue);
             if (continueRow instanceof ViewGroup) bindContinue((ViewGroup) continueRow, activity);
         } catch (RuntimeException ignored) {
+        }
+    }
+
+    static void sizeColumn(View column, android.util.DisplayMetrics dm) {
+        if (column == null || dm == null) return;
+        ViewGroup.LayoutParams lp = column.getLayoutParams();
+        if (lp == null) return;
+        lp.width = Math.round(dm.widthPixels * COLUMN_FRACTION);
+        column.setLayoutParams(lp);
+    }
+
+    private static void flushStart(View v) {
+        View cur = v;
+        for (int i = 0; i < 4 && cur != null; i++) {
+            if (cur.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ((ViewGroup.MarginLayoutParams) cur.getLayoutParams()).setMarginStart(0);
+            }
+            if (!(cur.getParent() instanceof View)) break;
+            View parent = (View) cur.getParent();
+            if (parent.getId() == R.id.leftBlock || parent.getId() == R.id.homeContent) break;
+            cur = parent;
         }
     }
 
@@ -183,9 +215,9 @@ final class AlfieHome {
                 glyph.setAlpha(1f);
                 glyph.setImageResource(Weather.iconRes(snap.code, snap.day));
             }
-            if (temp != null) temp.setText(snap.tempC + "°");
+            if (temp != null) temp.setText(snap.tempC + "°C");
             if (condition != null) condition.setText(Weather.label(snap.code));
-            if (hl != null) hl.setText("H " + snap.highC + "°  L " + snap.lowC + "°");
+            if (hl != null) hl.setText("H: " + snap.highC + "°C  L: " + snap.lowC + "°C");
         } catch (RuntimeException e) {
             card.setVisibility(View.VISIBLE);
         }
@@ -193,54 +225,9 @@ final class AlfieHome {
 
     static void bindClockWeather(View card, Weather.Snapshot snap, String place) {
         if (card == null) return;
-        try {
-            WeatherCard.lockFocus(card);
-            frost(card);
-            card.setVisibility(View.VISIBLE);
-            TextView placeView = card.findViewById(R.id.wxPlace);
-            TextView cond = card.findViewById(R.id.wxCondition);
-            ImageView glyph = card.findViewById(R.id.wxGlyph);
-            TextView temp = card.findViewById(R.id.wxTemp);
-            TextView humidity = card.findViewById(R.id.wxHumidity);
-            TextView wind = card.findViewById(R.id.wxWind);
-            TextView uv = card.findViewById(R.id.wxUv);
-            if (placeView != null) placeView.setText(place == null ? "" : place);
-            if (snap == null) {
-                if (glyph != null) {
-                    glyph.setImageResource(R.drawable.ic_wx_cloud);
-                    glyph.setAlpha(0.45f);
-                }
-                if (temp != null) temp.setText("—");
-                if (cond != null) cond.setText(" ");
-                if (humidity != null) humidity.setText("Humidity — %");
-                if (wind != null) wind.setText("Wind — km/h");
-                if (uv != null) uv.setText("UV —");
-                return;
-            }
-            if (glyph != null) {
-                glyph.setAlpha(1f);
-                glyph.setImageResource(Weather.iconRes(snap.code, snap.day));
-            }
-            if (temp != null) temp.setText(String.valueOf(snap.tempC));
-            if (cond != null) {
-                String line = Weather.label(snap.code);
-                if (snap.feelsLikeC != null) line += " · Feels like " + snap.feelsLikeC + "°";
-                cond.setText(line);
-            }
-            if (humidity != null) {
-                humidity.setText(snap.humidityPct == null ? "Humidity — %"
-                        : "Humidity " + snap.humidityPct + "%");
-            }
-            if (wind != null) {
-                wind.setText(snap.windKmh == null ? "Wind — km/h"
-                        : "Wind " + snap.windKmh + " km/h");
-            }
-            if (uv != null) {
-                uv.setText(snap.uvIndex == null ? "UV —" : "UV " + snap.uvIndex);
-            }
-        } catch (RuntimeException e) {
-            card.setVisibility(View.VISIBLE);
-        }
+        bindWeather(card, card.getContext(), snap);
+        TextView placeView = card.findViewById(R.id.wxPlace);
+        if (placeView != null && place != null) placeView.setText(place);
     }
 
     static void bindClockHours(LinearLayout row, Weather.Snapshot snap) {
@@ -299,17 +286,26 @@ final class AlfieHome {
         return label;
     }
 
+    static void bindNowPlayingDenied(View card) {
+        bindNowPlayingMessage(card, R.string.alfie_allow_access, "Allow access");
+    }
+
     static void bindNowPlayingIdle(View card) {
+        bindNowPlayingMessage(card, R.string.alfie_idle, "Nothing playing");
+    }
+
+    private static void bindNowPlayingMessage(View card, int stringId, String fallback) {
         if (card == null) return;
         frost(card);
         card.setVisibility(View.VISIBLE);
+        styleNpControls(card);
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
         strip.show();
         String idle;
         try {
-            idle = card.getResources().getString(R.string.alfie_idle);
+            idle = card.getResources().getString(stringId);
         } catch (RuntimeException e) {
-            idle = "Nothing playing";
+            idle = fallback;
         }
         strip.setText(idle, "");
         strip.setArt(null);
@@ -349,23 +345,31 @@ final class AlfieHome {
         }
         card.setVisibility(View.VISIBLE);
         frost(card);
+        styleNpControls(card);
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
         strip.show();
         strip.setText(title, artist == null ? "" : artist);
         strip.setArt(art);
         TextView elapsed = card.findViewById(R.id.npElapsed);
         TextView remain = card.findViewById(R.id.npRemaining);
+        boolean combine = card.findViewById(R.id.npLabel) != null;
         if (elapsed != null) elapsed.setVisibility(View.VISIBLE);
-        if (remain != null) remain.setVisibility(View.VISIBLE);
-        if (dur > 0) strip.setProgress(pos, dur);
-        else {
+        if (dur > 0) {
+            strip.setProgress(pos, dur);
+            if (combine && elapsed != null) {
+                elapsed.setText(NowPlayingStrip.clock(pos) + " / " + NowPlayingStrip.clock(dur));
+            }
+        } else {
             strip.setProgress(0, 1);
-            if (elapsed != null) elapsed.setText("0:00");
-            if (remain != null) remain.setText("0:00");
+            if (elapsed != null) elapsed.setText(combine ? "0:00 / 0:00" : "0:00");
+            if (remain != null && !combine) remain.setText("0:00");
         }
         if (remain != null) {
-            remain.setTextColor(0xB3FFFFFF);
-            remain.bringToFront();
+            remain.setVisibility(combine ? View.GONE : View.VISIBLE);
+            if (!combine) {
+                remain.setTextColor(0xB3FFFFFF);
+                remain.bringToFront();
+            }
         }
         View controls = card.findViewById(R.id.npControls);
         if (controls != null) {
@@ -403,6 +407,49 @@ final class AlfieHome {
         String title = t == null ? "" : String.valueOf(t.getText());
         String artist = a == null ? "" : String.valueOf(a.getText());
         bindNowPlaying(card, title, artist, bmp, 0, 0);
+    }
+
+    /** Thin white transport; round white pause. No filled glass pills. */
+    private static void styleNpControls(View card) {
+        if (card == null) return;
+        float dp = card.getResources().getDisplayMetrics().density;
+        int[] thin = {R.id.npShuffle, R.id.npPrevious, R.id.npNext, R.id.npRepeat, R.id.npHeart};
+        for (int id : thin) {
+            View v = card.findViewById(id);
+            if (v == null) continue;
+            v.setBackground(null);
+            v.setOnFocusChangeListener((b, has) -> {
+                if (!has) {
+                    b.setBackground(null);
+                    return;
+                }
+                GradientDrawable g = new GradientDrawable();
+                g.setShape(GradientDrawable.OVAL);
+                g.setColor(0x00000000);
+                g.setStroke(Math.max(1, Math.round(dp)), 0x66FFFFFF);
+                b.setBackground(g);
+            });
+        }
+        View play = card.findViewById(R.id.npPlay);
+        if (play != null) {
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(0xFFFFFFFF);
+            int s = Math.round(36 * dp);
+            g.setSize(s, s);
+            play.setBackground(g);
+            if (play instanceof TextView) {
+                ((TextView) play).setCompoundDrawablesRelativeWithIntrinsicBounds(
+                        R.drawable.ic_alfie_pause_dark, 0, 0, 0);
+            }
+            play.setOnFocusChangeListener((b, has) -> {
+                GradientDrawable bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.OVAL);
+                bg.setColor(0xFFFFFFFF);
+                if (has) bg.setStroke(Math.max(2, Math.round(2 * dp)), 0x66FFFFFF);
+                b.setBackground(bg);
+            });
+        }
     }
 
     private static void wireTransport(View card, NowPlaying nowPlaying) {
@@ -506,10 +553,10 @@ final class AlfieHome {
                 label.setTextColor(0xCCFFFFFF);
                 label.setTypeface(font(ctx, R.font.alfie_light));
             }
-            Drawable d = appIcon(ctx, pkg);
+            Drawable d = markFor(ctx, pkg, dp);
             if (icon != null) {
-                if (d != null) icon.setImageDrawable(d);
-                else icon.setImageDrawable(swatch(SLOT_COLORS[Math.max(0, slot)] , dp));
+                icon.setImageDrawable(d);
+                icon.setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
             }
             boolean on = i == lifted || (lifted < 0 && i == 0);
             glowTile(tile, on, dp);
@@ -710,6 +757,66 @@ final class AlfieHome {
         return g;
     }
 
+    static Drawable markFor(Context ctx, String pkg, float dp) {
+        int res = markRes(pkg);
+        if (res != 0) {
+            try {
+                Drawable d = ctx.getDrawable(res);
+                if (d != null) return d.mutate();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        Drawable src = bannerOrIcon(ctx, pkg);
+        if (src != null) return whiteMono(ctx, src, dp);
+        return swatch(0xFFFFFFFF, dp);
+    }
+
+    private static int markRes(String pkg) {
+        if (pkg == null) return 0;
+        if (pkg.contains("netflix")) return R.drawable.ic_alfie_netflix;
+        if (pkg.contains("youtube")) return R.drawable.ic_alfie_youtube;
+        if (pkg.contains("disney")) return R.drawable.ic_alfie_disney;
+        if (pkg.contains("wbd") || pkg.contains("hbo")) return R.drawable.ic_alfie_hbo;
+        if (pkg.contains("amazon")) return R.drawable.ic_alfie_prime;
+        if (pkg.contains("bilibili") || pkg.contains("danmaku")) return R.drawable.ic_alfie_bili;
+        if (APPS_PKG.equals(pkg) || pkg.contains("vending")) return R.drawable.ic_alfie_apps;
+        return 0;
+    }
+
+    private static Drawable bannerOrIcon(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return null;
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            Drawable d = pm.getApplicationBanner(pkg);
+            if (d == null) d = pm.getApplicationLogo(pkg);
+            if (d == null) d = pm.getApplicationIcon(pkg);
+            return d;
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Colour filter to white, then luminance as alpha so full-colour banners never show. */
+    static Drawable whiteMono(Context ctx, Drawable src, float dp) {
+        if (src == null) return swatch(0xFFFFFFFF, dp);
+        int size = Math.max(1, Math.round(44 * dp));
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        src.setBounds(0, 0, size, size);
+        src.draw(c);
+        ColorMatrix cm = new ColorMatrix(new float[]{
+                0, 0, 0, 0, 255,
+                0, 0, 0, 0, 255,
+                0, 0, 0, 0, 255,
+                0.2126f, 0.7152f, 0.0722f, 0, 0
+        });
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColorFilter(new ColorMatrixColorFilter(cm));
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        new Canvas(out).drawBitmap(bmp, 0, 0, p);
+        return new BitmapDrawable(ctx.getResources(), out);
+    }
+
     static void bindContinue(ViewGroup row, Context ctx) {
         bindContinue(row, ctx, WatchNext.load(ctx, CONTINUE_MAX));
     }
@@ -842,8 +949,8 @@ final class AlfieHome {
         }
     }
 
-    /** Existing Glass top-right icons. No mock row. */
-    private static void styleTopButtons(View root) {
+    /** Thin white line icons. No filled glass circles; only a light focus stroke. */
+    static void styleTopButtons(View root) {
         View group = root.findViewById(R.id.topButtons);
         if (!(group instanceof ViewGroup)) return;
         float dp = root.getResources().getDisplayMetrics().density;
@@ -851,11 +958,45 @@ final class AlfieHome {
         for (int i = 0; i < buttons.getChildCount(); i++) {
             View b = buttons.getChildAt(i);
             if (b.getVisibility() != View.VISIBLE) continue;
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(GLASS_FILL);
-            g.setStroke(Math.max(1, Math.round(dp)), GLASS_STROKE);
-            b.setBackground(g);
+            thinTopButton(b, dp);
         }
+    }
+
+    static void thinTopButton(View b, float dp) {
+        if (b == null) return;
+        if (b instanceof TextView) {
+            TextView tv = (TextView) b;
+            if (b.getId() == R.id.btnInputs) {
+                tv.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                        R.drawable.ic_alfie_input, 0, 0, 0);
+            } else if (b.getId() == R.id.btnControlCenter) {
+                tv.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                        R.drawable.ic_alfie_cc, 0, 0, 0);
+            }
+            tv.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        }
+        int p = Math.round(6 * dp);
+        b.setPadding(p, p, p, p);
+        ViewGroup.LayoutParams lp = b.getLayoutParams();
+        if (lp != null) {
+            lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            b.setLayoutParams(lp);
+        }
+        b.setBackground(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+    }
+
+    static void topButtonFocus(View v, boolean has) {
+        if (v == null) return;
+        float dp = v.getResources().getDisplayMetrics().density;
+        if (!has) {
+            v.setBackground(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            return;
+        }
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(0x00000000);
+        g.setStroke(Math.max(1, Math.round(dp)), 0x66FFFFFF);
+        v.setBackground(g);
     }
 }

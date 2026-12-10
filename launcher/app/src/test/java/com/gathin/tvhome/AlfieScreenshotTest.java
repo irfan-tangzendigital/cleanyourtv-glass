@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
@@ -53,7 +54,7 @@ public class AlfieScreenshotTest {
             + "\"weather_code\":[51,51,51,51,51,51],"
             + "\"visibility\":[10000,10000,10000,10000,10000,10000]},"
             + "\"daily\":{\"time\":[\"2026-12-10\"],"
-            + "\"temperature_2m_max\":[32],\"temperature_2m_min\":[26],\"uv_index_max\":[6]}}";
+            + "\"temperature_2m_max\":[34],\"temperature_2m_min\":[28],\"uv_index_max\":[6]}}";
 
     @Before
     public void defaultProfile() {
@@ -92,18 +93,28 @@ public class AlfieScreenshotTest {
         assertEquals(5, ((ViewGroup) a.findViewById(R.id.alfieContinueTrack)).getChildCount());
         TextView temp = a.findViewById(R.id.alfieWeather).findViewById(R.id.wxTemp);
         assertTrue(String.valueOf(temp.getText()).contains("31"));
+        TextView hl = a.findViewById(R.id.alfieWeather).findViewById(R.id.wxHighLow);
+        assertTrue(String.valueOf(hl.getText()), String.valueOf(hl.getText()).contains("H: 34°C"));
+        assertTrue(String.valueOf(hl.getText()), String.valueOf(hl.getText()).contains("L: 28°C"));
         View npBlock = a.findViewById(R.id.npBlockAlfie);
         assertEquals("Play Date", String.valueOf(((TextView) npBlock.findViewById(R.id.npTitle)).getText()));
         assertEquals("Melanie Martinez", String.valueOf(((TextView) npBlock.findViewById(R.id.npArtist)).getText()));
-        assertEquals("2:18", String.valueOf(((TextView) npBlock.findViewById(R.id.npElapsed)).getText()));
-        assertEquals("3:59", String.valueOf(((TextView) npBlock.findViewById(R.id.npRemaining)).getText()));
-        assertTrue("remaining clipped", npBlock.findViewById(R.id.npRemaining).getHeight() > 0);
+        assertEquals("2:18 / 3:59", String.valueOf(((TextView) npBlock.findViewById(R.id.npElapsed)).getText()));
+        assertEquals(View.GONE, npBlock.findViewById(R.id.npRemaining).getVisibility());
         assertNotNull(a.findViewById(R.id.btnInputs));
         assertNotNull(a.findViewById(R.id.btnControlCenter));
         View content = a.findViewById(R.id.homeContent);
         int pad = Math.round(AlfieHome.PAD_DP * a.getResources().getDisplayMetrics().density);
         assertEquals(pad, content.getPaddingStart());
         assertEquals(pad, content.getPaddingTop());
+        View column = a.findViewById(R.id.alfieColumn);
+        int colW = column.getLayoutParams().width;
+        assertTrue("column " + colW, colW <= Math.round(W * 0.45f) && colW >= Math.round(W * 0.40f));
+        TextClock clock = a.findViewById(R.id.clock);
+        assertEquals(76f, clock.getTextSize(), 0.5f);
+        android.widget.ImageView dockIcon = dock.getChildAt(0).findViewById(R.id.alfieDockIcon);
+        assertNotNull(dockIcon.getDrawable());
+        assertFalse(dockIcon.getDrawable() instanceof android.graphics.drawable.GradientDrawable);
         c.destroy();
     }
 
@@ -172,6 +183,11 @@ public class AlfieScreenshotTest {
         assertEquals("2:18", String.valueOf(((TextView) np.findViewById(R.id.npElapsed)).getText()));
         assertEquals("3:59", String.valueOf(((TextView) np.findViewById(R.id.npRemaining)).getText()));
         assertTrue("clock remaining clipped", np.findViewById(R.id.npRemaining).getHeight() > 0);
+        View cards = a.findViewById(R.id.dreamCards);
+        int colW = cards.getLayoutParams().width;
+        assertTrue("clock column " + colW, colW <= Math.round(W * 0.45f) && colW >= Math.round(W * 0.40f));
+        TextView clockHl = a.findViewById(R.id.dreamWeather).findViewById(R.id.wxHighLow);
+        assertTrue(String.valueOf(clockHl.getText()), String.valueOf(clockHl.getText()).contains("H: 34°C"));
         c.destroy();
     }
 
