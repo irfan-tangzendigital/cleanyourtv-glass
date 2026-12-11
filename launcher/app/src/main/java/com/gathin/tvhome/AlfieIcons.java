@@ -8,18 +8,21 @@ import android.graphics.Paint;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
  * White brand glyphs for the alfie dock and All apps. Path data from Simple Icons (CC0);
  * see {@code launcher/SIMPLE-ICONS-CC0.txt}. Mapped streaming apps with no Simple Icons
- * slug get a thin white wordmark. Unknown packages get a generic outline, never
- * a coloured (or tinted) launcher icon.
+ * slug get a thin white wordmark. Remaining apps get a category symbol or a first-letter
+ * mark, never a coloured launcher icon or the old document glyph.
  */
 final class AlfieIcons {
 
     /** Intrinsic tile glyph height; matches the Round 23 Netflix N (32dp). */
     static final int GLYPH_DP = 32;
+    static final String PLAY_STORE = "Play Store";
 
     private AlfieIcons() {
     }
@@ -29,11 +32,20 @@ final class AlfieIcons {
         String mark = wordmark(pkg);
         if (mark != null) return textMark(ctx, mark);
         int res = resFor(pkg);
+        if (res == 0 || res == R.drawable.ic_alfie_generic) {
+            int cat = categoryRes(pkg, label(ctx, pkg));
+            if (cat != 0) res = cat;
+        }
+        if (res == 0 || res == R.drawable.ic_alfie_generic) {
+            Drawable letter = letterMark(ctx, label(ctx, pkg));
+            if (letter != null) return letter;
+            res = R.drawable.ic_alfie_generic;
+        }
         try {
             Drawable d = ctx.getDrawable(res);
             return d == null ? null : d.mutate();
         } catch (RuntimeException e) {
-            return null;
+            return letterMark(ctx, label(ctx, pkg));
         }
     }
 
@@ -42,7 +54,9 @@ final class AlfieIcons {
         if (wordmark(pkg) != null) return 0;
         String slug = slugFor(pkg);
         int res = slug == null ? 0 : resForSlug(slug);
-        return res == 0 ? R.drawable.ic_alfie_generic : res;
+        if (res != 0) return res;
+        int cat = categoryRes(pkg, null);
+        return cat != 0 ? cat : R.drawable.ic_alfie_generic;
     }
 
     static boolean known(String pkg) {
@@ -53,7 +67,8 @@ final class AlfieIcons {
 
     /**
      * Plain white wordmark for mapped streaming apps Simple Icons does not ship
-     * (Disney+, Prime Video, and the same treatment for Hulu / Peacock).
+     * (Disney+, Prime Video, HBO Max's plated Max mark, Hulu / Peacock) and a
+     * few labelled brands with no slug (meWATCH, CryptoTV, E-POP).
      */
     static String wordmark(String pkg) {
         if (pkg == null || pkg.isEmpty()) return null;
@@ -66,7 +81,53 @@ final class AlfieIcons {
                 || p.contains("livingroom") || p.contains("aiv")))) {
             return "prime video";
         }
+        if (p.contains("wbd.stream") || p.contains("wbd.beam") || p.contains("hbomax")
+                || p.contains("hbo.hbonow") || p.contains("hbo.hbo")
+                || (p.contains("hbo") && (p.contains("max") || p.contains("now")))) {
+            return "HBO Max";
+        }
+        if (p.contains("mewatch") || p.contains("me.watch")) return "meWATCH";
+        if (p.contains("cryptotv") || p.contains("crypto.tv")) return "CryptoTV";
+        if (p.contains("epop") || p.contains("e-pop") || p.contains("e.pop")) return "E-POP";
         return null;
+    }
+
+    static int categoryRes(String pkg, String label) {
+        String hay = ((pkg == null ? "" : pkg) + " " + (label == null ? "" : label))
+                .toLowerCase(Locale.US);
+        if (hay.contains("yokee") || hay.contains("karafun") || hay.contains("karaoke")
+                || hay.contains("singbox") || hay.contains("smule")) {
+            return R.drawable.ic_alfie_cat_mic;
+        }
+        if (hay.contains("bluetooth")) return R.drawable.ic_alfie_cat_bluetooth;
+        if (hay.contains("leankey") || hay.contains("inputmethod") || hay.contains(".ime")
+                || hay.contains("latinime") || hay.contains("keyboard")) {
+            return R.drawable.ic_alfie_cat_keyboard;
+        }
+        if (hay.contains("airscreen") || hay.contains("castplay") || hay.contains("miracast")
+                || hay.contains("screencast") || hay.contains("chromecast")
+                || hay.contains("cast") && (hay.contains("screen") || hay.contains("mirror")
+                || hay.contains("tv"))) {
+            return R.drawable.ic_alfie_cat_cast;
+        }
+        if (hay.contains("livetv") || hay.contains("live tv") || hay.contains("live.tv")
+                || hay.contains("mewatch") || hay.contains("tuner") || hay.contains("dvb")
+                || hay.contains("tvinput")) {
+            return R.drawable.ic_alfie_cat_livetv;
+        }
+        if (hay.contains("browser") || hay.contains("firefox") || hay.contains("chrome")
+                || hay.contains("opera") || hay.contains("brave") || hay.contains("webview")
+                || hay.contains("internet")) {
+            return R.drawable.ic_alfie_cat_browser;
+        }
+        if (hay.contains("deskclock") || hay.contains("clock") && !hay.contains("block")) {
+            return R.drawable.ic_alfie_cat_clock;
+        }
+        if (hay.contains("multimedia") || hay.contains("mediaplayer") || hay.contains("player")
+                || hay.contains("gallery") || hay.contains("music") || hay.contains("video")) {
+            return R.drawable.ic_alfie_cat_media;
+        }
+        return 0;
     }
 
     static Drawable textMark(Context ctx, String text) {
@@ -96,11 +157,29 @@ final class AlfieIcons {
         return d;
     }
 
+    static Drawable letterMark(Context ctx, String name) {
+        if (ctx == null) return null;
+        char ch = firstLetter(name);
+        if (ch == 0) return null;
+        return textMark(ctx, String.valueOf(ch));
+    }
+
+    private static char firstLetter(String name) {
+        if (name == null) return 0;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (Character.isLetterOrDigit(c)) return Character.toUpperCase(c);
+        }
+        return 0;
+    }
+
     static String label(Context ctx, String pkg) {
         if (pkg == null || pkg.isEmpty()) return "";
         if (AlfieHome.APPS_KEY.equals(pkg)) return "Apps";
+        if (isPlayStore(pkg)) return PLAY_STORE;
         int slot = AlfieHome.slotIndex(pkg);
-        if (slot >= 0 && slot < AlfieHome.SLOT_LABELS.length && AlfieHome.isSlotPkg(pkg, slot)) {
+        if (slot >= 0 && slot < AlfieHome.SLOT_LABELS.length && AlfieHome.isSlotPkg(pkg, slot)
+                && slot != GlassProfile.DOCK_SLOTS.length - 1) {
             return AlfieHome.SLOT_LABELS[slot];
         }
         if (ctx != null) {
@@ -119,19 +198,76 @@ final class AlfieIcons {
         return Character.toUpperCase(tail.charAt(0)) + tail.substring(1);
     }
 
+    static boolean isPlayStore(String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.toLowerCase(Locale.US);
+        return p.equals("com.android.vending") || p.contains("play.store")
+                || (p.contains("vending") && p.contains("android"));
+    }
+
+    /** System helpers and IMEs stay out of All apps. */
+    static boolean hideFromAllApps(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        if (AlfieHome.APPS_KEY.equals(pkg) || isPlayStore(pkg)) return false;
+        String p = pkg.toLowerCase(Locale.US);
+        String name = label(ctx, pkg).toLowerCase(Locale.US);
+        if (p.contains("inputmethod") || p.contains("latinime") || p.contains("leankey")
+                || p.contains("leanback.ime") || p.contains(".ime")
+                || p.contains("softkeyboard")) {
+            return true;
+        }
+        if (name.contains("keyboard") && (p.contains("ime") || p.contains("leankey")
+                || p.contains("input") || name.contains("ime"))) {
+            return true;
+        }
+        if (p.contains("observer") || name.contains("observer")) return true;
+        if (p.contains("disclaimer") || name.contains("disclaimer")) return true;
+        if (name.contains("customization") && (p.contains("custom") || name.contains("disclaimer")
+                || p.contains("overlay"))) {
+            return true;
+        }
+        if (p.contains("setupwraith") || p.contains("setupwizard") || p.contains("partnersetup")
+                || p.contains("factorymenu") || p.contains("hkcfac")) {
+            return true;
+        }
+        return false;
+    }
+
+    static List<String> visibleApps(Context ctx, List<String> apps) {
+        List<String> out = new ArrayList<>();
+        if (apps == null) return out;
+        for (String pkg : apps) {
+            if (!hideFromAllApps(ctx, pkg)) out.add(pkg);
+        }
+        return out;
+    }
+
     private static String namedLabel(String pkg) {
         String p = pkg.toLowerCase(Locale.US);
         if (p.contains("plex")) return "Plex";
         if (p.contains("spotify")) return "Spotify";
         if (p.contains("zeus")) return "Zeus";
         if (p.contains("firefox")) return "Firefox";
+        if (p.contains("bilibili") || p.contains("danmaku") || p.contains("bstar")) return "bilibili";
+        if (p.contains("yokee")) return "Yokee";
+        if (p.contains("karafun")) return "KaraFun";
+        if (p.contains("mewatch")) return "meWATCH";
+        if (p.contains("castplay")) return "CastPlayTV";
+        if (p.contains("airscreen")) return "AirScreen";
+        if (p.contains("livetv") || p.contains("live.tv")) return "LiveTV";
+        if (p.contains("cryptotv") || p.contains("crypto.tv")) return "CryptoTV";
+        if (p.contains("epop") || p.contains("e-pop") || p.contains("e.pop")) return "E-POP";
+        if (p.contains("deskclock")) return "Clock";
+        if (p.contains("bluetooth")) return "Bluetooth Audio";
+        if (p.contains("multimedia") && p.contains("player")) return "Multimedia Player";
         return null;
     }
 
     private static boolean genericTail(String tail) {
         String t = tail.toLowerCase(Locale.US);
         return t.equals("android") || t.equals("tv") || t.equals("app") || t.equals("ott")
-                || t.equals("client") || t.equals("mobile") || t.equals("release");
+                || t.equals("client") || t.equals("mobile") || t.equals("release")
+                || t.equals("intl") || t.equals("in");
     }
 
     static String slugFor(String pkg) {
@@ -148,13 +284,7 @@ final class AlfieIcons {
         }
         if (p.contains("youtube.tvunplugged") || p.contains("youtubetv")) return "youtubetv";
         if (p.contains("youtube")) return "youtube";
-        if (p.contains("wbd.stream") || p.contains("wbd.beam") || p.equals("com.wbd.stream")
-                || p.equals("com.wbd.beam")) {
-            return "max";
-        }
-        if (p.contains("hbomax") || p.contains("hbo.hbonow") || p.contains("hbo.hbo")) return "hbomax";
-        if (p.contains("hbo")) return "hbo";
-        if (p.contains("bilibili") || p.contains("danmaku")) return "bilibili";
+        if (p.contains("bilibili") || p.contains("danmaku") || p.contains("bstar")) return "bilibili";
         if (p.contains("spotify")) return "spotify";
         if (p.contains("vending") || p.contains("play.store")) return "googleplay";
         if (p.contains("plex")) return "plex";
@@ -223,15 +353,14 @@ final class AlfieIcons {
                 return "youtubemusic";
             case "com.google.android.apps.youtube.kids":
                 return "youtubekids";
-            case "com.wbd.stream":
-            case "com.wbd.beam":
-                return "max";
-            case "com.hbo.hbomax":
-            case "com.hbo.hbonow":
-                return "hbomax";
             case "com.bilibili.bilithv":
             case "tv.danmaku.bili":
             case "com.bilibili.ott":
+            case "com.bilibili.app.in":
+            case "com.bstar.intl":
+            case "com.bilibili.tv":
+            case "com.bilibili.app.tv":
+            case "tv.danmaku.bilibilihd":
                 return "bilibili";
             case "com.spotify.tv.android":
             case "com.spotify.music":
@@ -275,7 +404,7 @@ final class AlfieIcons {
             case "kakao": return R.drawable.ic_si_kakao;
             case "kodi": return R.drawable.ic_si_kodi;
             case "line": return R.drawable.ic_si_line;
-            case "max": return R.drawable.ic_si_max;
+            case "max": return R.drawable.ic_si_hbomax;
             case "netflix": return R.drawable.ic_si_netflix;
             case "niconico": return R.drawable.ic_si_niconico;
             case "opera": return R.drawable.ic_si_opera;

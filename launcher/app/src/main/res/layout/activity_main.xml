@@ -321,7 +321,7 @@
                     android:id="@+id/alfieColumn"
                     android:layout_width="380dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="8dp"
                     android:orientation="vertical"
                     android:visibility="gone">
 
@@ -331,7 +331,7 @@
                         android:id="@+id/alfieNowPlaying"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp">
+                        android:layout_marginTop="8dp">
 
                         <include layout="@layout/now_playing_alfie_home" />
                     </FrameLayout>
@@ -461,7 +461,7 @@
             android:id="@+id/alfieDockScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="10dp"
             android:scrollbars="none"
             android:clipChildren="false"
             android:clipToPadding="false"
@@ -483,7 +483,7 @@
             android:id="@+id/alfieContinue"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="10dp"
             android:orientation="vertical"
             android:visibility="gone">
 

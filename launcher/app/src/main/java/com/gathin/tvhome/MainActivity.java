@@ -890,6 +890,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (GlassProfile.isAlfie(MainActivity.this)) {
+                    AlfieHome.focusDownFromTop(root);
+                    return true;
+                }
                 if (widgets != null && widgets.focusStrip()) return true;
                 if (nowPlaying != null && nowPlaying.focusFromTopBar()) return true;
                 // Back to the dock tile Up came from, not wherever the focus finder lands.

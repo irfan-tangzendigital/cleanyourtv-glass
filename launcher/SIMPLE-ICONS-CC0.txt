@@ -5,4 +5,6 @@ for this TV profile and are not official brand assets.
 
 Simple Icons does not currently ship Disney+ or Amazon Prime Video, so those
 apps use a plain white wordmark in the bundled thin font, not the generic
-outline. Unknown apps still use the generic glyph.
+outline. HBO Max uses the same thin wordmark (the Simple Icons Max mark is a
+filled rounded plate). Remaining apps use a Material-style category symbol
+or a first-letter mark; the document glyph is gone.

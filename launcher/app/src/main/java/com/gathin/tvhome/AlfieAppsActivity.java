@@ -32,7 +32,7 @@ public class AlfieAppsActivity extends Activity {
         if (a == null) return;
         ViewGroup grid = a.findViewById(R.id.alfieAppsGrid);
         if (grid == null) return;
-        List<String> list = apps == null ? new ArrayList<>() : apps;
+        List<String> list = AlfieIcons.visibleApps(a, apps == null ? new ArrayList<>() : apps);
         grid.setTag(list);
         paint(grid, a, list, pins == null ? new ArrayList<>() : pins);
     }

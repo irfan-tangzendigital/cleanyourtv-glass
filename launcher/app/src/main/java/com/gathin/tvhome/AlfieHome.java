@@ -39,6 +39,9 @@ final class AlfieHome {
     static final String DATE_FORMAT = "EEE, d MMM yyyy";
     static final int CONTINUE_MAX = 6;
     static final int PAD_DP = 20;
+    /** Home clock; the 76sp Round 23 size pushed Continue Watching off a 1080p screen. */
+    static final float CLOCK_SP = 42f;
+    static final float DATE_SP = 12f;
     /** Weather + now-playing column, at most ~45% so the waves stay on the right. */
     static final float COLUMN_FRACTION = 0.42f;
     static final String[] SLOT_LABELS = {
@@ -47,6 +50,7 @@ final class AlfieHome {
     static final String DOCK_PREFS = "alfie_dock_order";
     static final String DOCK_KEY = "pins";
     static final String DOCK_SAVED = "saved";
+    static final String BILI_ENSURED = "bili_ensured";
     static final String APPS_KEY = "alfie.apps";
     static final String MENU_TAG = "alfieDockMenu";
     private static final String APPS_PKG = "com.android.vending";
@@ -82,7 +86,7 @@ final class AlfieHome {
             }
             TextClock clock = root.findViewById(R.id.clock);
             if (clock != null) {
-                clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 76);
+                clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, CLOCK_SP);
                 clock.setLetterSpacing(-0.04f);
                 clock.setTypeface(font(activity, R.font.alfie_thin));
                 clock.setTextColor(0xE6FFFFFF);
@@ -92,7 +96,7 @@ final class AlfieHome {
             if (date != null) {
                 date.setFormat12Hour(DATE_FORMAT);
                 date.setFormat24Hour(DATE_FORMAT);
-                date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                date.setTextSize(TypedValue.COMPLEX_UNIT_SP, DATE_SP);
                 date.setLetterSpacing(0.06f);
                 date.setTypeface(font(activity, R.font.alfie_light));
                 date.setTextColor(0x99FFFFFF);
@@ -128,6 +132,7 @@ final class AlfieHome {
                 }
             }
             styleTopButtons(root);
+            wireTopFocus(root);
             View dock = root.findViewById(R.id.alfieDock);
             if (dock instanceof ViewGroup) bindDock((ViewGroup) dock, activity, true);
             View continueRow = root.findViewById(R.id.alfieContinue);
@@ -308,31 +313,18 @@ final class AlfieHome {
         }
         strip.setText(idle, "");
         strip.setArt(null);
+        setNowPlayingChrome(card, false);
         TextView elapsed = card.findViewById(R.id.npElapsed);
         TextView remain = card.findViewById(R.id.npRemaining);
         if (elapsed != null) {
             elapsed.setText("");
-            elapsed.setVisibility(View.INVISIBLE);
+            elapsed.setVisibility(View.GONE);
         }
         if (remain != null) {
             remain.setText("");
-            remain.setVisibility(View.INVISIBLE);
+            remain.setVisibility(View.GONE);
         }
         if (strip.ribbon != null) strip.ribbon.setProgress(-1f);
-        View controls = card.findViewById(R.id.npControls);
-        if (controls != null) {
-            controls.setVisibility(View.VISIBLE);
-            controls.setAlpha(0.35f);
-        }
-        View heart = card.findViewById(R.id.npHeart);
-        if (heart != null) {
-            heart.setVisibility(View.VISIBLE);
-            heart.setAlpha(0.35f);
-        }
-        View shuffle = card.findViewById(R.id.npShuffle);
-        if (shuffle != null) shuffle.setAlpha(0.35f);
-        View repeat = card.findViewById(R.id.npRepeat);
-        if (repeat != null) repeat.setAlpha(0.35f);
     }
 
     static void bindNowPlaying(View card, String title, String artist, Bitmap art, long pos, long dur) {
@@ -345,6 +337,7 @@ final class AlfieHome {
         card.setVisibility(View.VISIBLE);
         frost(card);
         styleNpControls(card, true);
+        setNowPlayingChrome(card, true);
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
         strip.show();
         strip.setText(title, artist == null ? "" : artist);
@@ -375,15 +368,34 @@ final class AlfieHome {
             controls.setVisibility(View.VISIBLE);
             controls.setAlpha(1f);
         }
-        View heart = card.findViewById(R.id.npHeart);
-        if (heart != null) {
-            heart.setVisibility(View.VISIBLE);
-            heart.setAlpha(1f);
-        }
         View shuffle = card.findViewById(R.id.npShuffle);
         if (shuffle != null) shuffle.setAlpha(1f);
         View repeat = card.findViewById(R.id.npRepeat);
         if (repeat != null) repeat.setAlpha(1f);
+    }
+
+    /** Playing: thumb, title, slim controls. Idle: one line of copy, no chrome. */
+    static void setNowPlayingChrome(View card, boolean playing) {
+        if (card == null) return;
+        int vis = playing ? View.VISIBLE : View.GONE;
+        View art = card.findViewById(R.id.npArt);
+        if (art != null) art.setVisibility(vis);
+        View label = card.findViewById(R.id.npLabel);
+        if (label != null) label.setVisibility(vis);
+        View artist = card.findViewById(R.id.npArtist);
+        if (artist != null && !playing) artist.setVisibility(View.GONE);
+        View ribbon = card.findViewById(R.id.npRibbonFrame);
+        if (ribbon != null) ribbon.setVisibility(vis);
+        View controls = card.findViewById(R.id.npControls);
+        if (controls != null) {
+            controls.setVisibility(vis);
+            controls.setAlpha(playing ? 1f : 0f);
+        }
+        View heart = card.findViewById(R.id.npHeart);
+        if (heart != null) heart.setVisibility(View.GONE);
+        int padH = Math.round((playing ? 10 : 12) * card.getResources().getDisplayMetrics().density);
+        int padV = Math.round((playing ? 6 : 5) * card.getResources().getDisplayMetrics().density);
+        card.setPaddingRelative(padH, padV, padH, padV);
     }
 
     static void syncFrom(NowPlaying nowPlaying, View card) {
@@ -444,7 +456,7 @@ final class AlfieHome {
     private static void paintPlayButton(View play, boolean playing, boolean focused) {
         if (play == null) return;
         float dp = play.getResources().getDisplayMetrics().density;
-        int s = Math.round(36 * dp);
+        int s = Math.round(26 * dp);
         GradientDrawable oval = new GradientDrawable();
         oval.setShape(GradientDrawable.OVAL);
         oval.setColor(0xFFFFFFFF);
@@ -533,15 +545,35 @@ final class AlfieHome {
         List<String> have = installed == null ? new ArrayList<>() : installed;
         List<String> first = new ArrayList<>();
         for (int i = 0; i < GlassProfile.DOCK_SLOTS.length - 1; i++) {
+            String found = null;
             for (String pkg : GlassProfile.DOCK_SLOTS[i]) {
                 if (have.contains(pkg) && !first.contains(pkg)) {
-                    first.add(pkg);
+                    found = pkg;
                     break;
                 }
             }
+            if (found == null && i == 5) found = firstBili(have);
+            if (found != null && !first.contains(found)) first.add(found);
         }
         first.add(APPS_KEY);
         return first;
+    }
+
+    static boolean isBili(String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.toLowerCase(java.util.Locale.US);
+        return p.contains("bilibili") || p.contains("danmaku") || p.contains("bstar");
+    }
+
+    static String firstBili(List<String> installed) {
+        if (installed == null) return null;
+        for (String pkg : GlassProfile.DOCK_SLOTS[5]) {
+            if (installed.contains(pkg)) return pkg;
+        }
+        for (String pkg : installed) {
+            if (isBili(pkg)) return pkg;
+        }
+        return null;
     }
 
     static List<String> installedForPins(Context ctx) {
@@ -587,7 +619,35 @@ final class AlfieHome {
                     .getBoolean(DOCK_SAVED, false);
         } catch (RuntimeException ignored) {
         }
-        return restorePins(loadOrder(ctx), installed, explicit);
+        List<String> pins = restorePins(loadOrder(ctx), installed, explicit);
+        return ensureBiliOnce(ctx, pins, installed);
+    }
+
+    /**
+     * One-shot: if a bilibili package is installed and was skipped because the old
+     * slot list did not name it, insert it before Apps. Later unpins stick.
+     */
+    static List<String> ensureBiliOnce(Context ctx, List<String> pins, List<String> installed) {
+        List<String> out = pins == null ? new ArrayList<>() : new ArrayList<>(pins);
+        if (ctx == null) return out;
+        String bili = firstBili(installed);
+        boolean done = false;
+        try {
+            done = ctx.getSharedPreferences(DOCK_PREFS, Context.MODE_PRIVATE)
+                    .getBoolean(BILI_ENSURED, false);
+        } catch (RuntimeException ignored) {
+        }
+        if (done) return out;
+        try {
+            ctx.getSharedPreferences(DOCK_PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean(BILI_ENSURED, true).apply();
+        } catch (RuntimeException ignored) {
+        }
+        if (bili == null || out.contains(bili)) return out;
+        int apps = out.indexOf(APPS_KEY);
+        out.add(apps >= 0 ? apps : out.size(), bili);
+        savePins(ctx, out);
+        return out;
     }
 
     /** Round 23 auto-add: mock slots then every leftover launchable. Kept so tests name the old path. */
@@ -1153,6 +1213,41 @@ final class AlfieHome {
             View b = buttons.getChildAt(i);
             if (b.getVisibility() != View.VISIBLE) continue;
             thinTopButton(b, dp);
+        }
+        wireTopFocus(root);
+    }
+
+    /** DOWN from any top-right icon: the dock, else now-playing, else Continue Watching. */
+    static boolean focusDownFromTop(View root) {
+        if (root == null) return false;
+        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        if (dock != null) {
+            for (int i = 0; i < dock.getChildCount(); i++) {
+                View tile = dock.getChildAt(i);
+                if (tile != null && tile.getVisibility() == View.VISIBLE && tile.requestFocus()) {
+                    return true;
+                }
+            }
+        }
+        View play = root.findViewById(R.id.npPlay);
+        if (play != null && play.getVisibility() == View.VISIBLE && play.requestFocus()) return true;
+        ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
+        if (track != null && track.getChildCount() > 0) {
+            View card = track.getChildAt(0);
+            if (card != null && card.requestFocus()) return true;
+        }
+        return false;
+    }
+
+    static void wireTopFocus(View root) {
+        View group = root == null ? null : root.findViewById(R.id.topButtons);
+        if (!(group instanceof ViewGroup)) return;
+        ViewGroup buttons = (ViewGroup) group;
+        int down = R.id.alfieDock;
+        if (root.findViewById(R.id.alfieDock) == null) down = R.id.alfieColumn;
+        for (int i = 0; i < buttons.getChildCount(); i++) {
+            View b = buttons.getChildAt(i);
+            b.setNextFocusDownId(down);
         }
     }
 

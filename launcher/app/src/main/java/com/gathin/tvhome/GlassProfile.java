@@ -30,7 +30,9 @@ final class GlassProfile {
             {"com.disney.disneyplus"},
             {"com.wbd.stream", "com.wbd.beam", "com.hbo.hbonow"},
             {"com.amazon.amazonvideo.livingroom"},
-            {"com.bilibili.bilithv", "tv.danmaku.bili", "com.bilibili.ott"},
+            {"com.bilibili.bilithv", "tv.danmaku.bili", "com.bilibili.ott",
+                    "com.bilibili.app.in", "com.bstar.intl", "com.bilibili.tv",
+                    "com.bilibili.app.tv", "tv.danmaku.bilibilihd"},
             {"com.android.vending"},
     };
 

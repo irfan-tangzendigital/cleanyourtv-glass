@@ -142,22 +142,53 @@ public class AlfiePinsTest {
     public void simpleIconsForKnownBrandsGenericOtherwise() {
         assertTrue(AlfieIcons.known("com.netflix.ninja"));
         assertTrue(AlfieIcons.known("com.google.android.youtube.tv"));
-        assertTrue(AlfieIcons.known("com.wbd.stream"));
+        assertFalse(AlfieIcons.known("com.wbd.stream"));
         assertTrue(AlfieIcons.known("com.spotify.tv.android"));
         assertTrue(AlfieIcons.known("com.bilibili.bilithv"));
+        assertTrue(AlfieIcons.known("com.bstar.intl"));
         assertFalse(AlfieIcons.known("com.disney.disneyplus"));
         assertFalse(AlfieIcons.known("com.amazon.amazonvideo.livingroom"));
         assertFalse(AlfieIcons.known("com.zeus.browser"));
         assertEquals(R.drawable.ic_si_netflix, AlfieIcons.resFor("com.netflix.ninja"));
-        assertEquals(R.drawable.ic_alfie_generic, AlfieIcons.resFor("com.zeus.browser"));
+        assertEquals(R.drawable.ic_alfie_cat_browser, AlfieIcons.resFor("com.zeus.browser"));
+        assertEquals(R.drawable.ic_si_bilibili, AlfieIcons.resFor("com.bstar.intl"));
         assertEquals(0, AlfieIcons.resFor("com.disney.disneyplus"));
+        assertEquals(0, AlfieIcons.resFor("com.wbd.stream"));
         assertEquals("Disney+", AlfieIcons.wordmark("com.disney.disneyplus"));
         assertEquals("prime video", AlfieIcons.wordmark("com.amazon.amazonvideo.livingroom"));
+        assertEquals("HBO Max", AlfieIcons.wordmark("com.wbd.stream"));
         assertNull(AlfieIcons.wordmark("com.zeus.browser"));
         assertEquals(R.drawable.ic_alfie_apps, AlfieIcons.resFor(AlfieHome.APPS_KEY));
         assertEquals("Apps", AlfieIcons.label(ctx, AlfieHome.APPS_KEY));
+        assertEquals("Play Store", AlfieIcons.label(ctx, "com.android.vending"));
         assertEquals("Zeus", AlfieIcons.label(ctx, "com.zeus.browser"));
         assertEquals("Plex", AlfieIcons.label(ctx, "com.plexapp.android"));
+        assertEquals(R.drawable.ic_alfie_cat_mic, AlfieIcons.resFor("com.yokee.karaoke"));
+        assertEquals(R.drawable.ic_alfie_cat_livetv, AlfieIcons.categoryRes("com.example.livetv", "LiveTV"));
+        assertTrue(AlfieIcons.hideFromAllApps(ctx, "com.netflix.observer"));
+        assertTrue(AlfieIcons.hideFromAllApps(ctx, "com.liskovsoft.leankeykeyboard"));
+        assertFalse(AlfieIcons.hideFromAllApps(ctx, "com.zeus.browser"));
+    }
+
+    @Test
+    public void biliSlotMatchesInstalledVariants() {
+        List<String> installed = Arrays.asList(
+                "com.netflix.ninja",
+                "com.google.android.youtube.tv",
+                "com.disney.disneyplus",
+                "com.wbd.stream",
+                "com.amazon.amazonvideo.livingroom",
+                "com.bstar.intl");
+        assertEquals(Arrays.asList(
+                "com.netflix.ninja",
+                "com.google.android.youtube.tv",
+                "com.disney.disneyplus",
+                "com.wbd.stream",
+                "com.amazon.amazonvideo.livingroom",
+                "com.bstar.intl",
+                AlfieHome.APPS_KEY), AlfieHome.defaultPins(installed));
+        assertEquals("com.bilibili.tv", AlfieHome.firstBili(Arrays.asList("com.bilibili.tv")));
+        assertFalse(AlfieHome.focusDownFromTop(null));
     }
 
 }

@@ -89,8 +89,13 @@ public class AlfieScreenshotTest {
         assertEquals("Netflix", String.valueOf(dock0.getText()));
         assertTrue("dock label has no height", dock0.getHeight() > 0);
         assertEquals(View.VISIBLE, dock0.getVisibility());
-        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieContinue).getVisibility());
-        assertEquals(5, ((ViewGroup) a.findViewById(R.id.alfieContinueTrack)).getChildCount());
+        View continueRow = a.findViewById(R.id.alfieContinue);
+        assertEquals(View.VISIBLE, continueRow.getVisibility());
+        ViewGroup continueTrack = (ViewGroup) a.findViewById(R.id.alfieContinueTrack);
+        assertEquals(5, continueTrack.getChildCount());
+        assertTrue("Continue Watching clipped on 540dp: bottom=" + continueRow.getBottom(),
+                continueRow.getBottom() <= 540);
+        assertTrue("Continue Watching heading only", continueTrack.getHeight() > 80);
         TextView temp = a.findViewById(R.id.alfieWeather).findViewById(R.id.wxTemp);
         assertTrue(String.valueOf(temp.getText()).contains("31"));
         TextView hl = a.findViewById(R.id.alfieWeather).findViewById(R.id.wxHighLow);
@@ -111,7 +116,9 @@ public class AlfieScreenshotTest {
         int colW = column.getLayoutParams().width;
         assertTrue("column " + colW, colW <= Math.round(W * 0.45f) && colW >= Math.round(W * 0.40f));
         TextClock clock = a.findViewById(R.id.clock);
-        assertEquals(76f, clock.getTextSize(), 0.5f);
+        assertEquals(AlfieHome.CLOCK_SP, clock.getTextSize(), 0.5f);
+        View np = npBlock;
+        assertTrue("now playing too tall " + np.getHeight(), np.getHeight() <= 160);
         android.widget.ImageView dockIcon = dock.getChildAt(0).findViewById(R.id.alfieDockIcon);
         assertNotNull(dockIcon.getDrawable());
         assertFalse(dockIcon.getDrawable() instanceof android.graphics.drawable.GradientDrawable);
@@ -123,7 +130,37 @@ public class AlfieScreenshotTest {
         android.widget.ImageView disneyIcon = dock.getChildAt(2).findViewById(R.id.alfieDockIcon);
         assertTrue(disneyIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
         assertEquals(0, AlfieIcons.resFor("com.disney.disneyplus"));
+        assertEquals("HBO Max", AlfieIcons.wordmark("com.wbd.stream"));
+        android.widget.ImageView hboIcon = dock.getChildAt(3).findViewById(R.id.alfieDockIcon);
+        assertTrue(hboIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
         assertDarkGlyphOnWhite(npBlock.findViewById(R.id.npPlay));
+        assertNotNull(a.findViewById(R.id.btnSettings));
+        c.destroy();
+    }
+
+    @Test
+    public void alfieHomeIdle() throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stampHome(root);
+        AlfieHome.bindWeather(root.findViewById(R.id.alfieWeather), a, stubWeather());
+        View np = root.findViewById(R.id.npBlockAlfie);
+        AlfieHome.bindNowPlayingIdle(np);
+        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        AlfieHome.bindDock(dock, a, false);
+        ViewGroup row = root.findViewById(R.id.alfieContinue);
+        AlfieHome.bindContinue(row, a, watchNextItems());
+        capture(root, "alfie-home-idle.png");
+        assertEquals("Nothing playing", String.valueOf(((TextView) np.findViewById(R.id.npTitle)).getText()));
+        assertEquals(View.GONE, np.findViewById(R.id.npArt).getVisibility());
+        assertEquals(View.GONE, np.findViewById(R.id.npControls).getVisibility());
+        assertTrue("idle now playing not a slim line " + np.getHeight(), np.getHeight() <= 56);
+        View continueRow = a.findViewById(R.id.alfieContinue);
+        assertTrue("idle Continue Watching clipped on 540dp: bottom=" + continueRow.getBottom(),
+                continueRow.getBottom() <= 540);
         c.destroy();
     }
 
@@ -146,17 +183,39 @@ public class AlfieScreenshotTest {
                 ((TextView) firstRow.getChildAt(0).findViewById(R.id.alfieDockLabel)).getText()));
         assertEquals(View.VISIBLE, firstRow.getChildAt(0).findViewById(R.id.alfieDockPin).getVisibility());
         boolean zeus = false;
+        boolean playStore = false;
+        boolean bili = false;
+        java.util.Set<String> names = new java.util.HashSet<>();
         for (int r = 0; r < grid.getChildCount(); r++) {
             ViewGroup row = (ViewGroup) grid.getChildAt(r);
             for (int i = 0; i < row.getChildCount(); i++) {
-                if ("Zeus".equals(String.valueOf(
-                        ((TextView) row.getChildAt(i).findViewById(R.id.alfieDockLabel)).getText()))) {
+                String name = String.valueOf(
+                        ((TextView) row.getChildAt(i).findViewById(R.id.alfieDockLabel)).getText());
+                names.add(name);
+                Object tag = row.getChildAt(i).getTag();
+                if ("Zeus".equals(name)) {
                     zeus = true;
                     assertEquals(View.GONE, row.getChildAt(i).findViewById(R.id.alfieDockPin).getVisibility());
+                    assertEquals(R.drawable.ic_alfie_cat_browser, AlfieIcons.resFor("com.zeus.browser"));
+                }
+                if ("Play Store".equals(name)) playStore = true;
+                if ("bilibili".equals(name) || "bili".equalsIgnoreCase(name)) bili = true;
+                if (tag instanceof String) {
+                    assertFalse("system helper in grid: " + tag,
+                            AlfieIcons.hideFromAllApps(a, (String) tag));
+                    assertTrue("document glyph still used for " + tag,
+                            AlfieIcons.resFor((String) tag) != R.drawable.ic_alfie_generic
+                                    || AlfieIcons.wordmark((String) tag) != null
+                                    || AlfieIcons.letterMark(a, name) != null);
                 }
             }
         }
         assertTrue("Zeus belongs in All apps", zeus);
+        assertTrue("Play Store belongs in All apps", playStore);
+        assertTrue("bilibili belongs in All apps", bili);
+        assertFalse(names.contains("Apps"));
+        assertFalse(names.contains("Netflix Observer"));
+        assertFalse(names.contains("LeanKey Keyboard Pro"));
         boolean plex = false;
         for (int r = 0; r < grid.getChildCount(); r++) {
             ViewGroup row = (ViewGroup) grid.getChildAt(r);
@@ -363,11 +422,27 @@ public class AlfieScreenshotTest {
         out.add("com.disney.disneyplus");
         out.add("com.wbd.stream");
         out.add("com.amazon.amazonvideo.livingroom");
-        out.add("com.bilibili.bilithv");
+        out.add("com.bstar.intl");
         out.add("com.spotify.tv.android");
         out.add("com.zeus.browser");
         out.add("org.telegram.messenger");
         out.add("com.plexapp.android");
+        out.add("com.android.vending");
+        out.add("com.yokee.karaoke");
+        out.add("com.karafun.tv");
+        out.add("com.mewatch.tv");
+        out.add("com.example.livetv");
+        out.add("com.castplay.tv");
+        out.add("com.ionitech.airscreen");
+        out.add("com.example.bluetooth.audio");
+        out.add("com.example.multimedia.player");
+        out.add("com.android.browser");
+        out.add("com.android.deskclock");
+        out.add("com.example.cryptotv");
+        out.add("com.example.epop");
+        out.add("com.netflix.observer");
+        out.add("com.liskovsoft.leankeykeyboard");
+        out.add("com.example.disclaimer.customization");
         return out;
     }
 
