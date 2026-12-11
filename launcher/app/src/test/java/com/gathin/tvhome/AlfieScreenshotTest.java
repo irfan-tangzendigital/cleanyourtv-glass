@@ -61,6 +61,8 @@ public class AlfieScreenshotTest {
         Activity seed = Robolectric.buildActivity(Activity.class).create().get();
         GlassProfile.set(seed, GlassProfile.DEFAULT);
         seed.getSharedPreferences(Weather.PREFS, 0).edit().clear().commit();
+        WatchNextArt.inline = true;
+        WatchNextArt.clearCache();
     }
 
     @After
@@ -68,6 +70,9 @@ public class AlfieScreenshotTest {
         Activity seed = Robolectric.buildActivity(Activity.class).create().get();
         GlassProfile.set(seed, GlassProfile.DEFAULT);
         seed.getSharedPreferences(Weather.PREFS, 0).edit().clear().commit();
+        WatchNextArt.inline = false;
+        WatchNextArt.fetch = WatchNextArt::readBytes;
+        WatchNextArt.clearCache();
     }
 
     @Test
@@ -96,6 +101,9 @@ public class AlfieScreenshotTest {
         assertTrue("Continue Watching clipped on 540dp: bottom=" + continueRow.getBottom(),
                 continueRow.getBottom() <= 540);
         assertTrue("Continue Watching heading only", continueTrack.getHeight() > 80);
+        android.widget.ImageView poster0 = continueTrack.getChildAt(0).findViewById(R.id.alfieItemPoster);
+        assertTrue("Continue Watching missing poster art",
+                poster0.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
         TextView temp = a.findViewById(R.id.alfieWeather).findViewById(R.id.wxTemp);
         assertTrue(String.valueOf(temp.getText()).contains("31"));
         TextView hl = a.findViewById(R.id.alfieWeather).findViewById(R.id.wxHighLow);
@@ -479,8 +487,35 @@ public class AlfieScreenshotTest {
     }
 
     private static WatchNext.Item item(String title, String episode, int drawable, long pos, long dur) {
-        String uri = "android.resource://com.gathin.tvhome/" + drawable;
+        String uri = posterFile(title, posterColor(drawable));
         return new WatchNext.Item(title, episode, uri, null, "com.gathin.tvhome", pos, dur, false);
+    }
+
+    private static int posterColor(int drawable) {
+        if (drawable == R.drawable.ic_wx_storm) return 0xFF7C4DFF;
+        if (drawable == R.drawable.ic_wx_cloud) return 0xFF90A4AE;
+        if (drawable == R.drawable.ic_wx_rain) return 0xFF039BE5;
+        if (drawable == R.drawable.ic_wx_sun) return 0xFFFFB300;
+        return 0xFF546E7A;
+    }
+
+    private static String posterFile(String name, int color) {
+        try {
+            Bitmap bmp = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888);
+            bmp.eraseColor(color);
+            Canvas c = new Canvas(bmp);
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            p.setColor(0x66FFFFFF);
+            c.drawCircle(160, 80, 48, p);
+            java.io.File f = new java.io.File(System.getProperty("java.io.tmpdir"),
+                    "cw-" + name.replace(' ', '_') + ".png");
+            java.io.FileOutputStream os = new java.io.FileOutputStream(f);
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, os);
+            os.close();
+            return f.toURI().toString();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private static List<WatchNext.Item> recentItems(Activity a) {

@@ -1098,24 +1098,7 @@ final class AlfieHome {
                 if (episode != null) {
                     episode.setText(item.episode == null || item.episode.isEmpty() ? " " : item.episode);
                 }
-                if (poster != null) {
-                    boolean drawn = false;
-                    android.net.Uri uri = WatchNext.poster(item);
-                    String scheme = uri == null ? null : uri.getScheme();
-                    if (uri != null && "android.resource".equals(scheme)) {
-                        drawn = setResourcePoster(poster, uri);
-                    } else if (uri != null && ("content".equals(scheme) || "file".equals(scheme))) {
-                        poster.setImageURI(uri);
-                        drawn = true;
-                    }
-                    if (!drawn) {
-                        Drawable icon = appIcon(ctx, item.pkg);
-                        if (icon != null) {
-                            poster.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-                            poster.setImageDrawable(icon);
-                        }
-                    }
-                }
+                if (poster != null) WatchNextArt.bind(poster, ctx, item);
                 frost(card);
                 prepareContinueCard(card, item, track, dp);
                 if (bar != null) {
@@ -1364,18 +1347,6 @@ final class AlfieHome {
         return inContinue(v) ? v : null;
     }
 
-    private static boolean setResourcePoster(ImageView poster, android.net.Uri uri) {
-        try {
-            String last = uri.getLastPathSegment();
-            if (last == null) return false;
-            int id = Integer.parseInt(last);
-            poster.setImageResource(id);
-            return true;
-        } catch (RuntimeException e) {
-            return false;
-        }
-    }
-
     static int continuePath(java.util.List<WatchNext.Item> items) {
         if (items == null || items.isEmpty()) return WatchNext.EMPTY;
         return items.get(0).recentApp ? WatchNext.RECENT : WatchNext.WATCH_NEXT;
@@ -1415,15 +1386,6 @@ final class AlfieHome {
             if (GlassProfile.installed(pm, pkg)) return pkg;
         }
         return null;
-    }
-
-    private static Drawable appIcon(Context ctx, String pkg) {
-        if (pkg == null || pkg.isEmpty()) return null;
-        try {
-            return ctx.getPackageManager().getApplicationIcon(pkg);
-        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
-            return null;
-        }
     }
 
     /** Thin white line icons. No filled glass circles; only a light focus stroke. */

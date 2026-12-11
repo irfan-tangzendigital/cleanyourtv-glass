@@ -15,7 +15,7 @@
         android:layout_width="match_parent"
         android:layout_height="90dp"
         android:scaleType="centerCrop"
-        android:background="#40FFFFFF"
+        android:background="#FF1C1C1C"
         android:importantForAccessibility="no" />
 
     <TextView

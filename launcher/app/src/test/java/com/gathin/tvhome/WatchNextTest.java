@@ -71,6 +71,27 @@ public class WatchNextTest {
     }
 
     @Test
+    public void pickArtPrefersPosterThenThumbnail() {
+        assertEquals("poster://a", WatchNext.pickArt("poster://a", "thumb://b"));
+        assertEquals("thumb://b", WatchNext.pickArt("", "thumb://b"));
+        assertEquals("thumb://b", WatchNext.pickArt(null, " thumb://b "));
+        assertEquals("poster://a", WatchNext.pickArt(" poster://a ", "thumb://b"));
+        assertNull(WatchNext.pickArt("", "  "));
+        assertNull(WatchNext.pickArt(null, null));
+        WatchNext.Item both = new WatchNext.Item("Loki", "S1", "https://cdn/poster.jpg",
+                "https://cdn/thumb.jpg", null, "com.disney.disneyplus", 0, 0, false);
+        assertEquals(android.net.Uri.parse("https://cdn/poster.jpg"), WatchNext.poster(both));
+        assertEquals(java.util.Arrays.asList("https://cdn/poster.jpg", "https://cdn/thumb.jpg"),
+                WatchNext.artCandidates(both));
+        WatchNext.Item thumbOnly = new WatchNext.Item("Loki", "", null, "https://cdn/thumb.jpg",
+                null, "com.disney.disneyplus", 0, 0, false);
+        assertEquals("https://cdn/thumb.jpg", WatchNext.pickArt(thumbOnly.posterUri, thumbOnly.thumbnailUri));
+        assertEquals(java.util.Collections.singletonList("https://cdn/thumb.jpg"),
+                WatchNext.artCandidates(thumbOnly));
+        assertTrue(WatchNext.artCandidates(null).isEmpty());
+    }
+
+    @Test
     public void httpsDeepLinkIsScopedToOwningPackage() {
         android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
         String url = "https://www.disneyplus.com/video/abc123";

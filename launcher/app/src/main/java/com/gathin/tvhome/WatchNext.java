@@ -37,6 +37,7 @@ final class WatchNext {
         final String title;
         final String episode;
         final String posterUri;
+        final String thumbnailUri;
         final String intentUri;
         final String pkg;
         final long positionMs;
@@ -45,9 +46,15 @@ final class WatchNext {
 
         Item(String title, String episode, String posterUri, String intentUri, String pkg,
              long positionMs, long durationMs, boolean recentApp) {
+            this(title, episode, posterUri, null, intentUri, pkg, positionMs, durationMs, recentApp);
+        }
+
+        Item(String title, String episode, String posterUri, String thumbnailUri, String intentUri,
+             String pkg, long positionMs, long durationMs, boolean recentApp) {
             this.title = title == null ? "" : title;
             this.episode = episode == null ? "" : episode;
             this.posterUri = posterUri;
+            this.thumbnailUri = thumbnailUri;
             this.intentUri = intentUri;
             this.pkg = pkg;
             this.positionMs = positionMs;
@@ -135,27 +142,25 @@ final class WatchNext {
         }
         Cursor c = null;
         try {
-            c = ctx.getContentResolver().query(
-                    TvContract.WatchNextPrograms.CONTENT_URI,
-                    new String[]{
-                            TvContract.WatchNextPrograms.COLUMN_TITLE,
-                            TvContract.WatchNextPrograms.COLUMN_EPISODE_TITLE,
-                            TvContract.WatchNextPrograms.COLUMN_POSTER_ART_URI,
-                            TvContract.WatchNextPrograms.COLUMN_INTENT_URI,
-                            TvContract.WatchNextPrograms.COLUMN_PACKAGE_NAME,
-                            TvContract.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS,
-                            TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS,
-                    },
-                    null, null, null);
+            c = queryWatchNext(ctx, true);
+            if (c == null) c = queryWatchNext(ctx, false);
             if (c == null) {
                 q.status = "null";
                 return q;
             }
+            int colPoster = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_POSTER_ART_URI);
+            int colThumb = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_THUMBNAIL_URI);
+            int colIntent = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_INTENT_URI);
+            int colPkg = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_PACKAGE_NAME);
+            int colPos = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS);
+            int colDur = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS);
+            int colTitle = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_TITLE);
+            int colEp = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_EPISODE_TITLE);
             while (c.moveToNext() && q.items.size() < max) {
-                String title = str(c, 0);
+                String title = str(c, colTitle);
                 if (title.isEmpty()) continue;
-                q.items.add(new Item(title, str(c, 1), str(c, 2), str(c, 3), str(c, 4),
-                        c.getLong(5), c.getLong(6), false));
+                q.items.add(new Item(title, str(c, colEp), str(c, colPoster), str(c, colThumb),
+                        str(c, colIntent), str(c, colPkg), lng(c, colPos), lng(c, colDur), false));
             }
             q.status = "count=" + q.items.size();
         } catch (SecurityException e) {
@@ -318,10 +323,56 @@ final class WatchNext {
         }
     }
 
-    static Uri poster(Item item) {
-        if (item == null || item.posterUri == null || item.posterUri.isEmpty()) return null;
+    static Cursor queryWatchNext(Context ctx, boolean withThumb) {
+        if (ctx == null) return null;
         try {
-            return Uri.parse(item.posterUri);
+            ArrayList<String> cols = new ArrayList<>();
+            cols.add(TvContract.WatchNextPrograms.COLUMN_TITLE);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_EPISODE_TITLE);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_POSTER_ART_URI);
+            if (withThumb) cols.add(TvContract.WatchNextPrograms.COLUMN_THUMBNAIL_URI);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_INTENT_URI);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_PACKAGE_NAME);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS);
+            return ctx.getContentResolver().query(
+                    TvContract.WatchNextPrograms.CONTENT_URI,
+                    cols.toArray(new String[0]),
+                    null, null, null);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Prefer {@code poster_art_uri}, else {@code thumbnail_uri}. */
+    static String pickArt(String poster, String thumbnail) {
+        if (usable(poster)) return poster.trim();
+        if (usable(thumbnail)) return thumbnail.trim();
+        return null;
+    }
+
+    static List<String> artCandidates(Item item) {
+        List<String> out = new ArrayList<>();
+        if (item == null) return out;
+        if (usable(item.posterUri) && !out.contains(item.posterUri.trim())) {
+            out.add(item.posterUri.trim());
+        }
+        if (usable(item.thumbnailUri) && !out.contains(item.thumbnailUri.trim())) {
+            out.add(item.thumbnailUri.trim());
+        }
+        return out;
+    }
+
+    static boolean usable(String s) {
+        return s != null && !s.trim().isEmpty();
+    }
+
+    static Uri poster(Item item) {
+        if (item == null) return null;
+        String s = pickArt(item.posterUri, item.thumbnailUri);
+        if (s == null) return null;
+        try {
+            return Uri.parse(s);
         } catch (RuntimeException e) {
             return null;
         }
@@ -329,11 +380,20 @@ final class WatchNext {
 
     private static String str(Cursor c, int i) {
         try {
-            if (c.isNull(i)) return "";
+            if (i < 0 || c.isNull(i)) return "";
             String s = c.getString(i);
             return s == null ? "" : s;
         } catch (RuntimeException e) {
             return "";
+        }
+    }
+
+    private static long lng(Cursor c, int i) {
+        try {
+            if (i < 0 || c.isNull(i)) return 0L;
+            return c.getLong(i);
+        } catch (RuntimeException e) {
+            return 0L;
         }
     }
 }
