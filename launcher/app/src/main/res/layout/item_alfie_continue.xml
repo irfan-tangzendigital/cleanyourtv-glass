@@ -6,7 +6,9 @@
     android:orientation="vertical"
     android:padding="8dp"
     android:focusable="true"
-    android:clickable="true">
+    android:focusableInTouchMode="true"
+    android:clickable="true"
+    android:descendantFocusability="blocksDescendants">
 
     <ImageView
         android:id="@+id/alfieItemPoster"

@@ -1447,6 +1447,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (GlassProfile.isAlfie(this) && AlfieHome.carrying()) {
             if (AlfieHome.onKey(event)) return true;
         }
+        if (GlassProfile.isAlfie(this) && !reordering && AlfieHome.onHomeNavKey(root, event)) {
+            return true;
+        }
         if (!reordering) return super.dispatchKeyEvent(event);
         if (dockEditing) return dispatchDockEdit(event);
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;

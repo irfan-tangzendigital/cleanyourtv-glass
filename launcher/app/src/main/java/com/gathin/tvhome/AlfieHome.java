@@ -753,6 +753,7 @@ final class AlfieHome {
             first.requestFocus();
             glowTile(first, true, dp);
         }
+        wireDockContinueNav(row);
     }
 
     static boolean pickUpDock(int index) {
@@ -1116,6 +1117,7 @@ final class AlfieHome {
                     }
                 }
                 frost(card);
+                prepareContinueCard(card, item, track, dp);
                 if (bar != null) {
                     float p = item.progress();
                     if (p < 0f) {
@@ -1131,10 +1133,235 @@ final class AlfieHome {
                 card.setOnClickListener(v -> open(ctx, item));
                 track.addView(card);
             }
+            wireContinueNav(row);
             row.setVisibility(View.VISIBLE);
         } catch (RuntimeException e) {
             row.setVisibility(View.VISIBLE);
         }
+    }
+
+    /**
+     * Cards must take D-pad focus even after the dock's focusableInTouchMode tiles
+     * put the window in touch mode. The HorizontalScrollView itself is not focusable.
+     */
+    private static void prepareContinueCard(View card, WatchNext.Item item, ViewGroup track, float dp) {
+        if (card == null) return;
+        card.setFocusable(true);
+        card.setFocusableInTouchMode(true);
+        card.setClickable(true);
+        if (card.getId() == View.NO_ID) card.setId(View.generateViewId());
+        if (card instanceof ViewGroup) {
+            ((ViewGroup) card).setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
+        card.setTag(item);
+        card.setOnFocusChangeListener((v, has) -> {
+            glowContinue(v, has, dp);
+            if (has) scrollContinueTo(v, track, dp);
+        });
+        card.setOnKeyListener((v, code, event) -> continueCardKey(v, code, event));
+    }
+
+    private static void glowContinue(View card, boolean on, float dp) {
+        if (card == null) return;
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(20 * dp);
+        g.setColor(GLASS_FILL);
+        int stroke = on ? Math.max(3, Math.round(3 * dp)) : Math.max(1, Math.round(dp));
+        g.setStroke(stroke, on ? GLASS_STROKE_FOCUS : GLASS_STROKE);
+        card.setBackground(g);
+    }
+
+    private static void scrollContinueTo(View card, ViewGroup track, float dp) {
+        if (card == null || track == null) return;
+        View scroll = parentScroll(track);
+        if (!(scroll instanceof HorizontalScrollView)) return;
+        int left = card.getLeft() - Math.round(24 * dp);
+        ((HorizontalScrollView) scroll).smoothScrollTo(Math.max(0, left), 0);
+    }
+
+    static void wireContinueNav(View row) {
+        if (row == null) return;
+        ViewGroup track = row.findViewById(R.id.alfieContinueTrack);
+        View scroll = row.findViewById(R.id.alfieContinueScroll);
+        if (scroll == null) scroll = parentScroll(track);
+        if (scroll != null) {
+            scroll.setFocusable(false);
+            scroll.setFocusableInTouchMode(false);
+            if (scroll instanceof ViewGroup) {
+                ((ViewGroup) scroll).setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            }
+        }
+        View root = findRoot(row);
+        ViewGroup dock = root == null ? null : root.findViewById(R.id.alfieDock);
+        View firstDock = firstVisibleChild(dock);
+        View firstCard = firstVisibleChild(track);
+        int dockId = firstDock == null ? View.NO_ID : idOf(firstDock);
+        int cardId = firstCard == null ? View.NO_ID : idOf(firstCard);
+        if (track != null) {
+            int n = track.getChildCount();
+            for (int i = 0; i < n; i++) {
+                View card = track.getChildAt(i);
+                if (card == null) continue;
+                if (dockId != View.NO_ID) card.setNextFocusUpId(dockId);
+                card.setNextFocusDownId(View.NO_ID);
+                if (i > 0) card.setNextFocusLeftId(idOf(track.getChildAt(i - 1)));
+                else card.setNextFocusLeftId(idOf(card));
+                if (i + 1 < n) card.setNextFocusRightId(idOf(track.getChildAt(i + 1)));
+                else card.setNextFocusRightId(idOf(card));
+            }
+        }
+        if (dock != null && cardId != View.NO_ID) {
+            for (int i = 0; i < dock.getChildCount(); i++) {
+                View tile = dock.getChildAt(i);
+                if (tile != null) tile.setNextFocusDownId(cardId);
+            }
+        }
+    }
+
+    static void wireDockContinueNav(ViewGroup dock) {
+        if (dock == null) return;
+        View root = findRoot(dock);
+        ViewGroup track = root == null ? null : root.findViewById(R.id.alfieContinueTrack);
+        View firstCard = firstVisibleChild(track);
+        int cardId = firstCard == null ? View.NO_ID : idOf(firstCard);
+        View firstDock = firstVisibleChild(dock);
+        int dockId = firstDock == null ? View.NO_ID : idOf(firstDock);
+        for (int i = 0; i < dock.getChildCount(); i++) {
+            View tile = dock.getChildAt(i);
+            if (tile == null) continue;
+            if (tile.getId() == View.NO_ID || tile.getId() == R.id.alfieDockCard) {
+                tile.setId(View.generateViewId());
+            }
+            if (cardId != View.NO_ID) tile.setNextFocusDownId(cardId);
+        }
+        if (track != null && dockId != View.NO_ID) {
+            for (int i = 0; i < track.getChildCount(); i++) {
+                View card = track.getChildAt(i);
+                if (card != null) card.setNextFocusUpId(dockId);
+            }
+        }
+    }
+
+    private static int idOf(View v) {
+        if (v == null) return View.NO_ID;
+        if (v.getId() == View.NO_ID || v.getId() == R.id.alfieDockCard) {
+            v.setId(View.generateViewId());
+        }
+        return v.getId();
+    }
+
+    private static View firstVisibleChild(ViewGroup group) {
+        if (group == null) return null;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View c = group.getChildAt(i);
+            if (c != null && c.getVisibility() == View.VISIBLE) return c;
+        }
+        return null;
+    }
+
+    static boolean inDock(View v) {
+        return ancestorId(v, R.id.alfieDock) || ancestorId(v, R.id.alfieDockScroll);
+    }
+
+    static boolean inContinue(View v) {
+        return ancestorId(v, R.id.alfieContinueTrack)
+                || ancestorId(v, R.id.alfieContinueScroll)
+                || ancestorId(v, R.id.alfieContinue);
+    }
+
+    private static boolean ancestorId(View v, int id) {
+        View cur = v;
+        for (int i = 0; i < 12 && cur != null; i++) {
+            if (cur.getId() == id) return true;
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        return false;
+    }
+
+    /**
+     * Dock DOWN always lands on Continue Watching; Continue Watching UP returns to the
+     * dock. LEFT/RIGHT stay on cards and scroll the row. OK is left to the clickable card.
+     */
+    static boolean onHomeNavKey(View root, KeyEvent event) {
+        if (root == null || event == null) return false;
+        View focus = root.findFocus();
+        if (focus == null) return false;
+        int code = event.getKeyCode();
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        boolean up = event.getAction() == KeyEvent.ACTION_UP;
+        if (!down && !up) return false;
+        if (inDock(focus)) {
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (down) focusContinueFromDock(root);
+                return true;
+            }
+            return false;
+        }
+        if (inContinue(focus)) {
+            if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                if (down) focusDockFromContinue(root);
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true;
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (down) moveContinue(focus, code == KeyEvent.KEYCODE_DPAD_RIGHT);
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+                    || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                if (up && !event.isCanceled()) {
+                    View card = continueCard(focus);
+                    if (card != null) card.performClick();
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean continueCardKey(View card, int code, KeyEvent event) {
+        if (card == null || event == null) return false;
+        View root = findRoot(card);
+        return onHomeNavKey(root, event);
+    }
+
+    static boolean focusContinueFromDock(View root) {
+        if (root == null) return false;
+        ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
+        View card = firstVisibleChild(track);
+        return card != null && card.requestFocus();
+    }
+
+    static boolean focusDockFromContinue(View root) {
+        if (root == null) return false;
+        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        View tile = firstVisibleChild(dock);
+        return tile != null && tile.requestFocus();
+    }
+
+    static boolean moveContinue(View focus, boolean right) {
+        View card = continueCard(focus);
+        if (card == null || !(card.getParent() instanceof ViewGroup)) return false;
+        ViewGroup track = (ViewGroup) card.getParent();
+        int i = track.indexOfChild(card);
+        int n = i + (right ? 1 : -1);
+        if (n < 0 || n >= track.getChildCount()) return false;
+        View next = track.getChildAt(n);
+        return next != null && next.requestFocus();
+    }
+
+    private static View continueCard(View v) {
+        View cur = v;
+        for (int i = 0; i < 8 && cur != null; i++) {
+            if (cur.getParent() instanceof View
+                    && ((View) cur.getParent()).getId() == R.id.alfieContinueTrack) {
+                return cur;
+            }
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        return inContinue(v) ? v : null;
     }
 
     private static boolean setResourcePoster(ImageView poster, android.net.Uri uri) {

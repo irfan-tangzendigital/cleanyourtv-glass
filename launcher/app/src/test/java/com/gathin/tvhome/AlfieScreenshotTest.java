@@ -139,6 +139,24 @@ public class AlfieScreenshotTest {
     }
 
     @Test
+    public void alfieContinueFocused() throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stampHome(root);
+        fillAlfie(root, a, false);
+        ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
+        View card = track.getChildAt(0);
+        assertTrue(card.requestFocus());
+        capture(root, "alfie-continue-focus.png");
+        assertTrue(card.hasFocus());
+        assertTrue(card.isFocusableInTouchMode());
+        c.destroy();
+    }
+
+    @Test
     public void alfieHomeIdle() throws Exception {
         writeWeather();
         Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);

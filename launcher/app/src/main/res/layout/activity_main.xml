@@ -497,16 +497,21 @@
                 android:text="@string/alfie_continue" />
 
             <HorizontalScrollView
+                android:id="@+id/alfieContinueScroll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:scrollbars="none">
+                android:scrollbars="none"
+                android:focusable="false"
+                android:focusableInTouchMode="false"
+                android:descendantFocusability="afterDescendants">
 
                 <LinearLayout
                     android:id="@+id/alfieContinueTrack"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal" />
+                    android:orientation="horizontal"
+                    android:descendantFocusability="afterDescendants" />
             </HorizontalScrollView>
         </LinearLayout>
 
