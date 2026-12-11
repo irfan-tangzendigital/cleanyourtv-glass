@@ -1382,12 +1382,8 @@ final class AlfieHome {
     }
 
     private static void open(Context ctx, WatchNext.Item item) {
-        Intent i = WatchNext.openIntent(ctx, item);
-        if (i == null) return;
-        try {
-            ctx.startActivity(i);
-            if (item.pkg != null) LastOpened.record(ctx, item.pkg);
-        } catch (RuntimeException ignored) {
+        if (WatchNext.tryOpen(ctx, item) && item.pkg != null) {
+            LastOpened.record(ctx, item.pkg);
         }
     }
 

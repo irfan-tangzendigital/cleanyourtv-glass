@@ -1,5 +1,6 @@
 package com.gathin.tvhome;
 
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -224,25 +225,97 @@ final class WatchNext {
         return new Item(label, "", null, null, pkg, 0, 0, recentApp);
     }
 
+    /**
+     * First intent to try: the Watch Next deep link, scoped to the owning package so an
+     * {@code https://} URI does not open the app chooser (Disney+ vs browser).
+     */
     static Intent openIntent(Context ctx, Item item) {
         if (item == null) return null;
-        if (item.intentUri != null && !item.intentUri.isEmpty()) {
-            try {
-                Intent i = Intent.parseUri(item.intentUri, Intent.URI_INTENT_SCHEME);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                if (ctx.getPackageManager().resolveActivity(i, 0) != null) return i;
-            } catch (Exception ignored) {
-            }
+        Intent deep = parseDeepLink(item.intentUri);
+        if (deep != null) {
+            scopeToOwner(ctx, deep, item.pkg);
+            return deep;
         }
-        if (item.pkg == null || item.pkg.isEmpty()) return null;
-        Intent leanback = ctx.getPackageManager().getLeanbackLaunchIntentForPackage(item.pkg);
+        return packageLaunchIntent(ctx, item.pkg);
+    }
+
+    /** Parse an {@code intent:} URI or a bare {@code https://} Watch Next link. */
+    static Intent parseDeepLink(String uri) {
+        if (uri == null || uri.isEmpty()) return null;
+        try {
+            Intent i = Intent.parseUri(uri, Intent.URI_INTENT_SCHEME);
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                return i;
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (uri.startsWith("http://") || uri.startsWith("https://")) {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                return i;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return null;
+    }
+
+    /**
+     * Pin a deep link to the Watch Next row's package. {@code https://} links have no
+     * package, which is what surfaces the Android chooser.
+     */
+    static void scopeToOwner(Context ctx, Intent i, String pkg) {
+        if (i == null || pkg == null || pkg.isEmpty()) return;
+        String existing = i.getPackage();
+        boolean installed = ctx != null
+                && GlassProfile.installed(ctx.getPackageManager(), pkg);
+        if (installed || existing == null || existing.isEmpty()) {
+            i.setPackage(pkg);
+        }
+    }
+
+    static Intent packageLaunchIntent(Context ctx, String pkg) {
+        if (ctx == null || pkg == null || pkg.isEmpty()) return null;
+        PackageManager pm = ctx.getPackageManager();
+        Intent leanback = pm.getLeanbackLaunchIntentForPackage(pkg);
         if (leanback != null) {
             leanback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             return leanback;
         }
-        Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(item.pkg);
+        Intent launch = pm.getLaunchIntentForPackage(pkg);
         if (launch != null) launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return launch;
+    }
+
+    /**
+     * Scoped deep link, then the same URI unscoped, then the package's leanback/launch
+     * intent. Swallows {@link ActivityNotFoundException} / {@link SecurityException}.
+     */
+    static boolean tryOpen(Context ctx, Item item) {
+        if (ctx == null || item == null) return false;
+        Intent deep = parseDeepLink(item.intentUri);
+        if (deep != null) {
+            Intent scoped = new Intent(deep);
+            scopeToOwner(ctx, scoped, item.pkg);
+            if (startQuiet(ctx, scoped)) return true;
+            if (scoped.getPackage() != null) {
+                Intent unscoped = new Intent(deep);
+                unscoped.setPackage(null);
+                if (startQuiet(ctx, unscoped)) return true;
+            }
+        }
+        return startQuiet(ctx, packageLaunchIntent(ctx, item.pkg));
+    }
+
+    private static boolean startQuiet(Context ctx, Intent i) {
+        if (ctx == null || i == null) return false;
+        try {
+            ctx.startActivity(i);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     static Uri poster(Item item) {

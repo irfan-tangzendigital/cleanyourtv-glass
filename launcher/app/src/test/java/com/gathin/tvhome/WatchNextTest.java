@@ -1,15 +1,23 @@
 package com.gathin.tvhome;
 
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
+import android.net.Uri;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.annotation.Config;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /** Continue Watching path: Watch Next, else LastOpened, else installed apps. */
@@ -60,6 +68,84 @@ public class WatchNextTest {
         WatchNext.Item item = new WatchNext.Item("t", "", "", null, "pkg", 0, 0, false);
         assertNull(WatchNext.poster(item));
         assertNull(WatchNext.poster(null));
+    }
+
+    @Test
+    public void httpsDeepLinkIsScopedToOwningPackage() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        String url = "https://www.disneyplus.com/video/abc123";
+        WatchNext.Item item = new WatchNext.Item("Loki", "S1 E1", null, url,
+                "com.disney.disneyplus", 1_000, 2_000, false);
+        Intent i = WatchNext.openIntent(ctx, item);
+        assertNotNull(i);
+        assertEquals(Intent.ACTION_VIEW, i.getAction());
+        assertEquals(Uri.parse(url), i.getData());
+        assertEquals("com.disney.disneyplus", i.getPackage());
+        assertTrue((i.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0);
+    }
+
+    @Test
+    public void httpsDeepLinkWithoutPackageStaysUnscoped() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        WatchNext.Item item = new WatchNext.Item("Loki", "", null,
+                "https://www.disneyplus.com/video/abc123", "", 0, 0, false);
+        Intent i = WatchNext.openIntent(ctx, item);
+        assertNotNull(i);
+        assertNull(i.getPackage());
+        assertEquals("https://www.disneyplus.com/video/abc123", i.getDataString());
+    }
+
+    @Test
+    public void scopedLaunchFallsBackToUnscopedThenPackageLaunch() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        String url = "https://www.disneyplus.com/video/abc123";
+        WatchNext.Item item = new WatchNext.Item("Loki", "S1", null, url,
+                ctx.getPackageName(), 0, 0, false);
+        RecordingContext failScoped = new RecordingContext(ctx, 1);
+        assertTrue(WatchNext.tryOpen(failScoped, item));
+        assertEquals(2, failScoped.started.size());
+        assertEquals(ctx.getPackageName(), failScoped.started.get(0).getPackage());
+        assertEquals(url, failScoped.started.get(0).getDataString());
+        assertNull(failScoped.started.get(1).getPackage());
+        assertEquals(url, failScoped.started.get(1).getDataString());
+
+        RecordingContext failBothDeep = new RecordingContext(ctx, 2);
+        assertTrue(WatchNext.tryOpen(failBothDeep, item));
+        assertTrue(failBothDeep.started.size() >= 3);
+        Intent last = failBothDeep.started.get(failBothDeep.started.size() - 1);
+        assertEquals(ctx.getPackageName(), last.getPackage());
+        assertTrue(last.getComponent() != null
+                || Intent.ACTION_MAIN.equals(last.getAction()));
+    }
+
+    @Test
+    public void tryOpenFalseWhenNothingStarts() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        WatchNext.Item item = new WatchNext.Item("Gone", "", null,
+                "https://example.invalid/show", "pkg.not.installed", 0, 0, false);
+        RecordingContext failAll = new RecordingContext(ctx, 99);
+        assertFalse(WatchNext.tryOpen(failAll, item));
+        assertTrue(failAll.started.size() >= 2);
+        assertEquals("pkg.not.installed", failAll.started.get(0).getPackage());
+        assertNull(failAll.started.get(1).getPackage());
+    }
+
+    private static final class RecordingContext extends ContextWrapper {
+        final List<Intent> started = new ArrayList<>();
+        final int failFirst;
+
+        RecordingContext(Context base, int failFirst) {
+            super(base);
+            this.failFirst = failFirst;
+        }
+
+        @Override
+        public void startActivity(Intent intent) {
+            started.add(new Intent(intent));
+            if (started.size() <= failFirst) {
+                throw new ActivityNotFoundException("fail " + started.size());
+            }
+        }
     }
 
     @Test
