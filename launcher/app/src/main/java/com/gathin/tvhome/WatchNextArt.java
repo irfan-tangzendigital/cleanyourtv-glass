@@ -19,8 +19,8 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
 /**
- * Continue Watching posters for the alfie profile. HTTP(S) off the UI thread; content and
- * android.resource via ContentResolver. Default Home never calls this.
+ * Continue Watching posters for the alfie profile. HTTP(S) off the UI thread with short
+ * timeouts; content and android.resource via ContentResolver. Default Home never calls this.
  */
 final class WatchNextArt {
 
