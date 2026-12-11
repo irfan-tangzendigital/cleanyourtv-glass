@@ -12,6 +12,14 @@
         android:layout_height="match_parent"
         android:importantForAccessibility="no" />
 
+    <!-- Alfie profile only: drawn waves. GONE on every other TV. -->
+    <com.gathin.tvhome.AlfieBackdrop
+        android:id="@+id/alfieBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
     <!-- Cinematic top shelf (cinematic_home): the focused dock app's artwork, a few pixels across and
          stretched over the screen, which softens it like a blur without the cost of one. Hidden otherwise. -->
     <ImageView
@@ -153,7 +161,7 @@
         android:orientation="vertical"
         android:paddingStart="56dp"
         android:paddingEnd="56dp"
-        android:paddingTop="26dp"
+        android:paddingTop="32dp"
         android:clipChildren="false"
         android:clipToPadding="false">
 
@@ -191,46 +199,53 @@
                     android:letterSpacing="0.22"
                     android:textAllCaps="true" />
 
-                <!-- One line, "3:16 | Saturday, 24 October": tvOS Title 3 (48 pt, 24sp here) in its emphasized
-                     weight, Inter Display Bold. The time in white, a thin bar, then the date a little dimmer. -->
+                <!-- Slim stacked clock: light 40sp time, small date under it. No time|date pill. -->
                 <LinearLayout
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="2dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
+                    android:orientation="vertical"
+                    android:gravity="left">
 
-                    <TextClock
-                        android:id="@+id/clock"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:format12Hour="h:mm"
-                        android:format24Hour="HH:mm"
-                        android:textColor="#FFFFFFFF"
-                        android:textSize="24sp"
-                        android:fontFamily="@string/font_bold"
-                        android:fontFeatureSettings="tnum"
-                        android:letterSpacing="0.008"
-                        android:shadowColor="#40000000"
-                        android:shadowRadius="10"
-                        android:includeFontPadding="false" />
+                        android:orientation="horizontal"
+                        android:gravity="bottom">
 
-                    <TextClock
-                        android:id="@+id/ampm"
-                        android:visibility="gone"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:format12Hour="a"
-                        android:format24Hour=""
-                        android:textColor="#B3FFFFFF"
-                        android:textSize="15sp"
-                        android:fontFamily="@string/font_medium"
-                        android:letterSpacing="0.08"
-                        android:textAllCaps="true" />
+                        <TextClock
+                            android:id="@+id/clock"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:format12Hour="h:mm"
+                            android:format24Hour="HH:mm"
+                            android:textColor="#FFFFFFFF"
+                            android:textSize="40sp"
+                            android:fontFamily="@string/font_light"
+                            android:fontFeatureSettings="tnum"
+                            android:letterSpacing="-0.02"
+                            android:shadowColor="#40000000"
+                            android:shadowRadius="8"
+                            android:includeFontPadding="false" />
+
+                        <TextClock
+                            android:id="@+id/ampm"
+                            android:visibility="gone"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:format12Hour="a"
+                            android:format24Hour=""
+                            android:textColor="#B3FFFFFF"
+                            android:textSize="13sp"
+                            android:fontFamily="@string/font_medium"
+                            android:letterSpacing="0.08"
+                            android:textAllCaps="true" />
+                    </LinearLayout>
 
                     <View
                         android:id="@+id/clockDivider"
+                        android:visibility="gone"
                         android:layout_width="2dp"
                         android:layout_height="22dp"
                         android:layout_marginStart="14dp"
@@ -240,19 +255,19 @@
                     <TextClock
                         android:id="@+id/date"
                         android:gravity="left"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
                         android:singleLine="true"
                         android:ellipsize="end"
                         android:format12Hour="@string/date_format_home"
                         android:format24Hour="@string/date_format_home"
-                        android:textColor="#D9FFFFFF"
-                        android:textSize="24sp"
-                        android:fontFamily="@string/font_bold"
-                        android:letterSpacing="0.008"
+                        android:textColor="#B3FFFFFF"
+                        android:textSize="13sp"
+                        android:fontFamily="@string/font_regular"
+                        android:letterSpacing="0.02"
                         android:shadowColor="#40000000"
-                        android:shadowRadius="10"
+                        android:shadowRadius="6"
                         android:includeFontPadding="false" />
                 </LinearLayout>
 
@@ -301,6 +316,27 @@
                     </LinearLayout>
                 </LinearLayout>
 
+                <!-- Alfie: weather + now-playing under the clock. GONE on every other TV. -->
+                <LinearLayout
+                    android:id="@+id/alfieColumn"
+                    android:layout_width="380dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <include layout="@layout/weather_card_alfie_home" />
+
+                    <FrameLayout
+                        android:id="@+id/alfieNowPlaying"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp">
+
+                        <include layout="@layout/now_playing_alfie_home" />
+                    </FrameLayout>
+                </LinearLayout>
+
             </LinearLayout>
 
             <!-- Shown only when show_stats is on. Outside leftBlock, so the top buttons stay level with the clock
@@ -328,34 +364,31 @@
                 android:layout_height="wrap_content"
                 android:layout_alignParentEnd="true"
                 android:layout_alignTop="@id/leftBlock"
-                android:layout_marginTop="-7dp"
+                android:layout_marginTop="0dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:orientation="horizontal">
 
                 <TextView
                     android:id="@+id/btnInputs"
-                    style="@style/TopButton"
-                    android:text="@string/inputs"
+                    style="@style/TopButtonIcon"
+                    android:contentDescription="@string/inputs"
                     android:drawableStart="@drawable/ic_input"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
 
                 <TextView
                     android:id="@+id/btnWifi"
-                    style="@style/TopButton"
-                    android:maxWidth="180dp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:text="@string/wifi"
+                    style="@style/TopButtonIcon"
+                    android:contentDescription="@string/wifi"
                     android:drawableStart="@drawable/ic_wifi"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
 
                 <TextView
                     android:id="@+id/btnReorder"
                     style="@style/TopButtonIcon"
                     android:contentDescription="@string/reorder"
                     android:drawableStart="@drawable/ic_swap_vert"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
 
                 <TextView
                     android:id="@+id/btnLibraryTop"
@@ -363,7 +396,7 @@
                     android:visibility="gone"
                     android:contentDescription="@string/app_library"
                     android:drawableStart="@drawable/ic_apps_pill"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
 
                 <!-- control_center_button: a glass circle that opens the Control Center. -->
                 <TextView
@@ -372,25 +405,125 @@
                     android:visibility="gone"
                     android:contentDescription="@string/cc_name"
                     android:drawableStart="@drawable/ic_control_center"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
 
                 <TextView
                     android:id="@+id/btnSettings"
-                    style="@style/TopButton"
-                    android:text="@string/settings"
+                    style="@style/TopButtonIcon"
+                    android:contentDescription="@string/settings"
                     android:drawableStart="@drawable/ic_settings"
-                    android:nextFocusDown="@+id/grid" />
+                    android:nextFocusDown="@+id/widgetRow" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/topButtonCaption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_below="@id/topButtons"
+                android:layout_alignEnd="@id/topButtons"
+                android:layout_marginTop="2dp"
+                android:layout_marginEnd="4dp"
+                android:textColor="#B3FFFFFF"
+                android:textSize="11sp"
+                android:fontFamily="@string/font_medium"
+                android:letterSpacing="0.04"
+                android:includeFontPadding="false"
+                android:visibility="gone"
+                android:importantForAccessibility="no" />
         </RelativeLayout>
 
+        <!-- Focusable strip: Now Playing, weather and prayer as pages in a translated track. -->
+        <LinearLayout
+            android:id="@+id/nowPlayingSlot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/home_now_playing_margin_top"
+            android:orientation="vertical"
+            android:clipChildren="false"
+            android:clipToPadding="false">
+
+            <LinearLayout
+                android:id="@+id/widgetRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:orientation="vertical"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:clickable="true"
+                android:descendantFocusability="blocksDescendants"
+                android:nextFocusDown="@+id/grid"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Alfie: scrolling labelled app row. GONE on every other TV. -->
+        <HorizontalScrollView
+            android:id="@+id/alfieDockScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:scrollbars="none"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:fillViewport="false"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/alfieDock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:visibility="gone" />
+        </HorizontalScrollView>
+
+        <!-- Alfie Continue Watching / recent apps. GONE on every other TV. -->
+        <LinearLayout
+            android:id="@+id/alfieContinue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/alfieContinueTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="#E6FFFFFF"
+                android:textSize="16sp"
+                android:fontFamily="@font/alfie_light"
+                android:text="@string/alfie_continue" />
+
+            <HorizontalScrollView
+                android:id="@+id/alfieContinueScroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:scrollbars="none"
+                android:focusable="false"
+                android:focusableInTouchMode="false"
+                android:descendantFocusability="afterDescendants">
+
+                <LinearLayout
+                    android:id="@+id/alfieContinueTrack"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:descendantFocusability="afterDescendants" />
+            </HorizontalScrollView>
+        </LinearLayout>
+
         <!-- The wrapper clips at the grid's edge; the grid itself must not clip so scaled tiles can overflow their cells.
-             It reaches out over homeContent's 56dp side padding to the screen's edges, and the grid pads back in by as
+             It reaches out over homeContent's side padding to the screen's edges, and the grid pads back in by as
              much, so the tiles stay put but a lifted first or last tile's shadow is no longer cut off in a hard line. -->
         <FrameLayout
+            android:id="@+id/gridWrap"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="16dp"
             android:layout_marginStart="-56dp"
             android:layout_marginEnd="-56dp">
 

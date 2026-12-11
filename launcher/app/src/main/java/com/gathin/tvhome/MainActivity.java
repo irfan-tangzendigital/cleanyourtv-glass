@@ -102,6 +102,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     static final String ACTION_LAUNCHER_SETTINGS = "com.gathin.tvhome.action.LAUNCHER_SETTINGS";
     /** The Control Center's Wallpaper tile: the next picture now (WallpaperPlayer.next). App-internal broadcast. */
     static final String ACTION_NEXT_WALLPAPER = "com.gathin.tvhome.action.NEXT_WALLPAPER";
+    /** ThemeProvider wrote a file: reload wallpapers without force-stopping Home. */
+    static final String ACTION_THEME_CHANGED = ThemeReload.ACTION;
     /** The Control Center opened (EXTRA_OPEN true) or closed: its top-bar button is lit meanwhile. */
     static final String ACTION_CONTROL_CENTER = "com.gathin.tvhome.action.CONTROL_CENTER";
     static final String EXTRA_OPEN = "open";
@@ -141,7 +143,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private AppAdapter adapter;
     private RecyclerView grid;
     private FrameLayout root;
-    /** Now playing over Home (config.xml now_playing); null when off. */
+    /** Now playing on Home (config.xml now_playing), in the slot under the clock; null when off. */
     private NowPlaying nowPlaying;
     /** The dock band, which now playing tints; null without dock_row. */
     private DockDecoration dockDecoration;
@@ -185,6 +187,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private TextView greeting;
     private View clockBlock;
     private View btnInputs;
+    /** Small caption under an icon-only top-bar button while it is focused. */
+    private TextView topButtonCaption;
     /** config show_inputs_pill: false keeps the Inputs pill hidden even when the TV has inputs. */
     private boolean showInputsPill = true;
     private TextView btnWifi;
@@ -273,6 +277,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private PopupWindow openPopup;
     /** Reorder mode is on (top-bar button). */
     private boolean reordering;
+    /** Tile-menu Move: OK drops and ends; Back cancels. */
+    private boolean moveOneShot;
+    private ReorderModel reorder;
+    Widgets widgets;
     /** Key of the tile being carried in reorder mode, or null. */
     private String movingKey;
     /** Tile order when reorder mode started, to save only when something moved. */
@@ -374,7 +382,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private final BroadcastReceiver nextWallpaper = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            wallpaperPlayer.next(!stopped);
+            wallpaperPlayer.next(true);
+        }
+    };
+    /** ThemeProvider finished a write: pick up wallpapers/ without killing InputKeyService. */
+    private final BroadcastReceiver themeChanged = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            handler.removeCallbacks(applyThemeWrite);
+            applyThemeWritePath = intent != null ? intent.getStringExtra(ThemeReload.EXTRA_PATH) : null;
+            handler.postDelayed(applyThemeWrite, 400);
+        }
+    };
+    private String applyThemeWritePath;
+    private final Runnable applyThemeWrite = () -> {
+        if (isDestroyed()) return;
+        String path = applyThemeWritePath;
+        if (ThemeReload.wallpapersOnly(path)) {
+            wallpaperPlayer.reload(Config.load(this));
+        } else {
+            recreate();
         }
     };
     /** ACTION_CONTROL_CENTER: the round button stays lit (selected) while the panel it opens is up. */
@@ -401,6 +428,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        GlassProfile.applyIntent(this, getIntent());
         setContentView(R.layout.activity_main);
         density = getResources().getDisplayMetrics().density;
         // config.xml, overlaid by config.json from a pushed theme (see Config and tools/theme.sh).
@@ -444,6 +472,23 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // the theme's background, so launch looks the same.
         getWindow().setBackgroundDrawable(null);
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
+        ViewGroup widgetRow = findViewById(R.id.widgetRow);
+        boolean weatherOn = getResources().getBoolean(R.bool.weather_widget);
+        boolean prayerOn = GlassProfile.prayerEnabled(
+                getResources().getBoolean(R.bool.prayer_widget), GlassProfile.isAlfie(this));
+        boolean nowPlayingOn = getResources().getBoolean(R.bool.now_playing);
+        if (weatherOn || prayerOn || nowPlayingOn) {
+            try {
+                double lat = Double.parseDouble(getString(R.string.weather_latitude).trim());
+                double lon = Double.parseDouble(getString(R.string.weather_longitude).trim());
+                widgets = new Widgets(this, widgetRow, lat, lon, getString(R.string.weather_timezone),
+                        getString(R.string.weather_place));
+            } catch (RuntimeException e) {
+                widgetRow.setVisibility(View.GONE);
+            }
+        } else {
+            widgetRow.setVisibility(View.GONE);
+        }
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
         glass = findViewById(R.id.glass);
@@ -593,7 +638,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         });
         if (dockRow) {
-            dockDecoration = new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass,
+            // Resource 0 means no shelf, even if a theme overlay or saved slider still holds 30–100.
+            int shelfOpacity = getResources().getInteger(R.integer.dock_opacity);
+            dockDecoration = new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames,
+                    shelfOpacity == 0 ? 0 : cfg.dockOpacity, cfg.dockGlass,
                     cfg.dockEvenPadding, singleRow, cfg.dockBandAll);
             grid.addItemDecoration(dockDecoration);
         }
@@ -615,16 +663,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     firstTopButton().requestFocus();
                 }
 
-                @Override public boolean dockTiles(Rect out) {
-                    return dockTilesRect(out);
-                }
-
                 @Override public void setDockTint(int argb) {
                     if (dockDecoration == null) return;
                     dockDecoration.setTint(argb);
                     grid.invalidate();
                 }
+
+                @Override public void setNowPlayingShown(boolean shown) {
+                    if (widgets != null) widgets.setNowPlaying(shown);
+                }
+
+                @Override public boolean stripHasFocus() {
+                    return widgets != null && widgets.hasStripFocus();
+                }
             }, animations && !reducedMotion, focusOvershoot);
+            if (widgets != null) {
+                widgets.setNowPlaying(nowPlaying);
+                widgets.setNowPlayingPage(nowPlaying.homeBlock());
+            }
+        }
+        if (GlassProfile.isAlfie(this)) {
+            AlfieHome.apply(this, root, nowPlaying);
+            if (checkSelfPermission(WatchNext.PERMISSION_LISTINGS) != PackageManager.PERMISSION_GRANTED) {
+                try {
+                    requestPermissions(new String[]{WatchNext.PERMISSION_LISTINGS}, 41);
+                } catch (RuntimeException ignored) {
+                }
+            }
         }
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
         // Reduced motion: the tiles are simply there, with no entrance (reloadApps skips it there too).
@@ -639,31 +704,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         adapter.setSavedOrder(Order.ranks(savedOrder, dockApps), Order.docked(savedOrder, dockApps));
         grid.setAdapter(adapter);
 
-        // tvOS layout: push the dock row towards the bottom of the screen, leaving room for
-        // rows_below_dock grid rows under it; the rest of the grid stays below until you press Down.
-        int rowsBelowDock = cfg.rowsBelowDock;
+        // Dock under the top bar (not parked at the bottom), with 5 % overscan on the bottom and sides so the
+        // second row stays above a 1080p TV's clipped edge. The top bar uses the same side inset.
+        applySideInsets();
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int h = b - t;
-            // Item height follows the tile size, which follows the columns and the rows that must fit (AppAdapter.tileWidthPx).
-            int inner = (r - l) - grid.getPaddingLeft() - grid.getPaddingRight();
-            int tileW = AppAdapter.tileWidthPx(inner, h, COLUMNS, rowsBelowDock, cfg.dockTitle, cfg.dockRow, density);
-            int itemH = AppAdapter.itemHeightPx(AppAdapter.tileHeightPx(tileW), density);
-            int dockRow = itemH + (int) (AppAdapter.DOCK_EXTRA_DP * density);   // item height plus DockDecoration offsets
-            int gridRows = itemH * rowsBelowDock;
-            // Keep the hero below the header when the library is enabled on a short screen,
-            // even when the theme requests an extra visible row below the dock.
-            int shelfClearance = cfg.appLibrary ? hero.getMeasuredHeight() + (int) (40 * density) : 0;
-            int want = Math.max(shelfClearance, h - dockRow - gridRows - (int) (AppAdapter.BOTTOM_ROOM_DP * density));
-            // Where the rows cannot fit even at the smallest tile (3 rows with the title on), the title keeps its
-            // room above the dock and the last rows run off the bottom instead of the title drawing over the clock.
-            if (MainActivity.this.dockRow && cfg.dockTitle && rowsBelowDock > 0) want = Math.max(want, (int) (AppAdapter.TITLE_ROOM_DP * density));
-            // No dock to push down: the grid starts at the top, with room for the first row's zoom and glass.
-            if (!MainActivity.this.dockRow) want = (int) (AppAdapter.TOP_ROOM_DP * density);
+            applySideInsets();
+            int screenH = getResources().getDisplayMetrics().heightPixels;
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int wantTop = HomeLayout.gridPaddingTopPx(MainActivity.this.dockRow, cfg.dockTitle, density);
+            if (cfg.appLibrary) {
+                wantTop = Math.max(wantTop, hero.getMeasuredHeight() + (int) (40 * density));
+            }
             // A single row never shows the names under its tiles (the title above the row names the app), so the
             // 7dp gap and 22dp label item_app.xml keeps for them would only lift the row: sit it that much lower.
-            if (singleRow && !cfg.alwaysShowNames) want += (int) (29 * density);
-            if (grid.getPaddingTop() != want) {
-                grid.setPadding(grid.getPaddingLeft(), want, grid.getPaddingRight(), grid.getPaddingBottom());
+            if (singleRow && !cfg.alwaysShowNames) wantTop += (int) (29 * density);
+            int wantBottom = HomeLayout.gridPaddingBottomPx(grid.getPaddingBottom(), screenH);
+            int wantLeft = HomeLayout.gridPaddingSidePx(grid.getPaddingLeft(), screenW);
+            int wantRight = HomeLayout.gridPaddingSidePx(grid.getPaddingRight(), screenW);
+            if (grid.getPaddingTop() != wantTop || grid.getPaddingBottom() != wantBottom
+                    || grid.getPaddingLeft() != wantLeft || grid.getPaddingRight() != wantRight) {
+                grid.setPadding(wantLeft, wantTop, wantRight, wantBottom);
                 // A vertical grid parks the dock on the new padding line by scrolling (onTileFocused); a sideways
                 // row cannot scroll vertically, and the layout request made from inside this layout pass is
                 // dropped, so lay the row out again on the next frame. The glass and the title were placed for the
@@ -728,13 +788,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         });
         for (SpringAnimation s : new SpringAnimation[]{springX, springY}) {
+            // Finite rest (0) so an accidental start cannot hit SpringForce with no final position.
             if (reducedMotion) {
-                Motion.reduce(s);
+                s.setSpring(new SpringForce(0f).setStiffness(Motion.REDUCED_STIFFNESS)
+                        .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
+                s.setMinimumVisibleChange(Motion.REDUCED_MIN_CHANGE);
             } else if (!focusOvershoot) {
                 // Critically damped: glides straight onto the tile without swinging past it.
-                s.setSpring(new SpringForce().setStiffness(advancedEffects ? 520f : 440f).setDampingRatio(1f));
+                s.setSpring(new SpringForce(0f).setStiffness(advancedEffects ? 520f : 440f).setDampingRatio(1f));
             } else {
-                s.setSpring(new SpringForce().setStiffness(advancedEffects ? 320f : 260f)
+                s.setSpring(new SpringForce(0f).setStiffness(advancedEffects ? 320f : 260f)
                         .setDampingRatio(advancedEffects ? 0.76f : 0.58f));
             }
         }
@@ -775,7 +838,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         });
         btnLibraryTop.setVisibility(cfg.libraryButton && cfg.appLibrary ? View.VISIBLE : View.GONE);
         addTopBarApps(cfg.topBarApps);
-        if (liquidGlass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) glassPills((LiquidGlass) liquidGlass);
+        if (liquidGlass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && !GlassProfile.isAlfie(this)) {
+            glassPills((LiquidGlass) liquidGlass);
+        }
         iconOnlyButtons = cfg.iconOnlyButtons;
         topMenu = cfg.topMenu;
         wifiIconOnly = iconOnlyButtons && cfg.wifiLabelWidth <= 0;
@@ -824,6 +890,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (GlassProfile.isAlfie(MainActivity.this)) {
+                    AlfieHome.focusDownFromTop(root);
+                    return true;
+                }
+                if (widgets != null && widgets.focusStrip()) return true;
                 if (nowPlaying != null && nowPlaying.focusFromTopBar()) return true;
                 // Back to the dock tile Up came from, not wherever the focus finder lands.
                 focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
@@ -844,19 +915,29 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         for (View button : topAppButtons) button.setOnKeyListener(pillKeys);
         // glass_style lift: the pills grow and rise over a shadow like the tiles, with the same easing.
         boolean liftPills = cfg.animations && Config.GLASS_LIFT.equals(cfg.glassStyle);
-        if (advancedEffects || liftPills) {
-            List<View> pills = new ArrayList<>(Arrays.asList(btnInputs, btnWifi, btnReorder, btnLibraryTop,
-                    btnControlCenter, btnSettings));
-            pills.addAll(topAppButtons);
-            float pillScale = liftPills ? 1.08f : 1.04f;
-            float pillZ = liftPills ? 10f * density : 0f;
-            boolean pillOvershoot = liftPills && focusOvershoot;
-            for (View button : pills) {
-                button.setOnFocusChangeListener((view, focused) -> FocusSpring.lift(view, focused, pillScale, 0f,
-                        pillZ, pillOvershoot, reducedMotion, false));
-            }
+        List<View> pills = new ArrayList<>(Arrays.asList(btnInputs, btnWifi, btnReorder, btnLibraryTop,
+                btnControlCenter, btnSettings));
+        pills.addAll(topAppButtons);
+        float pillScale = liftPills ? 1.08f : 1.04f;
+        float pillZ = liftPills ? 10f * density : 0f;
+        boolean pillOvershoot = liftPills && focusOvershoot;
+        topButtonCaption = findViewById(R.id.topButtonCaption);
+        for (View button : pills) {
+            boolean liftThis = advancedEffects || liftPills;
+            button.setOnFocusChangeListener((view, focused) -> {
+                if (GlassProfile.isAlfie(MainActivity.this)) {
+                    AlfieHome.topButtonFocus(view, focused);
+                    onTopButtonFocus(view, focused);
+                    return;
+                }
+                if (liftThis) {
+                    FocusSpring.lift(view, focused, pillScale, 0f, pillZ, pillOvershoot, reducedMotion, false);
+                }
+                onTopButtonFocus(view, focused);
+            });
         }
-        if (festive) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);
+        if (GlassProfile.isAlfie(this)) AlfieHome.styleTopButtons(root);
+        if (festive && !GlassProfile.isAlfie(this)) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);
 
         // Hide the glass when focus leaves the tiles.
         getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> {
@@ -879,6 +960,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // The flags overload exists from Android 8; older versions ignore the flag, and only this app sends the action.
         registerReceiver(nextWallpaper, new IntentFilter(ACTION_NEXT_WALLPAPER), Context.RECEIVER_NOT_EXPORTED);
         registerReceiver(controlCenterState, new IntentFilter(ACTION_CONTROL_CENTER), Context.RECEIVER_NOT_EXPORTED);
+        registerReceiver(themeChanged, new IntentFilter(ACTION_THEME_CHANGED), Context.RECEIVER_NOT_EXPORTED);
 
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
@@ -948,15 +1030,21 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /**
      * Home pressed while Home is already in front: singleTask delivers it here, then onResume runs.
-     * Back to the top with the first dock tile focused, like the stock launcher. Back from an app
-     * never comes this way, so returning to the app you left from is unchanged (#118).
+     * Close any panel, overlay, dialog or Move mode, then back to the top with the first dock tile
+     * focused. Never opens Control Center or Settings. Back from an app never comes this way, so
+     * returning to the app you left from is unchanged (#118).
      */
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (GlassProfile.applyIntent(this, intent)) {
+            recreate();
+            return;
+        }
         if (openLauncherSettingsIfAsked(intent)) return;
         if (openInputsIfAsked(intent)) return;
-        if (intent == null || !intent.hasCategory(Intent.CATEGORY_HOME)) return;
+        if (!HomeOverride.isHomePress(intent)) return;
+        dismissHomeOverlays();
         grid.scrollToPosition(0);
         lastFocused = 0;
         lastFocusedKey = adapter.getItemCount() > 0 ? adapter.keyAt(0) : null;
@@ -967,6 +1055,28 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // so only go back to the first one; rebuilding would replay the entrance animation for nothing.
             grid.post(() -> focusTile(0));
         }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != 41 || root == null || !GlassProfile.isAlfie(this)) return;
+        View row = root.findViewById(R.id.alfieContinue);
+        if (row instanceof ViewGroup) AlfieHome.bindContinue((ViewGroup) row, this);
+    }
+
+    /**
+     * Short HOME while Glass is in front: Control Center, quick settings, popups, the app library,
+     * card prompts and Move mode all go away. Does not open anything.
+     */
+    private void dismissHomeOverlays() {
+        ControlCenterActivity.dismissIfShown();
+        QuickSettingsActivity.dismissIfShown();
+        if (cardPrompt != null) cardPrompt.dismiss();
+        if (appLibrary != null) appLibrary.close();
+        if (openPopup != null) openPopup.dismiss();
+        if (movingKey != null) cancelMove();
+        if (reordering) endReorder();
     }
 
     @Override
@@ -1016,6 +1126,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             default:
                 break;
         }
+        if (GlassProfile.isAlfie(this)) {
+            View dock = findViewById(R.id.alfieDock);
+            if (dock instanceof ViewGroup) AlfieHome.bindDock((ViewGroup) dock, this, true);
+        }
         if (openLiveTvAfterBoot()) return;
         updateGreeting();
         updateRace();
@@ -1033,6 +1147,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (showStats) startStats();
         sky.update();
         wallpaperPlayer.start();
+        if (widgets != null) widgets.setHomeVisible(true);
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && diya != null) {
             diya.start();
@@ -1202,6 +1317,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         root.removeCallbacks(showIdleClock);
         endReorder();   // Home or another app while reordering keeps the order so far
         wallpaperPlayer.stop();
+        if (widgets != null) widgets.setHomeVisible(false);
         stopAmbientAnimation();
         hero.animate().cancel();
         ambient.animate().cancel();
@@ -1238,6 +1354,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onTrimMemory(level);
         // RUNNING_LOW and CRITICAL also arrive while Home is visible when an accessibility service keeps the
         // process in the foreground; never blank the screen the owner is looking at.
+        wallpaperPlayer.onTrimMemory(level);
         if (!MemoryTrimPolicy.shouldRelease(level, started)) return;
         adapter.clear();
         // Detach the adapter too: with Home stopped no layout pass runs, so the tile views (and the bitmaps
@@ -1266,6 +1383,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         unregisterReceiver(packageReceiver);
         unregisterReceiver(nextWallpaper);
         unregisterReceiver(controlCenterState);
+        unregisterReceiver(themeChanged);
+        handler.removeCallbacks(applyThemeWrite);
         wallpaperPlayer.close();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
@@ -1309,6 +1428,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (nowPlaying != null && nowPlaying.dispatchKey(event)) return true;
+        if (widgets != null && widgets.dispatchKey(event)) return true;
         if (handleSettingsKey(event)) return true;
         if (tileMenuEnabled && !reordering && openPopup == null && cardPrompt == null
                 && event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
@@ -1320,6 +1440,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 }
                 return true;
             }
+        }
+        if (GlassProfile.isAlfie(this) && AlfieHome.menuOpen(root) && AlfieHome.onMenuKey(event)) {
+            return true;
+        }
+        if (GlassProfile.isAlfie(this) && AlfieHome.carrying()) {
+            if (AlfieHome.onKey(event)) return true;
+        }
+        if (GlassProfile.isAlfie(this) && !reordering && AlfieHome.onHomeNavKey(root, event)) {
+            return true;
         }
         if (!reordering) return super.dispatchKeyEvent(event);
         if (dockEditing) return dispatchDockEdit(event);
@@ -1337,8 +1466,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     if (down) moveBy(code);
                     return true;
                 default:
-                    if (ok || back) {
-                        if (!down) drop();
+                    if (ok) {
+                        if (!down) {
+                            drop();
+                            if (moveOneShot) endReorder();
+                        }
+                        return true;
+                    }
+                    if (back) {
+                        if (!down) cancelMove();
                         return true;
                     }
                     return super.dispatchKeyEvent(event);
@@ -1396,6 +1532,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (adapter.hasEmptySlots()) reloadTiles();   // every position must hold a tile that can move
         reordering = true;
         orderAtStart = adapter.movableKeys();
+        reorder = new ReorderModel(orderAtStart, COLUMNS, rtlAppGrid, singleRow);
+        moveOneShot = false;
         glass.setAccent(REORDER_ACCENT);
         btnReorder.setActivated(true);
         return true;
@@ -1505,12 +1643,31 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void pickUp(int pos) {
         if (pos >= adapter.movableCount()) return;   // the "Default home" tile stays put
         movingKey = adapter.keyAt(pos);
+        if (reorder != null) reorder.pickUp(pos);
         dimOthers();
+    }
+
+    /** Back while carrying: restore the order from pick-up. Tile-menu Move then ends. */
+    private void cancelMove() {
+        if (reorder != null && reorder.cancel()) restoreKeys(reorder.keys());
+        drop();
+        if (moveOneShot) endReorder();
+    }
+
+    private void restoreKeys(List<String> want) {
+        if (want == null) return;
+        keepScroll(() -> {
+            for (int i = 0; i < want.size(); i++) {
+                int at = adapter.positionOf(want.get(i));
+                if (at >= 0 && at != i) adapter.move(at, i);
+            }
+        });
     }
 
     /** Puts the carried tile down where it is; the mode stays on. */
     private void drop() {
         movingKey = null;
+        if (reorder != null) reorder.drop();
         dimOthers();
     }
 
@@ -1539,6 +1696,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         dockEditAppKey = null;
         drop();
         reordering = false;
+        moveOneShot = false;
+        reorder = null;
         adapter.setReordering(false);
         glass.setAccent(festive ? festival.accentColor() : 0);
         btnReorder.setActivated(false);
@@ -1575,16 +1734,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             drop();
             return;
         }
-        // A single row has no rows to move between: Up and Down leave the carried tile where it is.
-        if (singleRow && (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) return;
-        int to;
-        // rtl_app_grid (Hebrew) mirrors the grid: position 0 is on the right, so Left moves towards the end.
-        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) to = rtlAppGrid ? from + 1 : from - 1;
-        else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) to = rtlAppGrid ? from - 1 : from + 1;
-        else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) to = from - COLUMNS;
-        else if (from + COLUMNS < n) to = from + COLUMNS;
-        else to = from / COLUMNS < (n - 1) / COLUMNS ? n - 1 : from;
-        if (to < 0 || to >= n || to == from) return;
+        int dir = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? ReorderModel.LEFT
+                : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? ReorderModel.RIGHT
+                : keyCode == KeyEvent.KEYCODE_DPAD_UP ? ReorderModel.UP : ReorderModel.DOWN;
+        int to = ReorderModel.destination(from, n, COLUMNS, dir, rtlAppGrid, singleRow);
+        if (to == from) return;
+        if (reorder != null) reorder.nudge(dir);
         keepScroll(() -> adapter.move(from, to));
         // The owner carries this tile: where it lands decides whether it is in the dock, not dock_apps (#499).
         if (to < COLUMNS) dockInSession.add(movingKey);
@@ -1707,21 +1862,21 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             glass.setAccent(accent);
         }
         if (!glassShown) {
-            springX.cancel();
-            springY.cancel();
+            Springs.stop(springX);
+            Springs.stop(springY);
             glass.setTranslationX(x);
             glass.setTranslationY(y);
             if (animations && !reducedMotion) glass.animate().alpha(1f).setDuration(180).start();
             else glass.setAlpha(1f);
             glassShown = true;
-        } else if (!animations) {
-            springX.cancel();
-            springY.cancel();
+        } else if (!animations || reducedMotion) {
+            Springs.stop(springX);
+            Springs.stop(springY);
             glass.setTranslationX(x);
             glass.setTranslationY(y);
         } else {
-            springX.animateToFinalPosition(x - glassScrollShiftX);
-            springY.animateToFinalPosition(y - glassScrollShift);
+            Springs.toFinal(springX, x - glassScrollShiftX, false, () -> glass.setTranslationX(x));
+            Springs.toFinal(springY, y - glassScrollShift, false, () -> glass.setTranslationY(y));
         }
         View item = (View) card.getParent();
         if (dockRow && (singleRow || position < COLUMNS)) {
@@ -1747,20 +1902,32 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
     }
 
-    /** The dock tiles' bounds in root coordinates, at their layout positions; false while they are not laid out. */
-    private boolean dockTilesRect(Rect out) {
-        int last = Math.min(COLUMNS, Math.max(1, adapter.dockFilled())) - 1;
-        RecyclerView.ViewHolder first = grid.findViewHolderForAdapterPosition(0);
-        RecyclerView.ViewHolder end = grid.findViewHolderForAdapterPosition(last);
-        if (first == null || end == null) return false;
-        View a = first.itemView.findViewById(R.id.card), b = end.itemView.findViewById(R.id.card);
-        if (a == null || b == null || a.getWidth() == 0) return false;
-        Rect r = new Rect(0, 0, a.getWidth(), a.getHeight());
-        root.offsetDescendantRectToMyCoords(a, r);
-        Rect e = new Rect(0, 0, b.getWidth(), b.getHeight());
-        root.offsetDescendantRectToMyCoords(b, e);
-        out.set(r.left, r.top, e.right, e.bottom);
-        return true;
+    /**
+     * 5 % of the screen on each side for the top bar and every row, matching the bottom overscan. The grid wrap
+     * pulls back by the same amount so the dock's own padding, not a double inset, is the tiles' edge.
+     */
+    private void applySideInsets() {
+        View content = findViewById(R.id.homeContent);
+        if (GlassProfile.isAlfie(this)) {
+            int pad = Math.round(AlfieHome.PAD_DP * getResources().getDisplayMetrics().density);
+            if (content.getPaddingStart() != pad || content.getPaddingEnd() != pad
+                    || content.getPaddingTop() != pad) {
+                content.setPaddingRelative(pad, pad, pad, content.getPaddingBottom());
+            }
+            return;
+        }
+        int side = HomeLayout.gridPaddingSidePx(content.getPaddingStart(),
+                getResources().getDisplayMetrics().widthPixels);
+        if (content.getPaddingStart() != side || content.getPaddingEnd() != side) {
+            content.setPaddingRelative(side, content.getPaddingTop(), side, content.getPaddingBottom());
+        }
+        View wrap = findViewById(R.id.gridWrap);
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) wrap.getLayoutParams();
+        if (lp.getMarginStart() != -side || lp.getMarginEnd() != -side) {
+            lp.setMarginStart(-side);
+            lp.setMarginEnd(-side);
+            wrap.setLayoutParams(lp);
+        }
     }
 
     /** Refits the glass to the focused holder once the grid layout and tile dimensions settle. */
@@ -2098,6 +2265,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void hideGlass() {
         if (!glassShown) return;
         glassShown = false;
+        Springs.stop(springX);
+        Springs.stop(springY);
         glass.animate().cancel();
         if (animations && !reducedMotion) glass.animate().alpha(0f).setDuration(160).start();
         else glass.setAlpha(0f);
@@ -2301,7 +2470,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (singleRow) {
             // One row: Up leaves for the top bar, Down has nowhere to go, and Left/Right walk the whole row,
             // stopping at its two ends (the default focus search scrolls the row to the next tile).
-            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return nowPlaying != null && nowPlaying.focusFromDock();
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                if (widgets != null && widgets.focusStrip()) return true;
+                return nowPlaying != null && nowPlaying.focusFromDock();
+            }
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return true;
             boolean forward = rtlAppGrid ? keyCode == KeyEvent.KEYCODE_DPAD_LEFT : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
             int last = adapter.focusablePosition(count - 1);
@@ -2326,7 +2498,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
             // Dock row: up to now playing when it shows, else let focus move to the top bar.
-            if (position < COLUMNS) return nowPlaying != null && nowPlaying.focusFromDock();
+            if (position < COLUMNS) {
+                if (widgets != null && widgets.focusStrip()) return true;
+                return nowPlaying != null && nowPlaying.focusFromDock();
+            }
             target = position - COLUMNS;
         } else {
             int lastRowStart = ((count - 1) / COLUMNS) * COLUMNS;
@@ -2482,7 +2657,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         cancelPendingFocusScroll();
         if (adapter.appCount() == 0) {
             if (adapter.isLibraryAt(0)) focusLibrary();
-            else firstTopButton().requestFocus();
+            // Do not move focus onto a top-bar pill: a leaked HOME would open Settings or Control Center.
             return;
         }
         final int pos = adapter.focusablePosition(Math.max(0, Math.min(position, adapter.appCount() - 1)));
@@ -2738,11 +2913,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 wifiIcon = icon;
                 btnWifi.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
             }
-            ColorStateList tint = online ? wifiOnlineTint : wifiPlainTint;
-            // wifi_status_warnings: orange while connected but not validated (a captive portal), red while offline.
-            if (wifiNoInternetTint != null) tint = !online ? wifiOfflineTint : validated ? wifiOnlineTint : wifiNoInternetTint;
-            if (wifiOnlineTint != null && btnWifi.getCompoundDrawableTintList() != tint) {
-                btnWifi.setCompoundDrawableTintList(tint);
+            if (GlassProfile.isAlfie(this)) {
+                btnWifi.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(0xFFFFFFFF));
+            } else {
+                ColorStateList tint = online ? wifiOnlineTint : wifiPlainTint;
+                // wifi_status_warnings: orange while connected but not validated (a captive portal), red while offline.
+                if (wifiNoInternetTint != null) tint = !online ? wifiOfflineTint : validated ? wifiOnlineTint : wifiNoInternetTint;
+                if (wifiOnlineTint != null && btnWifi.getCompoundDrawableTintList() != tint) {
+                    btnWifi.setCompoundDrawableTintList(tint);
+                }
             }
         }
     }
@@ -2765,9 +2944,31 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** The open library came from that button: closing it returns there instead of scrolling to the grid's end. */
     private boolean libraryFromTopBar;
 
+    /** Caption under an icon-only top-bar button while it has focus. */
+    private void onTopButtonFocus(View view, boolean focused) {
+        if (topButtonCaption == null) return;
+        if (focused) {
+            CharSequence label = view.getContentDescription();
+            if ((label == null || label.length() == 0) && view instanceof TextView) {
+                label = ((TextView) view).getText();
+            }
+            if (label != null && label.length() > 0) {
+                topButtonCaption.setText(label);
+                topButtonCaption.setTag(view);
+                topButtonCaption.setVisibility(View.VISIBLE);
+                return;
+            }
+        }
+        if (topButtonCaption.getTag() == view) {
+            topButtonCaption.setVisibility(View.GONE);
+            topButtonCaption.setTag(null);
+        }
+    }
+
     /** Turns a labelled top pill into the round TopButtonIcon shape: no text, the icon centred by even padding. */
     private void makeIconOnly(TextView pill) {
-        pill.setContentDescription(pill.getText());
+        CharSequence label = pill.getText();
+        if (label != null && label.length() > 0) pill.setContentDescription(label);
         pill.setText(null);
         pill.setMaxWidth(Integer.MAX_VALUE);
         int pad = Math.round(10 * density);
@@ -3312,7 +3513,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (at < 0) return;
             focusTile(at);
             pickUp(at);
-            Toast.makeText(this, R.string.reorder_hint, Toast.LENGTH_LONG).show();
+            moveOneShot = true;
+            Toast.makeText(this, R.string.tile_move_hint, Toast.LENGTH_LONG).show();
         });
         if (appLibraryEnabled) addSettingsMenuRow(rows, popup, R.string.library_remove_shortcut, () -> {
             if (LibraryApps.save(this, pkg, false)) reloadApps(false);

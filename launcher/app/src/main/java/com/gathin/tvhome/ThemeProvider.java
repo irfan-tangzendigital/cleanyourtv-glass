@@ -4,10 +4,13 @@ import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 
 /**
  * Lets tools/theme.sh write the theme files into {@link Config#dir} on firmware where the adb shell is
@@ -35,8 +38,16 @@ public class ThemeProvider extends ContentProvider {
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         File f = file(uri);
         if (mode.contains("w")) {
-            return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_WRITE_ONLY
-                    | ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_TRUNCATE);
+            String path = ThemeFiles.path(uri.getPathSegments());
+            try {
+                return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_WRITE_ONLY
+                        | ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_TRUNCATE,
+                        new Handler(Looper.getMainLooper()), e -> ThemeReload.notify(getContext(), path));
+            } catch (IOException e) {
+                FileNotFoundException missing = new FileNotFoundException(String.valueOf(uri));
+                missing.initCause(e);
+                throw missing;
+            }
         }
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
     }
@@ -48,10 +59,13 @@ public class ThemeProvider extends ContentProvider {
             File[] images = new File(dir, ThemeFiles.WALLPAPERS).listFiles((d, name) -> ThemeFiles.collectionImage(name));
             int n = 0;
             if (images != null) for (File f : images) if (f.delete()) n++;
+            if (n > 0) ThemeReload.notify(getContext(), ThemeFiles.WALLPAPERS);
             return n;
         }
         try {
-            return file(uri).delete() ? 1 : 0;
+            boolean gone = file(uri).delete();
+            if (gone) ThemeReload.notify(getContext(), ThemeFiles.path(uri.getPathSegments()));
+            return gone ? 1 : 0;
         } catch (FileNotFoundException e) {
             return 0;
         }

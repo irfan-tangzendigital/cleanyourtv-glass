@@ -32,11 +32,12 @@ public class WallpaperRotationTest {
         File dir = Files.createTempDirectory("walls").toFile();
         touch(dir, "b.JPG", 10);
         touch(dir, "a.png", 10);
+        touch(dir, "c.gif", 10);
         touch(dir, "notes.txt", 10);
         touch(dir, "empty.jpg", 0);
         new File(dir, "folder.jpg").mkdir();
         List<File> images = WallpaperRotation.images(dir);
-        assertEquals(Arrays.asList("a.png", "b.JPG"), names(images));
+        assertEquals(Arrays.asList("a.png", "b.JPG", "c.gif"), names(images));
         assertTrue(WallpaperRotation.images(null).isEmpty());
         assertTrue(WallpaperRotation.images(new File(dir, "missing")).isEmpty());
     }
@@ -91,6 +92,16 @@ public class WallpaperRotationTest {
         List<File> images = Arrays.asList(new File("a.jpg"), new File("b.jpg"));
         assertEquals("b.jpg", WallpaperRotation.find(images, "b.jpg").getName());
         assertNull(WallpaperRotation.find(images, "c.jpg"));
+    }
+
+    @Test
+    public void currentPrefersTheSavedRotationName() {
+        List<File> collection = Arrays.asList(new File("a.jpg"), new File("b.webp"), new File("c.gif"));
+        File single = new File("wallpaper.jpg");
+        assertEquals("b.webp", WallpaperRotation.current(collection, single, "b.webp").getName());
+        assertEquals("a.jpg", WallpaperRotation.current(collection, single, "gone.jpg").getName());
+        assertEquals("wallpaper.jpg", WallpaperRotation.current(Collections.emptyList(), single, "").getName());
+        assertNull(WallpaperRotation.current(Collections.emptyList(), null, "a.jpg"));
     }
 
     @Test

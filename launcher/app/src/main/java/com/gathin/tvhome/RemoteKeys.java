@@ -3,6 +3,7 @@ package com.gathin.tvhome;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioManager;
@@ -10,6 +11,7 @@ import android.media.tv.TvContract;
 import android.os.Build;
 import android.provider.Settings;
 import android.view.KeyEvent;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -36,6 +38,9 @@ final class RemoteKeys {
 
     /** The app_keys target that opens the input switcher, as "scan:365:inputs". */
     static final String INPUTS = "inputs";
+
+    /** Glass's own centred clock. The Clock / Start now button always starts this, never the system dream. */
+    static final String CLOCK_ACTIVITY = "com.gathin.tvhome.ClockActivity";
 
     private RemoteKeys() { }
 
@@ -202,12 +207,7 @@ final class RemoteKeys {
                         AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI);
                 break;
             case "screensaver":
-                // The screensaver chosen in the TV's settings, through the system's "start now" shortcut; the
-                // launcher's own clock where the firmware has no such shortcut.
-                Intent dream = new Intent(Intent.ACTION_MAIN)
-                        .setClassName("com.android.systemui", "com.android.systemui.Somnambulator");
-                if (ctx.getPackageManager().resolveActivity(dream, 0) == null) dream = new Intent(ctx, ClockActivity.class);
-                start(ctx, dream);
+                startClock(ctx);
                 break;
             case "settings":
                 start(ctx, SystemSettings.intent(ctx, Settings.ACTION_SETTINGS));
@@ -226,6 +226,32 @@ final class RemoteKeys {
             ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (ActivityNotFoundException | SecurityException ignored) {
         }
+    }
+
+    /**
+     * Open Glass's centred clock Activity by explicit component. Never Somnambulator, DreamManager
+     * or ACTION_DREAM: those resolve to the system screensaver on some firmwares (the bedroom TV)
+     * and to nothing on others (the living room). A failed start toasts and stays on Home.
+     */
+    static boolean startClock(Context ctx) {
+        try {
+            ctx.startActivity(clockIntent(ctx));
+            return true;
+        } catch (RuntimeException e) {
+            Toast.makeText(ctx, R.string.not_available, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+    }
+
+    static Intent clockIntent(Context ctx) {
+        return new Intent(Intent.ACTION_MAIN)
+                .setComponent(new ComponentName(ctx.getPackageName(), CLOCK_ACTIVITY))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    /** Clock / Start now never launches the system dream, even when Somnambulator resolves. */
+    static boolean usesSystemDream() {
+        return false;
     }
 
     /** Opens an app from a remote button: its TV entry if it has one, else its phone entry. An "input:<id>" target

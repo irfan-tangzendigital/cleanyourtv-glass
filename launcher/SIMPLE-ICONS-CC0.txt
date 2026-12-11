@@ -1,0 +1,10 @@
+Alfie brand glyphs (launcher/app/src/main/res/drawable/ic_si_*.xml) are path
+data from Simple Icons, https://simpleicons.org, licensed CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/). They are filled white
+for this TV profile and are not official brand assets.
+
+Simple Icons does not currently ship Disney+ or Amazon Prime Video, so those
+apps use a plain white wordmark in the bundled thin font, not the generic
+outline. HBO Max uses the same thin wordmark (the Simple Icons Max mark is a
+filled rounded plate). Remaining apps use a Material-style category symbol
+or a first-letter mark; the document glyph is gone.

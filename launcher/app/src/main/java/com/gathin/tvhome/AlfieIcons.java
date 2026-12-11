@@ -1,0 +1,443 @@
+package com.gathin.tvhome;
+
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * White brand glyphs for the alfie dock and All apps. Path data from Simple Icons (CC0);
+ * see {@code launcher/SIMPLE-ICONS-CC0.txt}. Mapped streaming apps with no Simple Icons
+ * slug get a thin white wordmark. Remaining apps get a category symbol or a first-letter
+ * mark, never a coloured launcher icon or the old document glyph.
+ */
+final class AlfieIcons {
+
+    /** Intrinsic tile glyph height; matches the Round 23 Netflix N (32dp). */
+    static final int GLYPH_DP = 32;
+    static final String PLAY_STORE = "Play Store";
+
+    private AlfieIcons() {
+    }
+
+    static Drawable glyph(Context ctx, String pkg) {
+        if (ctx == null) return null;
+        String mark = wordmark(pkg);
+        if (mark != null) return textMark(ctx, mark);
+        int res = resFor(pkg);
+        if (res == 0 || res == R.drawable.ic_alfie_generic) {
+            int cat = categoryRes(pkg, label(ctx, pkg));
+            if (cat != 0) res = cat;
+        }
+        if (res == 0 || res == R.drawable.ic_alfie_generic) {
+            Drawable letter = letterMark(ctx, label(ctx, pkg));
+            if (letter != null) return letter;
+            res = R.drawable.ic_alfie_generic;
+        }
+        try {
+            Drawable d = ctx.getDrawable(res);
+            return d == null ? null : d.mutate();
+        } catch (RuntimeException e) {
+            return letterMark(ctx, label(ctx, pkg));
+        }
+    }
+
+    static int resFor(String pkg) {
+        if (AlfieHome.APPS_KEY.equals(pkg)) return R.drawable.ic_alfie_apps;
+        if (wordmark(pkg) != null) return 0;
+        String slug = slugFor(pkg);
+        int res = slug == null ? 0 : resForSlug(slug);
+        if (res != 0) return res;
+        int cat = categoryRes(pkg, null);
+        return cat != 0 ? cat : R.drawable.ic_alfie_generic;
+    }
+
+    static boolean known(String pkg) {
+        if (AlfieHome.APPS_KEY.equals(pkg)) return true;
+        String slug = slugFor(pkg);
+        return slug != null && resForSlug(slug) != 0;
+    }
+
+    /**
+     * Plain white wordmark for mapped streaming apps Simple Icons does not ship
+     * (Disney+, Prime Video, HBO Max's plated Max mark, Hulu / Peacock) and a
+     * few labelled brands with no slug (meWATCH, CryptoTV, E-POP).
+     */
+    static String wordmark(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return null;
+        String p = pkg.toLowerCase(Locale.US);
+        if (p.contains("disney")) return "Disney+";
+        if (p.contains("hulu")) return "hulu";
+        if (p.contains("peacock")) return "Peacock";
+        if (p.contains("primevideo") || p.contains("prime.video")
+                || (p.contains("amazon") && (p.contains("video") || p.contains("avod")
+                || p.contains("livingroom") || p.contains("aiv")))) {
+            return "prime video";
+        }
+        if (p.contains("wbd.stream") || p.contains("wbd.beam") || p.contains("hbomax")
+                || p.contains("hbo.hbonow") || p.contains("hbo.hbo")
+                || (p.contains("hbo") && (p.contains("max") || p.contains("now")))) {
+            return "HBO Max";
+        }
+        if (p.contains("mewatch") || p.contains("me.watch")) return "meWATCH";
+        if (p.contains("cryptotv") || p.contains("crypto.tv")) return "CryptoTV";
+        if (p.contains("epop") || p.contains("e-pop") || p.contains("e.pop")) return "E-POP";
+        return null;
+    }
+
+    static int categoryRes(String pkg, String label) {
+        String hay = ((pkg == null ? "" : pkg) + " " + (label == null ? "" : label))
+                .toLowerCase(Locale.US);
+        if (hay.contains("yokee") || hay.contains("karafun") || hay.contains("karaoke")
+                || hay.contains("singbox") || hay.contains("smule")) {
+            return R.drawable.ic_alfie_cat_mic;
+        }
+        if (hay.contains("bluetooth")) return R.drawable.ic_alfie_cat_bluetooth;
+        if (hay.contains("leankey") || hay.contains("inputmethod") || hay.contains(".ime")
+                || hay.contains("latinime") || hay.contains("keyboard")) {
+            return R.drawable.ic_alfie_cat_keyboard;
+        }
+        if (hay.contains("airscreen") || hay.contains("castplay") || hay.contains("miracast")
+                || hay.contains("screencast") || hay.contains("chromecast")
+                || hay.contains("cast") && (hay.contains("screen") || hay.contains("mirror")
+                || hay.contains("tv"))) {
+            return R.drawable.ic_alfie_cat_cast;
+        }
+        if (hay.contains("livetv") || hay.contains("live tv") || hay.contains("live.tv")
+                || hay.contains("mewatch") || hay.contains("tuner") || hay.contains("dvb")
+                || hay.contains("tvinput")) {
+            return R.drawable.ic_alfie_cat_livetv;
+        }
+        if (hay.contains("browser") || hay.contains("firefox") || hay.contains("chrome")
+                || hay.contains("opera") || hay.contains("brave") || hay.contains("webview")
+                || hay.contains("internet")) {
+            return R.drawable.ic_alfie_cat_browser;
+        }
+        if (hay.contains("deskclock") || hay.contains("clock") && !hay.contains("block")) {
+            return R.drawable.ic_alfie_cat_clock;
+        }
+        if (hay.contains("multimedia") || hay.contains("mediaplayer") || hay.contains("player")
+                || hay.contains("gallery") || hay.contains("music") || hay.contains("video")) {
+            return R.drawable.ic_alfie_cat_media;
+        }
+        return 0;
+    }
+
+    static Drawable textMark(Context ctx, String text) {
+        if (ctx == null || text == null || text.isEmpty()) return null;
+        float dp = ctx.getResources().getDisplayMetrics().density;
+        int h = Math.round(GLYPH_DP * dp);
+        int w = Math.round(120 * dp);
+        Bitmap bmp = Bitmap.createBitmap(Math.max(1, w), Math.max(1, h), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(0xFFFFFFFF);
+        paint.setTypeface(AlfieHome.font(ctx, R.font.alfie_thin));
+        paint.setTextAlign(Paint.Align.CENTER);
+        float size = 18f * dp;
+        paint.setTextSize(size);
+        float max = w - 4f * dp;
+        while (paint.measureText(text) > max && size > 11f * dp) {
+            size -= dp;
+            paint.setTextSize(size);
+        }
+        Paint.FontMetrics fm = paint.getFontMetrics();
+        float y = h / 2f - (fm.ascent + fm.descent) / 2f;
+        c.drawText(text, w / 2f, y, paint);
+        BitmapDrawable d = new BitmapDrawable(ctx.getResources(), bmp);
+        d.setBounds(0, 0, w, h);
+        d.setTargetDensity(ctx.getResources().getDisplayMetrics());
+        return d;
+    }
+
+    static Drawable letterMark(Context ctx, String name) {
+        if (ctx == null) return null;
+        char ch = firstLetter(name);
+        if (ch == 0) return null;
+        return textMark(ctx, String.valueOf(ch));
+    }
+
+    private static char firstLetter(String name) {
+        if (name == null) return 0;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (Character.isLetterOrDigit(c)) return Character.toUpperCase(c);
+        }
+        return 0;
+    }
+
+    static String label(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "";
+        if (AlfieHome.APPS_KEY.equals(pkg)) return "Apps";
+        if (isPlayStore(pkg)) return PLAY_STORE;
+        int slot = AlfieHome.slotIndex(pkg);
+        if (slot >= 0 && slot < AlfieHome.SLOT_LABELS.length && AlfieHome.isSlotPkg(pkg, slot)
+                && slot != GlassProfile.DOCK_SLOTS.length - 1) {
+            return AlfieHome.SLOT_LABELS[slot];
+        }
+        if (ctx != null) {
+            try {
+                CharSequence name = ctx.getPackageManager().getApplicationLabel(
+                        ctx.getPackageManager().getApplicationInfo(pkg, 0));
+                if (name != null && name.length() > 0) return name.toString();
+            } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+            }
+        }
+        String named = namedLabel(pkg);
+        if (named != null) return named;
+        int dot = pkg.lastIndexOf('.');
+        String tail = dot >= 0 && dot < pkg.length() - 1 ? pkg.substring(dot + 1) : pkg;
+        if (tail.isEmpty() || genericTail(tail)) return pkg;
+        return Character.toUpperCase(tail.charAt(0)) + tail.substring(1);
+    }
+
+    static boolean isPlayStore(String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.toLowerCase(Locale.US);
+        return p.equals("com.android.vending") || p.contains("play.store")
+                || (p.contains("vending") && p.contains("android"));
+    }
+
+    /** System helpers and IMEs stay out of All apps. */
+    static boolean hideFromAllApps(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        if (AlfieHome.APPS_KEY.equals(pkg) || isPlayStore(pkg)) return false;
+        String p = pkg.toLowerCase(Locale.US);
+        String name = label(ctx, pkg).toLowerCase(Locale.US);
+        if (p.contains("inputmethod") || p.contains("latinime") || p.contains("leankey")
+                || p.contains("leanback.ime") || p.contains(".ime")
+                || p.contains("softkeyboard")) {
+            return true;
+        }
+        if (name.contains("keyboard") && (p.contains("ime") || p.contains("leankey")
+                || p.contains("input") || name.contains("ime"))) {
+            return true;
+        }
+        if (p.contains("observer") || name.contains("observer")) return true;
+        if (p.contains("disclaimer") || name.contains("disclaimer")) return true;
+        if (name.contains("customization") && (p.contains("custom") || name.contains("disclaimer")
+                || p.contains("overlay"))) {
+            return true;
+        }
+        if (p.contains("setupwraith") || p.contains("setupwizard") || p.contains("partnersetup")
+                || p.contains("factorymenu") || p.contains("hkcfac")) {
+            return true;
+        }
+        return false;
+    }
+
+    static List<String> visibleApps(Context ctx, List<String> apps) {
+        List<String> out = new ArrayList<>();
+        if (apps == null) return out;
+        for (String pkg : apps) {
+            if (!hideFromAllApps(ctx, pkg)) out.add(pkg);
+        }
+        return out;
+    }
+
+    private static String namedLabel(String pkg) {
+        String p = pkg.toLowerCase(Locale.US);
+        if (p.contains("plex")) return "Plex";
+        if (p.contains("spotify")) return "Spotify";
+        if (p.contains("zeus")) return "Zeus";
+        if (p.contains("firefox")) return "Firefox";
+        if (p.contains("bilibili") || p.contains("danmaku") || p.contains("bstar")) return "bilibili";
+        if (p.contains("yokee")) return "Yokee";
+        if (p.contains("karafun")) return "KaraFun";
+        if (p.contains("mewatch")) return "meWATCH";
+        if (p.contains("castplay")) return "CastPlayTV";
+        if (p.contains("airscreen")) return "AirScreen";
+        if (p.contains("livetv") || p.contains("live.tv")) return "LiveTV";
+        if (p.contains("cryptotv") || p.contains("crypto.tv")) return "CryptoTV";
+        if (p.contains("epop") || p.contains("e-pop") || p.contains("e.pop")) return "E-POP";
+        if (p.contains("deskclock")) return "Clock";
+        if (p.contains("bluetooth")) return "Bluetooth Audio";
+        if (p.contains("multimedia") && p.contains("player")) return "Multimedia Player";
+        return null;
+    }
+
+    private static boolean genericTail(String tail) {
+        String t = tail.toLowerCase(Locale.US);
+        return t.equals("android") || t.equals("tv") || t.equals("app") || t.equals("ott")
+                || t.equals("client") || t.equals("mobile") || t.equals("release")
+                || t.equals("intl") || t.equals("in");
+    }
+
+    static String slugFor(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return null;
+        String p = pkg.toLowerCase(Locale.US);
+        String exact = exactSlug(p);
+        if (exact != null) return exact;
+        if (p.contains("netflix")) return "netflix";
+        if (p.contains("youtubemusic") || p.contains("youtube.tvmusic") || p.contains("youtube.music")) {
+            return "youtubemusic";
+        }
+        if (p.contains("youtubekids") || p.contains("youtube.kids") || p.contains("apps.youtube.kids")) {
+            return "youtubekids";
+        }
+        if (p.contains("youtube.tvunplugged") || p.contains("youtubetv")) return "youtubetv";
+        if (p.contains("youtube")) return "youtube";
+        if (p.contains("bilibili") || p.contains("danmaku") || p.contains("bstar")) return "bilibili";
+        if (p.contains("spotify")) return "spotify";
+        if (p.contains("vending") || p.contains("play.store")) return "googleplay";
+        if (p.contains("plex")) return "plex";
+        if (p.contains("twitch")) return "twitch";
+        if (p.contains("videolan") || p.contains(".vlc")) return "vlcmediaplayer";
+        if (p.contains("firefox")) return "firefoxbrowser";
+        if (p.contains("chrome")) return "googlechrome";
+        if (p.contains("apple") && p.contains("tv")) return "appletv";
+        if (p.contains("paramount") || p.contains("cbs.ott")) return "paramountplus";
+        if (p.contains("crunchyroll")) return "crunchyroll";
+        if (p.contains("xbmc") || p.contains("kodi")) return "kodi";
+        if (p.contains("jellyfin")) return "jellyfin";
+        if (p.contains("emby")) return "emby";
+        if (p.contains("stremio")) return "stremio";
+        if (p.contains("discord")) return "discord";
+        if (p.contains("telegram")) return "telegram";
+        if (p.contains("whatsapp")) return "whatsapp";
+        if (p.contains("instagram")) return "instagram";
+        if (p.contains("tiktok") || p.contains("musically")) return "tiktok";
+        if (p.contains("facebook") || p.contains("fb.tv")) return "facebook";
+        if (p.contains("twitter") || p.endsWith(".x") || p.contains("com.twitter")) return "x";
+        if (p.contains("reddit")) return "reddit";
+        if (p.contains("steam")) return "steam";
+        if (p.contains("playstation") || p.contains("sce.tv")) return "playstation";
+        if (p.contains("epicgames") || p.contains("fortnite")) return "epicgames";
+        if (p.contains("tubi")) return "tubi";
+        if (p.contains("roku")) return "roku";
+        if (p.contains("soundcloud")) return "soundcloud";
+        if (p.contains("tidal")) return "tidal";
+        if (p.contains("pandora")) return "pandora";
+        if (p.contains("audible")) return "audible";
+        if (p.contains("apple") && p.contains("music")) return "applemusic";
+        if (p.contains("google.android.apps.photos") || p.contains("googlephotos")) return "googlephotos";
+        if (p.contains("android.tv") || p.contains("googletv") || p.contains("google.tv")) return "googletv";
+        if (p.contains("brave")) return "brave";
+        if (p.contains("opera")) return "opera";
+        if (p.contains("signal")) return "signal";
+        if (p.contains("wechat") || p.contains("tencent.mm")) return "wechat";
+        if (p.contains("line.android") || p.endsWith(".line")) return "line";
+        if (p.contains("niconico") || p.contains("nicovideo")) return "niconico";
+        if (p.contains("dailymotion")) return "dailymotion";
+        if (p.contains("vimeo")) return "vimeo";
+        if (p.contains("zoom")) return "zoom";
+        if (p.contains("slack")) return "slack";
+        if (p.contains("github")) return "github";
+        if (p.contains("dropbox")) return "dropbox";
+        if (p.contains("google.android.gm") || p.contains("gmail")) return "gmail";
+        if (p.contains("wikipedia")) return "wikipedia";
+        if (p.contains("kakao")) return "kakao";
+        if (p.contains("ubisoft")) return "ubisoft";
+        if (p.contains("ea.") || p.contains("electronicarts")) return "ea";
+        if (p.contains("cnn")) return "cnn";
+        return null;
+    }
+
+    private static String exactSlug(String p) {
+        switch (p) {
+            case "com.netflix.ninja":
+            case "com.netflix.mediaclient":
+                return "netflix";
+            case "com.google.android.youtube.tv":
+                return "youtube";
+            case "com.google.android.youtube.tvunplugged":
+                return "youtubetv";
+            case "com.google.android.youtube.tvmusic":
+                return "youtubemusic";
+            case "com.google.android.apps.youtube.kids":
+                return "youtubekids";
+            case "com.bilibili.bilithv":
+            case "tv.danmaku.bili":
+            case "com.bilibili.ott":
+            case "com.bilibili.app.in":
+            case "com.bstar.intl":
+            case "com.bilibili.tv":
+            case "com.bilibili.app.tv":
+            case "tv.danmaku.bilibilihd":
+                return "bilibili";
+            case "com.spotify.tv.android":
+            case "com.spotify.music":
+                return "spotify";
+            case "com.android.vending":
+                return "googleplay";
+            default:
+                return null;
+        }
+    }
+
+    private static int resForSlug(String slug) {
+        if (slug == null) return 0;
+        switch (slug) {
+            case "android": return R.drawable.ic_si_android;
+            case "applemusic": return R.drawable.ic_si_applemusic;
+            case "appletv": return R.drawable.ic_si_appletv;
+            case "audible": return R.drawable.ic_si_audible;
+            case "bilibili": return R.drawable.ic_si_bilibili;
+            case "brave": return R.drawable.ic_si_brave;
+            case "cnn": return R.drawable.ic_si_cnn;
+            case "crunchyroll": return R.drawable.ic_si_crunchyroll;
+            case "dailymotion": return R.drawable.ic_si_dailymotion;
+            case "discord": return R.drawable.ic_si_discord;
+            case "dropbox": return R.drawable.ic_si_dropbox;
+            case "ea": return R.drawable.ic_si_ea;
+            case "emby": return R.drawable.ic_si_emby;
+            case "epicgames": return R.drawable.ic_si_epicgames;
+            case "facebook": return R.drawable.ic_si_facebook;
+            case "firefoxbrowser": return R.drawable.ic_si_firefoxbrowser;
+            case "github": return R.drawable.ic_si_github;
+            case "gmail": return R.drawable.ic_si_gmail;
+            case "googlechrome": return R.drawable.ic_si_googlechrome;
+            case "googlephotos": return R.drawable.ic_si_googlephotos;
+            case "googleplay": return R.drawable.ic_si_googleplay;
+            case "googletv": return R.drawable.ic_si_googletv;
+            case "hbo": return R.drawable.ic_si_hbo;
+            case "hbomax": return R.drawable.ic_si_hbomax;
+            case "instagram": return R.drawable.ic_si_instagram;
+            case "jellyfin": return R.drawable.ic_si_jellyfin;
+            case "kakao": return R.drawable.ic_si_kakao;
+            case "kodi": return R.drawable.ic_si_kodi;
+            case "line": return R.drawable.ic_si_line;
+            case "max": return R.drawable.ic_si_hbomax;
+            case "netflix": return R.drawable.ic_si_netflix;
+            case "niconico": return R.drawable.ic_si_niconico;
+            case "opera": return R.drawable.ic_si_opera;
+            case "pandora": return R.drawable.ic_si_pandora;
+            case "paramountplus": return R.drawable.ic_si_paramountplus;
+            case "playstation": return R.drawable.ic_si_playstation;
+            case "plex": return R.drawable.ic_si_plex;
+            case "reddit": return R.drawable.ic_si_reddit;
+            case "roku": return R.drawable.ic_si_roku;
+            case "signal": return R.drawable.ic_si_signal;
+            case "slack": return R.drawable.ic_si_slack;
+            case "soundcloud": return R.drawable.ic_si_soundcloud;
+            case "spotify": return R.drawable.ic_si_spotify;
+            case "steam": return R.drawable.ic_si_steam;
+            case "stremio": return R.drawable.ic_si_stremio;
+            case "telegram": return R.drawable.ic_si_telegram;
+            case "tidal": return R.drawable.ic_si_tidal;
+            case "tiktok": return R.drawable.ic_si_tiktok;
+            case "tubi": return R.drawable.ic_si_tubi;
+            case "twitch": return R.drawable.ic_si_twitch;
+            case "ubisoft": return R.drawable.ic_si_ubisoft;
+            case "vimeo": return R.drawable.ic_si_vimeo;
+            case "vlcmediaplayer": return R.drawable.ic_si_vlcmediaplayer;
+            case "wechat": return R.drawable.ic_si_wechat;
+            case "whatsapp": return R.drawable.ic_si_whatsapp;
+            case "wikipedia": return R.drawable.ic_si_wikipedia;
+            case "x": return R.drawable.ic_si_x;
+            case "youtube": return R.drawable.ic_si_youtube;
+            case "youtubekids": return R.drawable.ic_si_youtubekids;
+            case "youtubemusic": return R.drawable.ic_si_youtubemusic;
+            case "youtubetv": return R.drawable.ic_si_youtubetv;
+            case "zoom": return R.drawable.ic_si_zoom;
+            default: return 0;
+        }
+    }
+}

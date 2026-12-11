@@ -3,8 +3,8 @@ package com.gathin.tvhome;
 import android.service.dreams.DreamService;
 
 /**
- * Screensaver: the launcher's thin clock and date on black, over a slow ambient glow (ClockScene).
- * No network, no images: cheap enough for a 1 GB TV.
+ * Screensaver: the launcher's thin clock and date over Home's current wallpaper (ClockScene).
+ * Weather and prayer are the last cache, never a live fetch from the dream.
  */
 public class ClockDream extends DreamService {
 
@@ -16,9 +16,11 @@ public class ClockDream extends DreamService {
         setInteractive(false);   // any key wakes the TV back to where it was
         setFullscreen(true);
         setScreenBright(false);
-        setContentView(R.layout.dream_clock);
+        setContentView(GlassProfile.clockLayout(this));
         scene = new ClockScene(getWindow().getDecorView());
         scene.useHomeWallpaper(this);
+        scene.bindWeather(Widgets.cachedWeather(this));
+        scene.bindPrayer(this);
     }
 
     @Override

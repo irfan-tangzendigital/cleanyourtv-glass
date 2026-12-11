@@ -98,18 +98,20 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     static final float FOCUS_SCALE = 1.10f;
     /** glass_style lift: the focused tile alone shows focus, so it grows more (the cells keep room for it). */
     static final float LIFT_SCALE = 1.15f;
-    /** Design size of a tile (dp); tiles shrink from here when the columns don't fit, see tileWidthPx. */
-    static final float DESIGN_W_DP = 180f, DESIGN_H_DP = 101f;
+    /** Design size of a tile (dp); 0.9 × the previous 180×101. Tiles shrink further when columns don't fit. */
+    static final float DESIGN_W_DP = 162f, DESIGN_H_DP = 91f;
+    /** Room left in each cell between unfocused tiles, before the focus zoom (dimen tile_gap). */
+    static final float TILE_GAP_DP = 22f;
 
     /**
-     * Tile width for a grid of this inner width: the cell minus room for the focus zoom and the glass
-     * highlight, capped at the design size so 4 columns on a 1080p TV look exactly as before.
+     * Tile width for a grid of this inner width: the cell minus room for the focus zoom and the gap
+     * between tiles, capped at the design size so 4 columns on a 1080p TV stay at 162dp.
      */
     static int tileWidthPx(int innerWidthPx, int columns, float density) {
         int design = Math.round(DESIGN_W_DP * density);
         if (innerWidthPx <= 0 || columns <= 0) return design;
         int cell = innerWidthPx / columns;
-        int fit = (int) ((cell - 12 * density) / FOCUS_SCALE);
+        int fit = (int) ((cell - TILE_GAP_DP * density) / FOCUS_SCALE);
         return Math.max(Math.round(80 * density), Math.min(design, fit));
     }
 
@@ -135,10 +137,10 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     static final float COMPACT_ITEM_EXTRA_DP = 4 + 4 + 4 + 20;
     static final float COMPACT_BOTTOM_ROOM_DP = 16;
 
-    /** item_app.xml: 8dp padding above and below, a 7dp gap and the 22dp name label under the tile. */
-    static final float ITEM_EXTRA_DP = 45;
+    /** item_app.xml: 12dp padding above and below, a 7dp gap and the 22dp name label under the tile. */
+    static final float ITEM_EXTRA_DP = 12 + 12 + 7 + 22;
     /** DockDecoration's offsets above and below the dock row. */
-    static final float DOCK_EXTRA_DP = 6 + 12;
+    static final float DOCK_EXTRA_DP = 10 + 14;
     /** Room kept under the last row rows_below_dock asks for (MainActivity places the dock with the same). */
     static final float BOTTOM_ROOM_DP = 30;
     /** Room kept above the dock for the dock title (48sp hero name plus its 40dp gap) when dock_title is on. */
@@ -302,14 +304,27 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 banner = bundledBanner(appBanners.get(pkg));
                 if (banner == null) banner = loadBanner(pm, ri);
             }
-            // The icon is only drawn (and sampled for the glow) when there is no banner, so a tile with a
-            // banner skips loading and decoding it.
-            Drawable icon = banner == null ? ri.loadIcon(pm) : null;
+            // Leanback apps (goveetv): banner, then the activity icon, then the application icon. A white
+            // placeholder is treated as missing so the tile is never a blank card.
+            Drawable icon = banner == null ? loadIcon(pm, ri) : null;
             if (card != null) {
                 fresh.add(new Entry(Entry.CARD, label, component, banner, icon, card.caption, card.accent));
             } else {
                 fresh.add(new Entry(label, component, banner, icon));
             }
+        }
+        if (GlassProfile.isAlfie(ctx)) {
+            List<Entry> keep = new ArrayList<>();
+            for (String pkg : favourites) {
+                for (Entry e : fresh) {
+                    if (e.kind == Entry.APP && pkg.equals(e.pkg)) {
+                        keep.add(e);
+                        break;
+                    }
+                }
+            }
+            fresh.clear();
+            fresh.addAll(keep);
         }
         Collections.sort(fresh, (a, b) -> {
             // The owner's own order first; tiles it does not know (new installs) follow by the rule below.
@@ -353,10 +368,20 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     private Drawable loadBanner(PackageManager pm, ResolveInfo ri) {
+        Drawable banner = null;
+        try {
+            banner = pm.getActivityBanner(new ComponentName(ri.activityInfo.packageName, ri.activityInfo.name));
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+        }
+        if (banner == null) {
+            try {
+                banner = pm.getApplicationBanner(ri.activityInfo.applicationInfo);
+            } catch (RuntimeException ignored) {
+            }
+        }
         int id = ri.activityInfo.banner;
         if (id == 0) id = ri.activityInfo.applicationInfo.banner;
-        Drawable banner = null;
-        if (id != 0) {
+        if (banner == null && id != 0) {
             try {
                 Resources resources = pm.getResourcesForApplication(ri.activityInfo.applicationInfo);
                 // Keep at least xhdpi detail rather than downsampling artwork before the focus zoom.
@@ -368,6 +393,75 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         if (banner == null) banner = ri.activityInfo.loadBanner(pm);
         // A square "banner" counts as none: the tile shows the app's icon and name instead of a blur.
         return banner != null && isBannerShaped(banner.getIntrinsicWidth(), banner.getIntrinsicHeight()) ? banner : null;
+    }
+
+    /** Activity icon, then ResolveInfo, then the application icon; a white/empty placeholder is skipped. */
+    private Drawable loadIcon(PackageManager pm, ResolveInfo ri) {
+        Drawable icon = ri.activityInfo.loadIcon(pm);
+        if (!isBlankIcon(icon)) return icon;
+        icon = ri.loadIcon(pm);
+        if (!isBlankIcon(icon)) return icon;
+        try {
+            icon = pm.getApplicationIcon(ri.activityInfo.applicationInfo);
+        } catch (RuntimeException ignored) {
+        }
+        if (!isBlankIcon(icon)) return icon;
+        GradientDrawable placeholder = new GradientDrawable();
+        placeholder.setColor(0xFF2A2A2E);
+        placeholder.setShape(GradientDrawable.RECTANGLE);
+        return placeholder;
+    }
+
+    static boolean isBlankIcon(Drawable d) {
+        if (d == null) return true;
+        int iw = d.getIntrinsicWidth(), ih = d.getIntrinsicHeight();
+        if (iw <= 1 && ih <= 1 && iw >= 0 && ih >= 0) {
+            if (d instanceof android.graphics.drawable.ColorDrawable) {
+                return isBlankColor(((android.graphics.drawable.ColorDrawable) d).getColor());
+            }
+            return iw > 0 || ih > 0;
+        }
+        int w = Math.max(1, Math.min(24, iw <= 0 ? 24 : iw));
+        int h = Math.max(1, Math.min(24, ih <= 0 ? 24 : ih));
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        try {
+            Canvas c = new Canvas(b);
+            d.setBounds(0, 0, w, h);
+            d.draw(c);
+            return isBlankPixels(b);
+        } catch (RuntimeException e) {
+            return false;
+        } finally {
+            b.recycle();
+        }
+    }
+
+    static boolean isBlankPixels(Bitmap b) {
+        int n = b.getWidth() * b.getHeight();
+        int[] px = new int[n];
+        b.getPixels(px, 0, b.getWidth(), 0, 0, b.getWidth(), b.getHeight());
+        return isBlankPixels(px);
+    }
+
+    /** White, transparent, or empty: a Leanback placeholder, not a real glyph. */
+    static boolean isBlankPixels(int[] px) {
+        if (px == null || px.length == 0) return true;
+        int visible = 0, colored = 0;
+        for (int p : px) {
+            int a = (p >>> 24) & 0xFF;
+            if (a < 16) continue;
+            visible++;
+            int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+            int max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));
+            if (max - min > 18 || max < 235) colored++;
+        }
+        // A solid white/empty rectangle is a Leanback placeholder. A white glyph on a transparent
+        // field (a light-bulb icon) still has transparent pixels, so it is kept.
+        return visible == 0 || (colored == 0 && visible == px.length);
+    }
+
+    static boolean isBlankColor(int color) {
+        return isBlankPixels(new int[]{color});
     }
 
     /**
@@ -526,7 +620,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         }
         try {
             ctx.startActivity(i);
-            if (cinematic) LastOpened.record(ctx, e.pkg);
+            LastOpened.record(ctx, e.pkg);
             if (advancedEffects && !reducedMotion && ctx instanceof Activity) {
                 ((Activity) ctx).overridePendingTransition(R.anim.app_open_enter, R.anim.app_open_exit);
             }
@@ -904,6 +998,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             final float density = v.getResources().getDisplayMetrics().density;
             raise = raiseDp(advancedEffects, lift) * density;
             elevation = (advancedEffects ? 8f : lift ? 20f : 0f) * density;
+            // Soft rest shadow so banners stay readable on the wallpaper without a shelf behind them.
+            card.setElevation(6f * density);
             if (lift) {
                 // Clipped to the card's rounded outline below.
                 sheen = new TileGlare(density);

@@ -1,0 +1,399 @@
+package com.gathin.tvhome;
+
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.database.Cursor;
+import android.media.tv.TvContract;
+import android.net.Uri;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Continue Watching for the alfie profile. Prefers Android TV Watch Next rows (Netflix/YouTube
+ * publish them). If the TV denies EPG access or the table is empty, uses apps Home actually
+ * opened ({@link LastOpened}). If that is empty too, uses installed launchable apps so the row
+ * is never missing. Never invents posters.
+ */
+final class WatchNext {
+
+    static final int WATCH_NEXT = 1, RECENT = 2, INSTALLED = 3, EMPTY = 0;
+    static final String TAG = "GlassCW";
+
+    static final String PERMISSION_EPG = "com.android.providers.tv.permission.READ_EPG_DATA";
+    static final String PERMISSION_WATCHED = "com.android.providers.tv.permission.ACCESS_WATCHED_PROGRAMS";
+    static final String PERMISSION_LISTINGS = "android.permission.READ_TV_LISTINGS";
+
+    /** Last GlassCW line, for tests. */
+    static String lastLog = "";
+
+    static final class Item {
+        final String title;
+        final String episode;
+        final String posterUri;
+        final String thumbnailUri;
+        final String intentUri;
+        final String pkg;
+        final long positionMs;
+        final long durationMs;
+        final boolean recentApp;
+
+        Item(String title, String episode, String posterUri, String intentUri, String pkg,
+             long positionMs, long durationMs, boolean recentApp) {
+            this(title, episode, posterUri, null, intentUri, pkg, positionMs, durationMs, recentApp);
+        }
+
+        Item(String title, String episode, String posterUri, String thumbnailUri, String intentUri,
+             String pkg, long positionMs, long durationMs, boolean recentApp) {
+            this.title = title == null ? "" : title;
+            this.episode = episode == null ? "" : episode;
+            this.posterUri = posterUri;
+            this.thumbnailUri = thumbnailUri;
+            this.intentUri = intentUri;
+            this.pkg = pkg;
+            this.positionMs = positionMs;
+            this.durationMs = durationMs;
+            this.recentApp = recentApp;
+        }
+
+        float progress() {
+            return durationMs > 0 ? Math.max(0f, Math.min(1f, positionMs / (float) durationMs)) : -1f;
+        }
+    }
+
+    private WatchNext() {
+    }
+
+    /** Which row to show. JVM tests need no ContentResolver. */
+    static int path(int programCount, int recentCount, int installedCount) {
+        if (programCount > 0) return WATCH_NEXT;
+        if (recentCount > 0) return RECENT;
+        if (installedCount > 0) return INSTALLED;
+        return EMPTY;
+    }
+
+    /** @deprecated tests that still pass the old canRead flag. */
+    @Deprecated
+    static int path(boolean canRead, int programCount, int recentCount) {
+        if (canRead && programCount > 0) return WATCH_NEXT;
+        if (recentCount > 0) return RECENT;
+        return EMPTY;
+    }
+
+    static boolean canRead(Context ctx) {
+        if (ctx == null) return false;
+        return granted(ctx, PERMISSION_EPG)
+                || granted(ctx, PERMISSION_WATCHED)
+                || granted(ctx, PERMISSION_LISTINGS);
+    }
+
+    static boolean granted(Context ctx, String permission) {
+        try {
+            return ctx.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    static List<Item> load(Context ctx, int max) {
+        Query q = queryPrograms(ctx, max);
+        List<Item> recent = recentItems(ctx, max);
+        List<Item> installed = installedItems(ctx, max);
+        int p = path(q.items.size(), recent.size(), installed.size());
+        List<Item> out;
+        String source;
+        if (p == WATCH_NEXT) {
+            out = q.items;
+            source = "WATCH_NEXT";
+        } else if (p == RECENT) {
+            out = recent;
+            source = "RECENT";
+        } else if (p == INSTALLED) {
+            out = installed;
+            source = "INSTALLED";
+        } else {
+            out = new ArrayList<>();
+            source = "EMPTY";
+        }
+        lastLog = "source=" + source + " n=" + out.size() + " watchNext=" + q.status;
+        try {
+            Log.i(TAG, lastLog);
+        } catch (RuntimeException ignored) {
+        }
+        return out;
+    }
+
+    static final class Query {
+        final List<Item> items = new ArrayList<>();
+        String status = "count=0";
+    }
+
+    static Query queryPrograms(Context ctx, int max) {
+        Query q = new Query();
+        if (ctx == null || max <= 0) {
+            q.status = "count=0";
+            return q;
+        }
+        Cursor c = null;
+        try {
+            c = queryWatchNext(ctx, true);
+            if (c == null) c = queryWatchNext(ctx, false);
+            if (c == null) {
+                q.status = "null";
+                return q;
+            }
+            int colPoster = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_POSTER_ART_URI);
+            int colThumb = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_THUMBNAIL_URI);
+            int colIntent = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_INTENT_URI);
+            int colPkg = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_PACKAGE_NAME);
+            int colPos = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS);
+            int colDur = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS);
+            int colTitle = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_TITLE);
+            int colEp = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_EPISODE_TITLE);
+            while (c.moveToNext() && q.items.size() < max) {
+                String title = str(c, colTitle);
+                if (title.isEmpty()) continue;
+                q.items.add(new Item(title, str(c, colEp), str(c, colPoster), str(c, colThumb),
+                        str(c, colIntent), str(c, colPkg), lng(c, colPos), lng(c, colDur), false));
+            }
+            q.status = "count=" + q.items.size();
+        } catch (SecurityException e) {
+            q.status = "SecurityException";
+        } catch (RuntimeException e) {
+            q.status = e.getClass().getSimpleName();
+        } finally {
+            if (c != null) {
+                try {
+                    c.close();
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+        return q;
+    }
+
+    static List<Item> recentItems(Context ctx, int max) {
+        List<Item> out = new ArrayList<>();
+        for (String pkg : LastOpened.recent(ctx, max)) {
+            out.add(appItem(ctx, pkg, true));
+        }
+        return out;
+    }
+
+    static List<Item> installedItems(Context ctx, int max) {
+        List<Item> out = new ArrayList<>();
+        if (ctx == null || max <= 0) return out;
+        for (String pkg : launchablePackages(ctx)) {
+            if (pkg.equals(ctx.getPackageName())) continue;
+            out.add(appItem(ctx, pkg, true));
+            if (out.size() >= max) break;
+        }
+        return out;
+    }
+
+    static List<String> launchablePackages(Context ctx) {
+        List<String> out = new ArrayList<>();
+        if (ctx == null) return out;
+        Set<String> seen = new LinkedHashSet<>();
+        PackageManager pm = ctx.getPackageManager();
+        String self = ctx.getPackageName();
+        try {
+            for (String cat : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+                List<ResolveInfo> found = pm.queryIntentActivities(
+                        new Intent(Intent.ACTION_MAIN).addCategory(cat), 0);
+                for (ResolveInfo ri : found) {
+                    if (ri.activityInfo == null || !ri.activityInfo.exported) continue;
+                    String pkg = ri.activityInfo.packageName;
+                    if (pkg == null || pkg.equals(self) || !seen.add(pkg)) continue;
+                    out.add(pkg);
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return out;
+    }
+
+    private static Item appItem(Context ctx, String pkg, boolean recentApp) {
+        String label = pkg;
+        try {
+            CharSequence name = ctx.getPackageManager().getApplicationLabel(
+                    ctx.getPackageManager().getApplicationInfo(pkg, 0));
+            if (name != null && name.length() > 0) label = name.toString();
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+        }
+        return new Item(label, "", null, null, pkg, 0, 0, recentApp);
+    }
+
+    /**
+     * First intent to try: the Watch Next deep link, scoped to the owning package so an
+     * {@code https://} URI does not open the app chooser (Disney+ vs browser).
+     */
+    static Intent openIntent(Context ctx, Item item) {
+        if (item == null) return null;
+        Intent deep = parseDeepLink(item.intentUri);
+        if (deep != null) {
+            scopeToOwner(ctx, deep, item.pkg);
+            return deep;
+        }
+        return packageLaunchIntent(ctx, item.pkg);
+    }
+
+    /** Parse an {@code intent:} URI or a bare {@code https://} Watch Next link. */
+    static Intent parseDeepLink(String uri) {
+        if (uri == null || uri.isEmpty()) return null;
+        try {
+            Intent i = Intent.parseUri(uri, Intent.URI_INTENT_SCHEME);
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                return i;
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (uri.startsWith("http://") || uri.startsWith("https://")) {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                return i;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return null;
+    }
+
+    /**
+     * Pin a deep link to the Watch Next row's package. {@code https://} links have no
+     * package, which is what surfaces the Android chooser.
+     */
+    static void scopeToOwner(Context ctx, Intent i, String pkg) {
+        if (i == null || pkg == null || pkg.isEmpty()) return;
+        String existing = i.getPackage();
+        boolean installed = ctx != null
+                && GlassProfile.installed(ctx.getPackageManager(), pkg);
+        if (installed || existing == null || existing.isEmpty()) {
+            i.setPackage(pkg);
+        }
+    }
+
+    static Intent packageLaunchIntent(Context ctx, String pkg) {
+        if (ctx == null || pkg == null || pkg.isEmpty()) return null;
+        PackageManager pm = ctx.getPackageManager();
+        Intent leanback = pm.getLeanbackLaunchIntentForPackage(pkg);
+        if (leanback != null) {
+            leanback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            return leanback;
+        }
+        Intent launch = pm.getLaunchIntentForPackage(pkg);
+        if (launch != null) launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return launch;
+    }
+
+    /**
+     * Scoped deep link, then the same URI unscoped, then the package's leanback/launch
+     * intent. Swallows {@link ActivityNotFoundException} / {@link SecurityException}.
+     */
+    static boolean tryOpen(Context ctx, Item item) {
+        if (ctx == null || item == null) return false;
+        Intent deep = parseDeepLink(item.intentUri);
+        if (deep != null) {
+            Intent scoped = new Intent(deep);
+            scopeToOwner(ctx, scoped, item.pkg);
+            if (startQuiet(ctx, scoped)) return true;
+            if (scoped.getPackage() != null) {
+                Intent unscoped = new Intent(deep);
+                unscoped.setPackage(null);
+                if (startQuiet(ctx, unscoped)) return true;
+            }
+        }
+        return startQuiet(ctx, packageLaunchIntent(ctx, item.pkg));
+    }
+
+    private static boolean startQuiet(Context ctx, Intent i) {
+        if (ctx == null || i == null) return false;
+        try {
+            ctx.startActivity(i);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    static Cursor queryWatchNext(Context ctx, boolean withThumb) {
+        if (ctx == null) return null;
+        try {
+            ArrayList<String> cols = new ArrayList<>();
+            cols.add(TvContract.WatchNextPrograms.COLUMN_TITLE);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_EPISODE_TITLE);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_POSTER_ART_URI);
+            if (withThumb) cols.add(TvContract.WatchNextPrograms.COLUMN_THUMBNAIL_URI);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_INTENT_URI);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_PACKAGE_NAME);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS);
+            cols.add(TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS);
+            return ctx.getContentResolver().query(
+                    TvContract.WatchNextPrograms.CONTENT_URI,
+                    cols.toArray(new String[0]),
+                    null, null, null);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Prefer {@code poster_art_uri}, else {@code thumbnail_uri}. */
+    static String pickArt(String poster, String thumbnail) {
+        if (usable(poster)) return poster.trim();
+        if (usable(thumbnail)) return thumbnail.trim();
+        return null;
+    }
+
+    static List<String> artCandidates(Item item) {
+        List<String> out = new ArrayList<>();
+        if (item == null) return out;
+        if (usable(item.posterUri) && !out.contains(item.posterUri.trim())) {
+            out.add(item.posterUri.trim());
+        }
+        if (usable(item.thumbnailUri) && !out.contains(item.thumbnailUri.trim())) {
+            out.add(item.thumbnailUri.trim());
+        }
+        return out;
+    }
+
+    static boolean usable(String s) {
+        return s != null && !s.trim().isEmpty();
+    }
+
+    static Uri poster(Item item) {
+        if (item == null) return null;
+        String s = pickArt(item.posterUri, item.thumbnailUri);
+        if (s == null) return null;
+        try {
+            return Uri.parse(s);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static String str(Cursor c, int i) {
+        try {
+            if (i < 0 || c.isNull(i)) return "";
+            String s = c.getString(i);
+            return s == null ? "" : s;
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    private static long lng(Cursor c, int i) {
+        try {
+            if (i < 0 || c.isNull(i)) return 0L;
+            return c.getLong(i);
+        } catch (RuntimeException e) {
+            return 0L;
+        }
+    }
+}

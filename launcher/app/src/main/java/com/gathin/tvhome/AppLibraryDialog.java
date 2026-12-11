@@ -103,7 +103,7 @@ final class AppLibraryDialog {
     private final int catalogWidth;
 
     private void stopHighlight() {
-        if (spring != null) spring.cancel();
+        if (spring != null) Springs.stop(spring);
         if (catalog != null) catalog.stopScroll();
         catalog = null;
         highlightShown = false;
@@ -119,10 +119,12 @@ final class AppLibraryDialog {
         highlight.setLayoutParams(lp);
         highlight.setTranslationY(rect.top - dp(6));
         float x = rect.left - dp(6) + scrollOffset;
-        if (!highlightShown || !animate || !animations) {
-            spring.cancel();
+        if (!highlightShown || !animate || !animations || reducedMotion) {
+            Springs.stop(spring);
             highlight.setTranslationX(x - scrollOffset);
-        } else spring.animateToFinalPosition(x);
+        } else {
+            Springs.toFinal(spring, x, false, () -> highlight.setTranslationX(x - scrollOffset));
+        }
         highlightShown = true;
         highlight.setAlpha(1f);
     }
@@ -397,8 +399,13 @@ final class AppLibraryDialog {
             @Override public float getValue(View view) { return view.getTranslationX() + scrollOffset; }
             @Override public void setValue(View view, float value) { view.setTranslationX(value - scrollOffset); }
         });
-        if (reducedMotion) Motion.reduce(spring);
-        else spring.setSpring(new SpringForce().setStiffness(260f).setDampingRatio(0.58f));
+        if (reducedMotion) {
+            spring.setSpring(new SpringForce(0f).setStiffness(Motion.REDUCED_STIFFNESS)
+                    .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
+            spring.setMinimumVisibleChange(Motion.REDUCED_MIN_CHANGE);
+        } else {
+            spring.setSpring(new SpringForce(0f).setStiffness(260f).setDampingRatio(0.58f));
+        }
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                 scrollOffset += dx;

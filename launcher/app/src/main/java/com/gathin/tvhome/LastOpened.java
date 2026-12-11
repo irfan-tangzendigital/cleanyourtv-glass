@@ -4,7 +4,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.text.format.DateUtils;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * When an app was last opened from Home, for the cinematic shelf's "Last opened" line: the launcher notes the
@@ -25,6 +29,24 @@ final class LastOpened {
     /** Milliseconds since the epoch, or 0 when Home never opened the app. */
     static long get(Context ctx, String pkg) {
         return pkg == null ? 0L : prefs(ctx).getLong(pkg, 0L);
+    }
+
+    /** Packages Home opened, newest first. */
+    static List<String> recent(Context ctx, int max) {
+        List<String> out = new ArrayList<>();
+        if (ctx == null || max <= 0) return out;
+        try {
+            Map<String, ?> all = prefs(ctx).getAll();
+            List<String> keys = new ArrayList<>();
+            for (Map.Entry<String, ?> e : all.entrySet()) {
+                if (e.getValue() instanceof Long) keys.add(e.getKey());
+            }
+            Collections.sort(keys, (a, b) -> Long.compare(get(ctx, b), get(ctx, a)));
+            int n = Math.min(max, keys.size());
+            for (int i = 0; i < n; i++) out.add(keys.get(i));
+        } catch (RuntimeException ignored) {
+        }
+        return out;
     }
 
     /**

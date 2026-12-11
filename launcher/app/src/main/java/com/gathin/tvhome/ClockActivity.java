@@ -15,14 +15,20 @@ public class ClockActivity extends Activity {
 
     private ClockScene scene;
 
+    ClockScene scene() {
+        return scene;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.dream_clock);
+        setContentView(GlassProfile.clockLayout(this));
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE);
         scene = new ClockScene(getWindow().getDecorView());
         scene.useHomeWallpaper(this);
+        scene.bindWeather(Widgets.cachedWeather(this));
+        scene.bindPrayer(this);
     }
 
     @Override

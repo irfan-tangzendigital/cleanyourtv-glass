@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.app.PendingIntent;
-import android.app.SearchManager;
 import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothClass;
@@ -75,12 +74,12 @@ import java.util.Set;
  * Control Center (config.xml home_hold_panel): the controls a held Home opens through InputKeyService, from Home or any
  * app, as Google TV's own panel did, laid out like tvOS 26's. No panel behind them: each is its own glass shape in a
  * cluster under Home's top bar. The big square is Now Playing; capsules for Wi-Fi, the audio output, the screensaver and
- * the wallpaper; circles for Search, Accessibility, Display & Sound and Settings; a line with the address, free memory
+ * the wallpaper and Aircon; circles for Search, Accessibility, Display & Sound and Settings; a line with the address, free memory
  * and free storage. Translucent and in a task of its own like {@link QuickSettingsActivity}, so the app behind keeps
  * its place and Back returns to it. It also opens from the round button in Home's top bar (control_center_button),
  * which stays lit while it is up.
  *
- * Wi-Fi switches on and off through the radio-switch helper (addons/radio-switch): this launcher targets SDK 34,
+ * Wi-Fi switches on and off through the Radio switch helper: this launcher targets SDK 34,
  * where WifiManager.setWifiEnabled is ignored, while the helper targets 28, where it still works. Without the helper
  * the tile opens the Wi-Fi settings. The audio tile lists the paired headphones and asks the helper to connect the
  * one picked; where Android refuses that, it opens the Bluetooth settings, which can.
@@ -122,7 +121,7 @@ public final class ControlCenterActivity extends Activity {
     private int glassGeneration;
     private View panel, scrim, tilesPage, audioPage;
     private LinearLayout audioRows;
-    private Tile wifiTile, audioTile, wallpaperTile, screensaverTile;
+    private Tile wifiTile, audioTile, wallpaperTile, screensaverTile, airconTile;
     private TextView status;
     private boolean closing;
 
@@ -251,14 +250,25 @@ public final class ControlCenterActivity extends Activity {
 
     /** The panel is up (between onCreate and onDestroy). */
     private static boolean shown;
+    private static ControlCenterActivity current;
 
     /**
-     * Opens the panel, or closes it when it is already up (Home held again). With liquid_glass on, InputKeyService
-     * first takes the screenshot its glass bends (ScreenGlass), which adds a few frames before it appears.
+     * Top-bar button: open the panel, or bring it forward so onNewIntent can close it. HOME-hold uses
+     * {@link #open} and never this, so a race cannot toggle it shut.
      */
     static void toggle(Context context) {
+        if (shown) {
+            start(context);
+            return;
+        }
+        open(context);
+    }
+
+    /** Open only. A HOME-hold race must not close a panel that is already up. */
+    static void open(Context context) {
+        if (shown) return;
         InputKeyService keys = InputKeyService.running;
-        if (!shown && keys != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        if (keys != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && context.getResources().getBoolean(R.bool.liquid_glass)) {
             keys.capture(() -> start(context));
         } else {
@@ -274,12 +284,19 @@ public final class ControlCenterActivity extends Activity {
         }
     }
 
+    /** Short HOME while Glass is in front: close the panel if it is up. Does not open it. */
+    static void dismissIfShown() {
+        ControlCenterActivity panel = current;
+        if (panel != null && shown) panel.close();
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         overridePendingTransition(0, 0);
         setContentView(R.layout.activity_control_center);
         density = getResources().getDisplayMetrics().density;
+        current = this;
         shown = true;
         liquidGlass = getResources().getBoolean(R.bool.liquid_glass)
                 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
@@ -310,6 +327,7 @@ public final class ControlCenterActivity extends Activity {
         audioTile = new Tile(findViewById(R.id.tileAudio), getString(R.string.cc_audio));
         wallpaperTile = new Tile(findViewById(R.id.tileWallpaper), getString(R.string.cc_wallpaper));
         screensaverTile = new Tile(findViewById(R.id.tileScreensaver), getString(R.string.cc_screensaver));
+        airconTile = new Tile(findViewById(R.id.tileAircon), getString(R.string.cc_aircon));
         wifiTile.view.setOnClickListener(v -> toggleWifi());
         wifiTile.view.setOnLongClickListener(v -> open(SystemSettings.intent(this, Settings.ACTION_WIFI_SETTINGS)));
         audioTile.view.setOnClickListener(v -> showAudioPage(true));
@@ -317,12 +335,18 @@ public final class ControlCenterActivity extends Activity {
         wallpaperTile.view.setOnClickListener(v -> sendBroadcast(
                 new Intent(MainActivity.ACTION_NEXT_WALLPAPER).setPackage(getPackageName())));
         screensaverTile.view.setOnClickListener(v -> {
-            RemoteKeys.launch(this, "screensaver");
-            finish();
+            RemoteKeys.startClock(this);
+            close();
         });
         screensaverTile.set(R.drawable.ic_cc_moon, false, getString(R.string.cc_screensaver_hint));
+        airconTile.view.setOnClickListener(v -> {
+            startActivity(new Intent(this, AirconActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            close();
+        });
+        airconTile.set(R.drawable.ic_cc_aircon, false, getString(R.string.cc_aircon_hint));
 
-        circle(R.id.btnSearch, new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH));
+        circleSearch(R.id.btnSearch);
         circle(R.id.btnAccessibility, SystemSettings.intent(this, Settings.ACTION_ACCESSIBILITY_SETTINGS));
         circle(R.id.btnDisplay, SystemSettings.intent(this, Settings.ACTION_SOUND_SETTINGS));
         circle(R.id.btnSettings, SystemSettings.intent(this, Settings.ACTION_SETTINGS));
@@ -404,6 +428,32 @@ public final class ControlCenterActivity extends Activity {
         button.setOnClickListener(v -> open(target));
     }
 
+    /** Search: Assist, then Katniss, then global / long-press / web. Toast only if every one fails. */
+    private void circleSearch(int id) {
+        ImageView button = findViewById(id);
+        FrostDrawable glass = glass(26);
+        button.setBackground(glass);
+        button.setColorFilter(WHITE);
+        button.setOnFocusChangeListener((v, focused) -> {
+            glass.setFocused(focused);
+            button.setColorFilter(focused ? DARK : WHITE);
+            lift(v, focused, 1.1f);
+        });
+        button.setOnClickListener(v -> {
+            PackageManager pm = getPackageManager();
+            boolean started = SearchLaunch.start(
+                    spec -> {
+                        try {
+                            return pm.resolveActivity(SearchLaunch.intent(spec), 0) != null;
+                        } catch (RuntimeException e) {
+                            return false;
+                        }
+                    },
+                    spec -> startActivity(SearchLaunch.intent(spec)));
+            if (!started) Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
+        });
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -459,6 +509,7 @@ public final class ControlCenterActivity extends Activity {
     protected void onDestroy() {
         announce(false);
         shown = false;
+        if (current == this) current = null;
         if (liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ScreenGlass.release(glassGeneration);
         if (a2dp != null && bluetooth != null) bluetooth.closeProfileProxy(BluetoothProfile.A2DP, a2dp);
         super.onDestroy();
@@ -478,6 +529,7 @@ public final class ControlCenterActivity extends Activity {
             else close();
             return true;
         }
+        if (keyCode == KeyEvent.KEYCODE_HOME) return true;
         return super.onKeyDown(keyCode, event);
     }
 
@@ -512,7 +564,7 @@ public final class ControlCenterActivity extends Activity {
         SpringAnimation s = new SpringAnimation(panel, property);
         s.setSpring(new SpringForce(to).setStiffness(PANEL_STIFFNESS).setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
         s.setStartValue(from);
-        s.start();
+        Springs.start(s, () -> property.setValue(panel, to));
         return s;
     }
 
@@ -627,27 +679,22 @@ public final class ControlCenterActivity extends Activity {
         if (!title.contentEquals(npTitle.getText())) npTitle.setText(title);
         if (!artist.contentEquals(npArtist.getText())) npArtist.setText(artist);
 
-        String key = title + '\n' + artist;
+        String uri = MediaSessions.artUri(meta);
+        Bitmap cover = MediaSessions.bitmapArt(meta);
+        String key = title + '\n' + artist + '\n' + (cover != null) + '\n' + (uri == null ? "" : uri);
         if (!key.equals(npArtKey)) {
             npArtKey = key;
-            Bitmap cover = MediaSessions.artwork(this, meta);
-            npArt.clearColorFilter();
             if (cover != null) {
-                npArt.setImageBitmap(cover);
-                npArt.setBackground(null);
-                npArt.setPadding(0, 0, 0, 0);
+                showCover(cover);
+            } else if (uri != null) {
+                final String forKey = key;
+                MediaSessions.decodeUriAsync(this, uri, handler, decoded -> {
+                    if (!forKey.equals(npArtKey)) return;
+                    if (decoded != null) showCover(decoded);
+                    else showAppIconArt();
+                });
             } else {
-                // No artwork: the app's icon on a dark square.
-                try {
-                    npArt.setImageDrawable(getPackageManager().getApplicationIcon(controller.getPackageName()));
-                } catch (PackageManager.NameNotFoundException e) {
-                    npArt.setImageDrawable(null);
-                }
-                GradientDrawable plate = new GradientDrawable();
-                plate.setColor(0xFF2C2C30);
-                npArt.setBackground(plate);
-                int pad = Math.round(10 * density);
-                npArt.setPadding(pad, pad, pad, pad);
+                showAppIconArt();
             }
         }
 
@@ -673,6 +720,32 @@ public final class ControlCenterActivity extends Activity {
         updateProgress();
         handler.removeCallbacks(progress);
         if (playing && !isFinishing()) handler.postDelayed(progress, PROGRESS_MS);
+    }
+
+    private void showCover(Bitmap cover) {
+        npArt.clearColorFilter();
+        npArt.setImageBitmap(cover);
+        npArt.setBackground(null);
+        npArt.setPadding(0, 0, 0, 0);
+    }
+
+    /** App icon only when the session has no track art. */
+    private void showAppIconArt() {
+        npArt.clearColorFilter();
+        try {
+            if (controller != null) {
+                npArt.setImageDrawable(getPackageManager().getApplicationIcon(controller.getPackageName()));
+            } else {
+                npArt.setImageDrawable(null);
+            }
+        } catch (PackageManager.NameNotFoundException e) {
+            npArt.setImageDrawable(null);
+        }
+        GradientDrawable plate = new GradientDrawable();
+        plate.setColor(0xFF2C2C30);
+        npArt.setBackground(plate);
+        int pad = Math.round(10 * density);
+        npArt.setPadding(pad, pad, pad, pad);
     }
 
     /**

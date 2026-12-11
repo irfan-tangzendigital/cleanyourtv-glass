@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/alfieAppsRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF05070A">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:id="@+id/alfieAppsTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/alfie_apps"
+            android:textColor="#E6FFFFFF"
+            android:textSize="28sp"
+            android:includeFontPadding="false"
+            android:fontFamily="@font/alfie_thin" />
+
+        <ScrollView
+            android:id="@+id/alfieAppsScroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="16dp"
+            android:scrollbars="none"
+            android:clipToPadding="false">
+
+            <LinearLayout
+                android:id="@+id/alfieAppsGrid"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:clipChildren="false"
+                android:clipToPadding="false" />
+        </ScrollView>
+    </LinearLayout>
+</FrameLayout>

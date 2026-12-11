@@ -19,10 +19,22 @@
     <string name="ethernet">Ethernet</string>
     <string name="offline">Offline</string>
     <string name="not_available">Not available on this TV</string>
+    <string name="wx_celsius" translatable="false">°C</string>
+    <string name="wx_loading" translatable="false">…</string>
     <string name="cant_open">Can\'t open %1$s</string>
-    <string name="date_format">EEEE  d MMMM</string>
+    <string name="date_format">EEEE  d MMMM yyyy</string>
     <!-- Date next to the clock on Home; a locale can split it over two lines with \n. -->
     <string name="date_format_home" translatable="false">EEEE, d MMMM</string>
+    <string name="date_format_alfie" translatable="false">EEE, d MMM yyyy</string>
+    <string name="alfie_now_playing" translatable="false">Now Playing</string>
+    <string name="alfie_continue" translatable="false">Continue Watching</string>
+    <string name="alfie_recent" translatable="false">Recent apps</string>
+    <string name="alfie_idle" translatable="false">Nothing playing</string>
+    <string name="alfie_allow_access" translatable="false">Allow access</string>
+    <string name="alfie_see_all" translatable="false">See All</string>
+    <string name="alfie_apps" translatable="false">All apps</string>
+    <string name="alfie_pin" translatable="false">Pin</string>
+    <string name="alfie_unpin" translatable="false">Unpin</string>
     <string name="shamsi_month_farvardin">Farvardin</string>
     <string name="shamsi_month_ordibehesht">Ordibehesht</string>
     <string name="shamsi_month_khordad">Khordad</string>
@@ -101,6 +113,7 @@
     <string name="dock_edit_pick_place">Choose the dock place for this app and press OK. Back to cancel.</string>
     <string name="reorder">Reorder apps</string>
     <string name="tile_move">Move</string>
+    <string name="tile_move_hint" translatable="false">Arrows move it, OK drops it, Back cancels.</string>
     <string name="reorder_hint">OK picks up an app, arrows move it, Back places it. Back again to finish.</string>
     <string name="reorder_not_saved">Couldn\'t save the new order</string>
     <string name="app_library">App library</string>
@@ -155,7 +168,7 @@
     <string name="now_playing_play" translatable="false">Play</string>
     <string name="now_playing_pause" translatable="false">Pause</string>
     <string name="now_playing_next" translatable="false">Next</string>
-    <string name="now_playing_position" translatable="false">Playback position. Left and right move 15 seconds.</string>
+    <string name="now_playing_position" translatable="false">Playback position. OK to scrub; then left and right move 5 seconds.</string>
     <string name="now_playing_source" translatable="false">Now playing · %1$s</string>
     <!-- Control Center (home_hold_panel, ControlCenterActivity). -->
     <string name="cc_name" translatable="false">Control Center</string>
@@ -184,4 +197,23 @@
     <string name="cc_wallpaper_none" translatable="false">None</string>
     <string name="cc_screensaver" translatable="false">Clock</string>
     <string name="cc_screensaver_hint" translatable="false">Start now</string>
+    <string name="cc_aircon" translatable="false">Aircon</string>
+    <string name="cc_aircon_hint" translatable="false">Scan</string>
+    <string name="aircon_scanning" translatable="false">Scanning…</string>
+    <string name="aircon_none" translatable="false">No units on this network</string>
+    <string name="aircon_units" translatable="false">%1$d units</string>
+    <string name="aircon_scan_again" translatable="false">Rescan</string>
+    <string name="aircon_row_offline" translatable="false">offline</string>
+    <string name="aircon_binding" translatable="false">Connecting…</string>
+    <string name="aircon_bind_fail" translatable="false">Could not bind</string>
+    <string name="aircon_offline" translatable="false">Wi-Fi is off</string>
+    <string name="aircon_power" translatable="false">Power</string>
+    <string name="aircon_on" translatable="false">On</string>
+    <string name="aircon_off" translatable="false">Off</string>
+    <string name="aircon_temp" translatable="false">Set temperature</string>
+    <string name="aircon_minus" translatable="false">−</string>
+    <string name="aircon_plus" translatable="false">+</string>
+    <string name="aircon_rename" translatable="false">Rename</string>
+    <string name="aircon_rename_save" translatable="false">Save</string>
+    <string name="aircon_not_responding" translatable="false">Not responding</string>
 </resources>

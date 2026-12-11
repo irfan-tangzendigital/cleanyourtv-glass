@@ -125,4 +125,11 @@ public class RemoteKeysTest {
         assertEquals(0, RemoteKeys.globalAction("mute", 34));
         assertEquals(0, RemoteKeys.globalAction("com.netflix.ninja", 34));
     }
+
+    @Test public void screensaverStartsGlassClockNeverSystemDream() {
+        assertEquals("com.gathin.tvhome.ClockActivity", RemoteKeys.CLOCK_ACTIVITY);
+        assertFalse(RemoteKeys.usesSystemDream());
+        assertTrue(RemoteKeys.isAction("screensaver"));
+        assertEquals(0, RemoteKeys.globalAction("screensaver", 34));
+    }
 }

@@ -19,9 +19,18 @@ import android.widget.Toast;
  */
 public final class QuickSettingsActivity extends Activity {
 
+    private static QuickSettingsActivity current;
+
+    /** Short HOME while Glass is in front: close the panel if it is up. Does not open it. */
+    static void dismissIfShown() {
+        QuickSettingsActivity panel = current;
+        if (panel != null) panel.finish();
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        current = this;
         setContentView(R.layout.activity_quick_settings);
         findViewById(R.id.scrim).setOnClickListener(v -> finish());
         LinearLayout rows = findViewById(R.id.rows);
@@ -41,6 +50,12 @@ public final class QuickSettingsActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         finish();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (current == this) current = null;
+        super.onDestroy();
     }
 
     /** Anything else taking the screen (Home, an app, a screensaver) closes the panel. */

@@ -36,6 +36,8 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final boolean bandAll;
     /** The band's own colour, which setTint returns to. */
     private final int bandColor;
+    /** dock_opacity 0: no shelf behind the dock; tiles float on the wallpaper. */
+    private final int opacity;
     /** liquid_glass: the band is a Liquid Glass pane over the backdrop; null for the flat band. */
     private Object glass;
     private Object pane;
@@ -61,7 +63,8 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         this.namesRoom = names ? 22 * density : 0;
         this.lightGlass = lightGlass;
         this.evenPadding = evenPadding;
-        bandColor = translucent ? 0x8C121014 : (Math.round(opacity * 2.55f) << 24) | 0x141416;
+        this.opacity = Math.max(0, opacity);
+        bandColor = translucent ? 0x8C121014 : (Math.round(this.opacity * 2.55f) << 24) | 0x141416;
         band.setColor(bandColor);
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(density);
@@ -73,6 +76,11 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         glassTint = argb != 0 ? (0x33 << 24) | (argb & 0xFFFFFF) : GLASS_TINT;
         if (lightGlass) return;
         band.setColor(argb != 0 ? argb : bandColor);
+    }
+
+    /** False when dock_opacity is 0: onDraw paints nothing, so there is no dark rounded shelf. */
+    boolean drawsShelf() {
+        return opacity > 0;
     }
 
     /** Draws the band as Liquid Glass from now on (Android 13 and up); it falls back to the flat band where it can't. */
@@ -101,13 +109,14 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
                                @NonNull RecyclerView.State state) {
         int pos = parent.getChildAdapterPosition(view);
         if (pos >= 0 && (singleRow || pos < dockSize)) {
-            outRect.top = (int) (6 * density);
-            outRect.bottom = (int) (12 * density);
+            outRect.top = (int) (10 * density);
+            outRect.bottom = (int) (14 * density);
         }
     }
 
     @Override
     public void onDraw(@NonNull Canvas c, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
+        if (opacity <= 0) return;
         boolean any = false;
         int cardWidth = 0;
         for (int i = 0; i < parent.getChildCount(); i++) {

@@ -425,6 +425,11 @@ final class Config {
         boolean librarySelection = res.getBoolean(R.bool.app_library_selection);
         boolean uniformTiles = res.getBoolean(R.bool.uniform_tiles);
         int background = 0xFF000000;
+        boolean wallpaperEnabled = res.getBoolean(R.bool.wallpaper);
+        int rotationMinutes = res.getInteger(R.integer.wallpaper_rotation_minutes);
+        int wallpaperDim = res.getInteger(R.integer.wallpaper_dim);
+        int dockOpacity = res.getInteger(R.integer.dock_opacity);
+        String wallpaperOrder = res.getString(R.string.wallpaper_order);
         int skyIntensity = res.getInteger(R.integer.sky_intensity);
         int[] settingsKeycodes = res.getIntArray(R.array.settings_key_keycodes);
         boolean settingsKeyPanel = res.getBoolean(R.bool.settings_key_panel);
@@ -556,6 +561,13 @@ final class Config {
             dockBandAll = bool(json, "dock_band_all", dockBandAll);
             glowStyle = string(json, "glow_style", glowStyle);
             glassStyle = string(json, "glass_style", glassStyle);
+            // A theme overlay keeps the historical defaults when it omits these keys (rotation 0, dim 0,
+            // dock 100, wallpaper on). The config.xml values above apply only when there is no overlay.
+            wallpaperEnabled = bool(json, "wallpaper", true);
+            rotationMinutes = integer(json, "wallpaper_rotation_minutes", 0, 0, 1440);
+            wallpaperDim = integer(json, "wallpaper_dim", 0, 0, 90);
+            dockOpacity = integer(json, "dock_opacity", 100, 30, 100);
+            wallpaperOrder = string(json, "wallpaper_order", WallpaperRotation.ORDER_SHUFFLE);
         }
         // A top-bar app is moved there, not copied: it leaves the grid.
         for (String entry : topBarApps) {
@@ -576,14 +588,8 @@ final class Config {
         File wallpaper = dir != null ? new File(dir, WALLPAPER_NAME) : null;
         if (wallpaper != null && !(wallpaper.isFile() && wallpaper.length() > 0)) wallpaper = null;
         // A theme can also switch the wallpaper off while the file is still there.
-        boolean wallpaperEnabled = json == null || bool(json, "wallpaper", true);
         if (!wallpaperEnabled) wallpaper = null;
-        int rotationMinutes = json == null ? 0 : integer(json, "wallpaper_rotation_minutes", 0, 0, 1440);
-        int wallpaperDim = json == null ? 0 : integer(json, "wallpaper_dim", 0, 0, 90);
-        int dockOpacity = json == null ? 100 : integer(json, "dock_opacity", 100, 30, 100);
         dockOpacity = chosenDockOpacity(choices.getInt(DOCK_OPACITY_KEY, -1), dockOpacity);
-        String wallpaperOrder = json == null ? WallpaperRotation.ORDER_SHUFFLE
-                : string(json, "wallpaper_order", WallpaperRotation.ORDER_SHUFFLE);
         // An unknown order must not silently change how an existing collection rotates.
         if (!WallpaperRotation.validOrder(wallpaperOrder)) wallpaperOrder = WallpaperRotation.ORDER_SHUFFLE;
         List<File> wallpapers = new ArrayList<>();
@@ -605,6 +611,25 @@ final class Config {
         // A festive skin comes only from a theme; config.xml has no festival.
         Festival festival = json == null ? Festival.NONE : Festival.parse(string(json, "festival", ""),
                 string(json, "festival_until", ""), string(json, "greeting", ""), string(json, "accent_color", ""));
+
+        if (GlassProfile.isAlfie(ctx)) {
+            List<String> resolved = GlassProfile.dockPackages(ctx);
+            if (!resolved.isEmpty()) dock = resolved;
+            fillDock = false;
+            columns = Math.max(1, Math.min(7, dock.size()));
+            rowsBelow = 0;
+            cinematicWhiteFocus = true;
+            homeSettings = false;
+            libraryButton = false;
+            wallpaperEnabled = false;
+            wallpaper = null;
+            wallpapers = new ArrayList<>();
+            boolean labeled = false;
+            for (String e : appLabels) {
+                if (e.startsWith("com.android.vending=")) labeled = true;
+            }
+            if (!labeled) appLabels.add("com.android.vending=Apps");
+        }
 
         return new Config(dock, fillDock, hidden, libraryApps, liveTv, liveTvAction, liveTvInputId, packageMap(launchActions), packageMap(appLabels),
                 packageMap(appBanners), panelService,
