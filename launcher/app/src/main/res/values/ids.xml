@@ -4,6 +4,10 @@
     <item name="focus_spring" type="id" />
     <item name="clockStack" type="id" />
     <item name="fanAppsTitle" type="id" />
+    <item name="fanRail" type="id" />
+    <item name="fanRailHome" type="id" />
+    <item name="fanRailApps" type="id" />
+    <item name="fanCoreSpacer" type="id" />
     <item name="jarvisBlack" type="id" />
     <item name="jarvisStill" type="id" />
     <item name="jarvisVideo" type="id" />

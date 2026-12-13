@@ -1,6 +1,7 @@
 package com.gathin.tvhome;
 
 import android.app.Activity;
+import android.view.View;
 import android.widget.FrameLayout;
 
 import org.junit.After;
@@ -41,9 +42,18 @@ public class JarvisBackdropTest {
         JarvisBackdrop j = new JarvisBackdrop(root);
         assertTrue(j.showingBlack);
         assertFalse(j.showingStill);
+        assertEquals(View.VISIBLE, root.findViewById(R.id.jarvisStill).getVisibility());
+        assertEquals(View.VISIBLE, root.findViewById(R.id.jarvisVideo).getVisibility());
+        assertEquals(0, root.indexOfChild(root.findViewById(R.id.jarvisStill)));
+        assertEquals(1, root.indexOfChild(root.findViewById(R.id.jarvisVideo)));
+        assertEquals(2, root.indexOfChild(root.findViewById(R.id.jarvisBlack)));
         j.onStart();
         assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
         assertTrue(j.showingStill);
+        assertFalse(j.showingBlack);
+        assertEquals(View.GONE, root.findViewById(R.id.jarvisBlack).getVisibility());
+        assertEquals(View.VISIBLE, root.findViewById(R.id.jarvisVideo).getVisibility());
+        assertTrue(j.videoAlpha() < 0.01f);
         assertTrue(j.lastLog.contains("skip") || j.lastLog.contains("still"));
         assertTrue(j.playerReleased());
     }

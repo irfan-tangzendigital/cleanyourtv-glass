@@ -23,7 +23,7 @@ import static org.junit.Assert.assertTrue;
 
 /** Fan HUD home: layout, labels, no MUIS, Watch Next cache cap, D-pad order. */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
-@Config(sdk = 30, qualifiers = "w1920dp-h1080dp-mdpi")
+@Config(sdk = 30, qualifiers = "w960dp-h540dp-xhdpi")
 public class FanHomeTest {
 
     @Before
@@ -47,15 +47,33 @@ public class FanHomeTest {
         Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
         MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        org.robolectric.Shadows.shadowOf(a.getMainLooper()).idle();
+        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1920, 1080);
+        org.robolectric.Shadows.shadowOf(a.getMainLooper()).idle();
+        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1920, 1080);
         assertTrue(GlassProfile.isFan(a));
         assertFalse(GlassProfile.isAlfie(a));
         assertEquals(View.GONE, a.findViewById(R.id.alfieBackdrop).getVisibility());
+        assertEquals(View.GONE, a.findViewById(R.id.sky).getVisibility());
         assertEquals(View.GONE, a.findViewById(R.id.greeting).getVisibility());
         assertEquals(View.GONE, a.findViewById(R.id.widgetRow).getVisibility());
         assertEquals(View.GONE, a.findViewById(R.id.gridWrap).getVisibility());
+        assertEquals(View.GONE, a.findViewById(R.id.topButtons).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieColumn).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieDock).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieContinue).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.fanRail).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailHome).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.btnControlCenter).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailApps).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.btnSettings).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.jarvisStill).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.jarvisVideo).getVisibility());
         assertNull(a.findViewById(R.id.widgetRow).findViewById(R.id.ptCard));
         TextView apps = a.findViewById(R.id.fanAppsTitle);
         assertNotNull(apps);
@@ -66,6 +84,16 @@ public class FanHomeTest {
         View continueRow = a.findViewById(R.id.alfieContinue);
         View dockScroll = a.findViewById(R.id.alfieDockScroll);
         assertTrue("continue must sit above the dock", continueRow.getTop() <= dockScroll.getTop());
+        View weather = a.findViewById(R.id.alfieWeather);
+        View np = a.findViewById(R.id.npBlockAlfie);
+        assertTrue("weather clipped w=" + weather.getWidth() + " r=" + weather.getRight()
+                        + " vis=" + weather.getVisibility()
+                        + " col=" + a.findViewById(R.id.alfieColumn).getWidth(),
+                weather.getRight() <= 1920 && weather.getWidth() > 40);
+        assertTrue("now playing clipped", np.getRight() <= 1920 && np.getWidth() > 40);
+        assertTrue("weather still inside leftBlock",
+                weather.getParent() != a.findViewById(R.id.leftBlock)
+                        && a.findViewById(R.id.alfieColumn).getParent() != a.findViewById(R.id.leftBlock));
         assertNotNull(a.findViewById(R.id.btnInputs));
         assertNotNull(a.findViewById(R.id.btnSettings));
         assertNotNull(a.jarvis);

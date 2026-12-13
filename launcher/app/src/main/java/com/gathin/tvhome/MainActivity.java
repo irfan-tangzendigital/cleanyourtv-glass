@@ -647,7 +647,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     cfg.dockEvenPadding, singleRow, cfg.dockBandAll);
             grid.addItemDecoration(dockDecoration);
         }
-        if (getResources().getBoolean(R.bool.liquid_glass) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (getResources().getBoolean(R.bool.liquid_glass) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && !GlassProfile.isFan(this)) {
             LiquidGlass glass = new LiquidGlass(root, findViewById(R.id.homeContent));
             liquidGlass = glass;
             if (dockDecoration != null) {
@@ -696,6 +697,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 }
             }
         } else if (GlassProfile.isFan(this)) {
+            getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            root.setBackgroundColor(Color.TRANSPARENT);
             FanHome.apply(this, root, nowPlaying);
             if (checkSelfPermission(WatchNext.PERMISSION_LISTINGS) != PackageManager.PERMISSION_GRANTED) {
                 try {
@@ -1165,7 +1168,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (showStats) startStats();
         sky.update();
         wallpaperPlayer.start();
-        if (jarvis != null) jarvis.onResume();
+        if (jarvis != null) {
+            FanHome.hideOpaqueLayers(root);
+            jarvis.onResume();
+        }
         if (widgets != null) widgets.setHomeVisible(true);
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && diya != null) {
@@ -1933,6 +1939,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     private void applySideInsets() {
         View content = findViewById(R.id.homeContent);
+        if (GlassProfile.isFan(this)) {
+            float dp = getResources().getDisplayMetrics().density;
+            int start = Math.round(FanHome.CONTENT_START_DP * dp);
+            int end = Math.round(FanHome.CONTENT_END_DP * dp);
+            int top = Math.round(FanHome.CONTENT_TOP_DP * dp);
+            if (content.getPaddingStart() != start || content.getPaddingEnd() != end
+                    || content.getPaddingTop() != top) {
+                content.setPaddingRelative(start, top, end, content.getPaddingBottom());
+            }
+            return;
+        }
         if (GlassProfile.hudHome(this)) {
             int pad = Math.round(AlfieHome.PAD_DP * getResources().getDisplayMetrics().density);
             if (content.getPaddingStart() != pad || content.getPaddingEnd() != pad
@@ -2551,6 +2568,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /** The first top-bar button after Inputs that is shown, in bar order (top_bar_apps, the network pill, ...); Settings is always there. */
     private View firstTopButton() {
+        if (GlassProfile.isFan(this)) {
+            View home = findViewById(R.id.fanRailHome);
+            if (home != null) return home;
+            View cc = findViewById(R.id.btnControlCenter);
+            if (cc != null && cc.getVisibility() == View.VISIBLE) return cc;
+        }
         ViewGroup bar = findViewById(R.id.topButtons);
         for (int i = 0; i < bar.getChildCount(); i++) {
             View button = bar.getChildAt(i);

@@ -114,6 +114,7 @@
         android:banner="@drawable/banner"
         android:theme="@style/Theme.TvHome"
         android:allowBackup="false"
+        android:hardwareAccelerated="true"
         android:localeConfig="@xml/locales_config">
 
         <activity
@@ -123,6 +124,7 @@
             android:stateNotNeeded="true"
             android:excludeFromRecents="true"
             android:clearTaskOnLaunch="true"
+            android:hardwareAccelerated="true"
             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|uiMode"
             android:screenOrientation="landscape">
             <intent-filter>

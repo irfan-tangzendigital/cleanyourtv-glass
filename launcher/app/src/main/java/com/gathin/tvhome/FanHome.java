@@ -9,13 +9,15 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 import android.widget.TextClock;
 import android.widget.TextView;
 
 /**
- * Fan profile ({@code glass_profile=fan}): Stark Tower cyan HUD over Jarvis video.
- * Default and Alfie TVs never call this.
+ * Fan profile ({@code glass_profile=fan}): Stark Tower cyan HUD over Jarvis video,
+ * laid out for 960×540 dp (1920×1080 @ 320 dpi). Default and Alfie TVs never call this.
  */
 final class FanHome {
 
@@ -31,10 +33,20 @@ final class FanHome {
     static final int DOCK_GLOW_STROKE = 0xFF66E8FF;
     static final int CYAN = 0xFF5CE1FF;
     static final int WHITE = 0xFFFFFFFF;
-    static final float CLOCK_SP = 56f;
-    static final float DATE_SP = 14f;
-    static final float HEADING_SP = 16f;
-    static final int NP_WIDTH_DP = 340;
+    static final float CLOCK_SP = 34f;
+    static final float DATE_SP = 11f;
+    static final float HEADING_SP = 14f;
+    static final int WEATHER_WIDTH_DP = 200;
+    static final int NP_WIDTH_DP = 210;
+    static final int RAIL_W_DP = 44;
+    static final int RAIL_X_DP = 14;
+    static final int CONTENT_START_DP = 90;
+    static final int CONTENT_END_DP = 22;
+    static final int CONTENT_TOP_DP = 20;
+    /** Open Arc Reactor band ends here; Continue Watching starts below. */
+    static final int CORE_TOP_DP = 256;
+    static final int CONTINUE_POSTER_H_DP = 72;
+    static final int CONTINUE_CARD_W_DP = 128;
 
     private FanHome() {
     }
@@ -46,18 +58,17 @@ final class FanHome {
     static void apply(Activity activity, View root, NowPlaying nowPlaying) {
         if (activity == null || root == null) return;
         try {
-            View backdrop = root.findViewById(R.id.alfieBackdrop);
-            if (backdrop != null) backdrop.setVisibility(View.GONE);
-            View sky = root.findViewById(R.id.sky);
-            if (sky != null) sky.setVisibility(View.GONE);
-            View ambient = root.findViewById(R.id.ambient);
-            if (ambient != null) ambient.setVisibility(View.GONE);
-            int pad = Math.round(AlfieHome.PAD_DP * activity.getResources().getDisplayMetrics().density);
+            hideOpaqueLayers(root);
+            float dp = activity.getResources().getDisplayMetrics().density;
             View content = root.findViewById(R.id.homeContent);
             if (content != null) {
-                content.setPaddingRelative(pad, pad, pad, content.getPaddingBottom());
+                content.setBackgroundColor(Color.TRANSPARENT);
+                content.setPaddingRelative(Math.round(CONTENT_START_DP * dp),
+                        Math.round(CONTENT_TOP_DP * dp),
+                        Math.round(CONTENT_END_DP * dp),
+                        content.getPaddingBottom());
             }
-            layoutTopRow(root, activity);
+            layoutTopRow(root, activity, dp);
             TextClock clock = root.findViewById(R.id.clock);
             if (clock != null) {
                 clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, CLOCK_SP);
@@ -108,18 +119,50 @@ final class FanHome {
                     tintSeeker(np);
                 }
             }
-            styleTopButtons(root);
-            reorderRows(root, activity);
+            buildRail(root, activity, dp);
+            reorderRows(root, activity, dp);
             View dock = root.findViewById(R.id.alfieDock);
             if (dock instanceof ViewGroup) AlfieHome.bindDock((ViewGroup) dock, activity, true);
             View continueRow = root.findViewById(R.id.alfieContinue);
             if (continueRow instanceof ViewGroup) {
                 AlfieHome.bindContinue((ViewGroup) continueRow, activity);
+                compactContinue((ViewGroup) continueRow, dp);
                 paintHeading(continueRow.findViewById(R.id.alfieContinueTitle), true);
             }
             wireFanFocus(root);
         } catch (RuntimeException ignored) {
         }
+    }
+
+    static void hideOpaqueLayers(View root) {
+        if (root == null) return;
+        root.setBackgroundColor(Color.TRANSPARENT);
+        View sky = root.findViewById(R.id.sky);
+        if (sky instanceof SkyView) ((SkyView) sky).setIntensity(0);
+        if (sky != null) sky.setVisibility(View.GONE);
+        View backdrop = root.findViewById(R.id.alfieBackdrop);
+        if (backdrop != null) backdrop.setVisibility(View.GONE);
+        View ambient = root.findViewById(R.id.ambient);
+        if (ambient != null) {
+            ambient.setAlpha(0f);
+            ambient.setVisibility(View.GONE);
+        }
+        View heroArt = root.findViewById(R.id.heroArt);
+        if (heroArt != null) {
+            heroArt.setAlpha(0f);
+            heroArt.setVisibility(View.GONE);
+        }
+        View scrim = root.findViewById(R.id.heroScrim);
+        if (scrim != null) scrim.setVisibility(View.GONE);
+        View glass = root.findViewById(R.id.glass);
+        if (glass != null) {
+            glass.setAlpha(0f);
+            glass.setVisibility(View.GONE);
+        }
+        View content = root.findViewById(R.id.homeContent);
+        if (content != null) content.setBackgroundColor(Color.TRANSPARENT);
+        View still = root.findViewById(R.id.jarvisStill);
+        if (still != null) still.setVisibility(View.VISIBLE);
     }
 
     static void applyGlass(View card, boolean focused) {
@@ -180,6 +223,16 @@ final class FanHome {
         return AlfieHome.focusDockFromContinue(root);
     }
 
+    static boolean inRail(View focus) {
+        View cur = focus;
+        for (int i = 0; i < 6 && cur != null; i++) {
+            if (cur.getId() == R.id.fanRail) return true;
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        return false;
+    }
+
     /**
      * Continue Watching sits above the dock on fan: DOWN from continue lands on the
      * dock, UP from the dock returns to continue. Compact NP handling is shared.
@@ -193,12 +246,37 @@ final class FanHome {
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         boolean up = event.getAction() == KeyEvent.ACTION_UP;
         if (!down && !up) return false;
+        if (inRail(focus)) {
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (down) {
+                    View clock = root.findViewById(R.id.clockStack);
+                    View np = root.findViewById(R.id.npBlockAlfie);
+                    if (clock == null || !clock.requestFocus()) {
+                        if (np != null) np.requestFocus();
+                    }
+                }
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) return true;
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (down) {
+                    if (!AlfieHome.focusContinueFromDock(root)) AlfieHome.focusDockFromContinue(root);
+                }
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_UP) return true;
+            return false;
+        }
         if (AlfieHome.inDock(focus)) {
             if (code == KeyEvent.KEYCODE_DPAD_UP) {
                 if (down) AlfieHome.focusContinueFromDock(root);
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_DOWN) return true;
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && isFirstVisible(root.findViewById(R.id.alfieDock), focus)) {
+                if (down) focusRail(root);
+                return true;
+            }
             return false;
         }
         if (AlfieHome.inContinue(focus)) {
@@ -209,15 +287,20 @@ final class FanHome {
             if (code == KeyEvent.KEYCODE_DPAD_UP) {
                 if (down) {
                     View np = root.findViewById(R.id.npBlockAlfie);
-                    if (np == null || !np.requestFocus()) {
-                        View settings = root.findViewById(R.id.btnSettings);
-                        if (settings != null) settings.requestFocus();
-                    }
+                    if (np == null || !np.requestFocus()) focusRail(root);
                 }
                 return true;
             }
-            if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (down) AlfieHome.moveContinue(focus, code == KeyEvent.KEYCODE_DPAD_RIGHT);
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (isFirstVisible(root.findViewById(R.id.alfieContinueTrack), focus)) {
+                    if (down) focusRail(root);
+                    return true;
+                }
+                if (down) AlfieHome.moveContinue(focus, false);
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (down) AlfieHome.moveContinue(focus, true);
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
@@ -228,71 +311,233 @@ final class FanHome {
         return false;
     }
 
-    private static void layoutTopRow(View root, Activity activity) {
-        float dp = activity.getResources().getDisplayMetrics().density;
+    private static void layoutTopRow(View root, Activity activity, float dp) {
         View left = root.findViewById(R.id.leftBlock);
         if (left instanceof LinearLayout) {
             LinearLayout block = (LinearLayout) left;
-            block.setOrientation(LinearLayout.HORIZONTAL);
-            block.setGravity(Gravity.CENTER_VERTICAL);
-            if (left.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-                ((ViewGroup.MarginLayoutParams) left.getLayoutParams()).topMargin = 0;
+            block.setOrientation(LinearLayout.VERTICAL);
+            block.setGravity(Gravity.START | Gravity.TOP);
+            ViewGroup.LayoutParams lp = block.getLayoutParams();
+            if (lp != null) lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            if (lp instanceof RelativeLayout.LayoutParams) {
+                RelativeLayout.LayoutParams rp = (RelativeLayout.LayoutParams) lp;
+                rp.addRule(RelativeLayout.ALIGN_PARENT_START);
+                rp.removeRule(RelativeLayout.START_OF);
+                rp.removeRule(RelativeLayout.LEFT_OF);
+                rp.removeRule(RelativeLayout.END_OF);
+                rp.topMargin = 0;
             }
+            if (lp != null) block.setLayoutParams(lp);
             for (int i = 0; i < block.getChildCount(); i++) {
                 View child = block.getChildAt(i);
                 int id = child.getId();
-                if (id != R.id.clockStack && id != R.id.alfieColumn && id != R.id.greeting) {
+                if (id != R.id.clockStack && id != R.id.greeting) {
                     child.setVisibility(View.GONE);
                 }
             }
         }
         View clockStack = root.findViewById(R.id.clockStack);
         if (clockStack != null) {
-            int p = Math.round(12 * dp);
-            clockStack.setPadding(p, Math.round(8 * dp), p, Math.round(8 * dp));
+            int p = Math.round(8 * dp);
+            clockStack.setPadding(p, Math.round(4 * dp), p, Math.round(4 * dp));
             applyGlass(clockStack, false);
+            ViewGroup.LayoutParams clp = clockStack.getLayoutParams();
+            if (clp != null) {
+                clp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                clockStack.setLayoutParams(clp);
+            }
         }
         View column = root.findViewById(R.id.alfieColumn);
-        if (column instanceof LinearLayout) {
+        View header = left == null ? null : (View) left.getParent();
+        if (column instanceof LinearLayout && header instanceof RelativeLayout) {
             LinearLayout col = (LinearLayout) column;
+            if (col.getParent() != header) {
+                if (col.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) col.getParent()).removeView(col);
+                }
+                RelativeLayout.LayoutParams rp = new RelativeLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rp.addRule(RelativeLayout.ALIGN_PARENT_END);
+                rp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+                ((RelativeLayout) header).addView(col, rp);
+            } else if (col.getLayoutParams() instanceof RelativeLayout.LayoutParams) {
+                RelativeLayout.LayoutParams rp = (RelativeLayout.LayoutParams) col.getLayoutParams();
+                rp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                rp.addRule(RelativeLayout.ALIGN_PARENT_END);
+                rp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+                col.setLayoutParams(rp);
+            }
             col.setOrientation(LinearLayout.HORIZONTAL);
             col.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-            ViewGroup.LayoutParams lp = col.getLayoutParams();
-            if (lp != null) {
-                lp.width = 0;
-                if (lp instanceof LinearLayout.LayoutParams) {
-                    ((LinearLayout.LayoutParams) lp).weight = 1f;
-                    ((LinearLayout.LayoutParams) lp).setMarginStart(Math.round(16 * dp));
-                }
-                col.setLayoutParams(lp);
-            }
+            col.setVisibility(View.VISIBLE);
             View weather = col.findViewById(R.id.alfieWeather);
             if (weather != null) {
                 ViewGroup.LayoutParams wlp = weather.getLayoutParams();
-                if (wlp != null) {
-                    wlp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                    weather.setLayoutParams(wlp);
+                if (wlp == null) {
+                    wlp = new LinearLayout.LayoutParams(Math.round(WEATHER_WIDTH_DP * dp),
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                } else {
+                    wlp.width = Math.round(WEATHER_WIDTH_DP * dp);
                 }
                 if (wlp instanceof ViewGroup.MarginLayoutParams) {
                     ((ViewGroup.MarginLayoutParams) wlp).setMarginEnd(Math.round(10 * dp));
+                    ((ViewGroup.MarginLayoutParams) wlp).topMargin = 0;
                 }
+                weather.setLayoutParams(wlp);
             }
             View npSlot = col.findViewById(R.id.alfieNowPlaying);
             if (npSlot != null) {
                 ViewGroup.LayoutParams nlp = npSlot.getLayoutParams();
-                if (nlp != null) {
+                if (nlp == null) {
+                    nlp = new LinearLayout.LayoutParams(Math.round(NP_WIDTH_DP * dp),
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                } else {
                     nlp.width = Math.round(NP_WIDTH_DP * dp);
-                    npSlot.setLayoutParams(nlp);
                 }
+                if (nlp instanceof ViewGroup.MarginLayoutParams) {
+                    ((ViewGroup.MarginLayoutParams) nlp).topMargin = 0;
+                }
+                npSlot.setLayoutParams(nlp);
             }
+        }
+        View topButtons = root.findViewById(R.id.topButtons);
+        if (topButtons != null) topButtons.setVisibility(View.GONE);
+        View caption = root.findViewById(R.id.topButtonCaption);
+        if (caption != null) caption.setVisibility(View.GONE);
+    }
+
+    private static void buildRail(View root, Activity activity, float dp) {
+        if (!(root instanceof FrameLayout)) return;
+        FrameLayout host = (FrameLayout) root;
+        LinearLayout rail = root.findViewById(R.id.fanRail);
+        if (rail == null) {
+            rail = new LinearLayout(activity);
+            rail.setId(R.id.fanRail);
+            rail.setOrientation(LinearLayout.VERTICAL);
+            rail.setGravity(Gravity.CENTER_HORIZONTAL);
+            int pad = Math.round(4 * dp);
+            rail.setPadding(pad, pad, pad, pad);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    Math.round(RAIL_W_DP * dp), ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.START | Gravity.CENTER_VERTICAL);
+            lp.setMarginStart(Math.round(RAIL_X_DP * dp));
+            host.addView(rail, lp);
+        }
+        applyGlass(rail, false);
+        rail.setVisibility(View.VISIBLE);
+        if (rail.findViewById(R.id.fanRailHome) == null) {
+            TextView home = railButton(activity, R.id.fanRailHome, R.drawable.ic_home_settings, "Home", dp);
+            home.setOnClickListener(v -> {
+                View clock = root.findViewById(R.id.clockStack);
+                if (clock != null) clock.requestFocus();
+            });
+            View inputs = root.findViewById(R.id.btnInputs);
+            home.setOnLongClickListener(v -> {
+                if (inputs != null) {
+                    inputs.performClick();
+                    return true;
+                }
+                return false;
+            });
+            rail.addView(home);
+        }
+        adoptIntoRail(rail, root.findViewById(R.id.btnControlCenter),
+                R.drawable.ic_control_center, dp);
+        if (rail.findViewById(R.id.fanRailApps) == null) {
+            TextView apps = railButton(activity, R.id.fanRailApps, R.drawable.ic_apps, "Apps", dp);
+            apps.setOnClickListener(v -> {
+                ViewGroup dock = root.findViewById(R.id.alfieDock);
+                if (dock != null && dock.getChildCount() > 0) {
+                    View last = dock.getChildAt(dock.getChildCount() - 1);
+                    if (last != null) {
+                        last.requestFocus();
+                        last.performClick();
+                    }
+                }
+            });
+            rail.addView(apps);
+        }
+        adoptIntoRail(rail, root.findViewById(R.id.btnSettings),
+                R.drawable.ic_settings, dp);
+        View wifi = root.findViewById(R.id.btnWifi);
+        if (wifi != null) wifi.setVisibility(View.GONE);
+        View reorder = root.findViewById(R.id.btnReorder);
+        if (reorder != null) reorder.setVisibility(View.GONE);
+        View library = root.findViewById(R.id.btnLibraryTop);
+        if (library != null) library.setVisibility(View.GONE);
+        View inputs = root.findViewById(R.id.btnInputs);
+        if (inputs != null && inputs.getParent() != rail) inputs.setVisibility(View.GONE);
+        for (int i = 0; i < rail.getChildCount(); i++) {
+            View b = rail.getChildAt(i);
+            b.setOnFocusChangeListener((view, focused) -> topButtonFocus(view, focused));
         }
     }
 
-    private static void reorderRows(View root, Activity activity) {
+    private static void adoptIntoRail(LinearLayout rail, View button, int icon, float dp) {
+        if (button == null || button.getParent() == rail) {
+            if (button != null) {
+                button.setVisibility(View.VISIBLE);
+                styleRailButton(button, icon, dp);
+            }
+            return;
+        }
+        if (button.getParent() instanceof ViewGroup) {
+            ((ViewGroup) button.getParent()).removeView(button);
+        }
+        button.setVisibility(View.VISIBLE);
+        styleRailButton(button, icon, dp);
+        rail.addView(button);
+    }
+
+    private static TextView railButton(Activity activity, int id, int icon, String label, float dp) {
+        TextView tv = new TextView(activity);
+        tv.setId(id);
+        tv.setContentDescription(label);
+        styleRailButton(tv, icon, dp);
+        return tv;
+    }
+
+    private static void styleRailButton(View b, int icon, float dp) {
+        int side = Math.round(36 * dp);
+        ViewGroup.LayoutParams lp = new LinearLayout.LayoutParams(side, side);
+        if (lp instanceof LinearLayout.LayoutParams) {
+            ((LinearLayout.LayoutParams) lp).topMargin = Math.round(4 * dp);
+            ((LinearLayout.LayoutParams) lp).bottomMargin = Math.round(4 * dp);
+            ((LinearLayout.LayoutParams) lp).gravity = Gravity.CENTER_HORIZONTAL;
+        }
+        b.setLayoutParams(lp);
+        int p = Math.round(6 * dp);
+        b.setPadding(p, p, p, p);
+        b.setFocusable(true);
+        b.setFocusableInTouchMode(true);
+        b.setClickable(true);
+        b.setBackgroundColor(Color.TRANSPARENT);
+        if (b instanceof TextView) {
+            TextView tv = (TextView) b;
+            tv.setText("");
+            tv.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+            tv.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(WHITE));
+            tv.setGravity(Gravity.CENTER);
+        }
+    }
+
+    private static void reorderRows(View root, Activity activity, float dp) {
         ViewGroup content = root.findViewById(R.id.homeContent);
         View dockScroll = root.findViewById(R.id.alfieDockScroll);
         View continueRow = root.findViewById(R.id.alfieContinue);
         if (content == null || dockScroll == null || continueRow == null) return;
+        View found = root.findViewById(R.id.fanCoreSpacer);
+        if (found == null) {
+            found = new View(activity);
+            found.setId(R.id.fanCoreSpacer);
+            found.setBackgroundColor(Color.TRANSPARENT);
+            found.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            content.addView(found, 1);
+        }
+        final View spacer = found;
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        spacer.setLayoutParams(slp);
         int dockAt = content.indexOfChild(dockScroll);
         int continueAt = content.indexOfChild(continueRow);
         if (dockAt >= 0 && continueAt > dockAt) {
@@ -307,10 +552,38 @@ final class FanHome {
             int dockNow = content.indexOfChild(dockScroll);
             content.addView(apps, Math.max(0, dockNow));
         }
-        if (dockScroll != null) dockScroll.setVisibility(View.VISIBLE);
+        dockScroll.setVisibility(View.VISIBLE);
         View dock = root.findViewById(R.id.alfieDock);
         if (dock != null) dock.setVisibility(View.VISIBLE);
         continueRow.setVisibility(View.VISIBLE);
+        if (continueRow.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ((ViewGroup.MarginLayoutParams) continueRow.getLayoutParams()).topMargin = 0;
+        }
+    }
+
+
+    private static void compactContinue(ViewGroup row, float dp) {
+        ViewGroup track = row.findViewById(R.id.alfieContinueTrack);
+        if (track == null) return;
+        int cardW = Math.round(CONTINUE_CARD_W_DP * dp);
+        int posterH = Math.round(CONTINUE_POSTER_H_DP * dp);
+        for (int i = 0; i < track.getChildCount(); i++) {
+            View card = track.getChildAt(i);
+            if (card == null) continue;
+            ViewGroup.LayoutParams lp = card.getLayoutParams();
+            if (lp != null) {
+                lp.width = cardW;
+                card.setLayoutParams(lp);
+            }
+            View poster = card.findViewById(R.id.alfieItemPoster);
+            if (poster != null) {
+                ViewGroup.LayoutParams pp = poster.getLayoutParams();
+                if (pp != null) {
+                    pp.height = posterH;
+                    poster.setLayoutParams(pp);
+                }
+            }
+        }
     }
 
     private static void paintHeading(TextView title, boolean cyanAccent) {
@@ -324,28 +597,31 @@ final class FanHome {
         }
     }
 
-    private static void styleTopButtons(View root) {
-        AlfieHome.styleTopButtons(root);
-        View group = root.findViewById(R.id.topButtons);
-        if (!(group instanceof ViewGroup)) return;
-        ViewGroup buttons = (ViewGroup) group;
-        for (int i = 0; i < buttons.getChildCount(); i++) {
-            View b = buttons.getChildAt(i);
-            b.setNextFocusDownId(R.id.npBlockAlfie);
-        }
-    }
-
     private static void wireFanFocus(View root) {
         View np = root.findViewById(R.id.npBlockAlfie);
+        View clock = root.findViewById(R.id.clockStack);
         ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
         ViewGroup dock = root.findViewById(R.id.alfieDock);
+        ViewGroup rail = root.findViewById(R.id.fanRail);
         View firstContinue = firstVisible(track);
         View firstDock = firstVisible(dock);
+        int railId = rail != null ? idOf(rail.getChildAt(0)) : View.NO_ID;
+        if (clock != null && railId != View.NO_ID) clock.setNextFocusLeftId(railId);
+        if (np != null && railId != View.NO_ID) np.setNextFocusLeftId(railId);
+        if (rail != null) {
+            int right = clock != null ? idOf(clock) : (np != null ? idOf(np) : View.NO_ID);
+            for (int i = 0; i < rail.getChildCount(); i++) {
+                View b = rail.getChildAt(i);
+                if (right != View.NO_ID) b.setNextFocusRightId(right);
+                if (firstContinue != null) b.setNextFocusDownId(idOf(firstContinue));
+            }
+        }
         if (np != null && firstContinue != null) {
             int cId = idOf(firstContinue);
             np.setNextFocusDownId(cId);
             View ribbon = np.findViewById(R.id.npRibbon);
             if (ribbon != null) ribbon.setNextFocusDownId(cId);
+            if (railId != View.NO_ID) np.setNextFocusUpId(railId);
         }
         if (firstContinue != null && firstDock != null) {
             int dId = idOf(firstDock);
@@ -356,13 +632,17 @@ final class FanHome {
                     if (card != null) {
                         card.setNextFocusDownId(dId);
                         if (np != null) card.setNextFocusUpId(idOf(np));
+                        if (i == 0 && railId != View.NO_ID) card.setNextFocusLeftId(railId);
                     }
                 }
             }
             if (dock != null) {
                 for (int i = 0; i < dock.getChildCount(); i++) {
                     View tile = dock.getChildAt(i);
-                    if (tile != null) tile.setNextFocusUpId(cId);
+                    if (tile != null) {
+                        tile.setNextFocusUpId(cId);
+                        if (i == 0 && railId != View.NO_ID) tile.setNextFocusLeftId(railId);
+                    }
                 }
             }
         }
@@ -381,6 +661,28 @@ final class FanHome {
     static void tintProgress(View bar) {
         if (bar == null) return;
         bar.setBackgroundColor(CYAN);
+    }
+
+    private static boolean focusRail(View root) {
+        ViewGroup rail = root.findViewById(R.id.fanRail);
+        if (rail == null) return false;
+        for (int i = 0; i < rail.getChildCount(); i++) {
+            View b = rail.getChildAt(i);
+            if (b != null && b.getVisibility() == View.VISIBLE && b.requestFocus()) return true;
+        }
+        return false;
+    }
+
+    private static boolean isFirstVisible(ViewGroup group, View focus) {
+        View first = firstVisible(group);
+        if (first == null || focus == null) return false;
+        View cur = focus;
+        for (int i = 0; i < 6 && cur != null; i++) {
+            if (cur == first) return true;
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        return false;
     }
 
     private static View firstVisible(ViewGroup group) {

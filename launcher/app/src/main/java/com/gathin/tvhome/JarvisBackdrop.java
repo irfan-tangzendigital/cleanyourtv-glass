@@ -3,6 +3,8 @@ package com.gathin.tvhome;
 import android.content.Context;
 import android.graphics.SurfaceTexture;
 import android.media.MediaPlayer;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.Surface;
 import android.view.TextureView;
@@ -12,14 +14,18 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 /**
- * Fan-only Jarvis video wallpaper. Cold start: pure black, play muted startup once,
+ * Fan-only Jarvis video wallpaper. Cold start: pure black overlay, play muted startup once,
  * then loop the ambient bed. Warm return: static frame immediately, then the loop.
  * Pause/stop always release the decoder. Default and Alfie never construct this.
+ *
+ * TextureView stays {@link View#VISIBLE} (alpha 0 until the first decoded frame) so Android
+ * attaches a SurfaceTexture. The still PNG is always underneath as the fallback.
  */
 final class JarvisBackdrop {
 
     static final int BLACK = 0xFF000000;
     static final String TAG = "JarvisBg";
+    static final long BLACK_TIMEOUT_MS = 2500L;
 
     /** First launch in this process still owes the 5s startup. Tests reset this. */
     static boolean processCold = true;
@@ -27,6 +33,7 @@ final class JarvisBackdrop {
     static boolean skipCodec;
 
     private final Context ctx;
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private final View black;
     private final ImageView still;
     private final TextureView video;
@@ -37,28 +44,33 @@ final class JarvisBackdrop {
     private boolean pendingLoop;
     private boolean released = true;
     private boolean startupQueued;
+    private boolean rendered;
 
     String lastLog = "";
     int playingRaw;
     boolean showingStill;
     boolean showingBlack = true;
 
+    private final Runnable blackTimeout = () -> {
+        if (showingBlack) {
+            log("timeout-fallback");
+            showStill();
+        }
+    };
+
     JarvisBackdrop(FrameLayout root) {
         ctx = root.getContext();
-        black = new View(ctx);
-        black.setId(R.id.jarvisBlack);
-        black.setBackgroundColor(BLACK);
-        black.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         still = new ImageView(ctx);
         still.setId(R.id.jarvisStill);
         still.setScaleType(ImageView.ScaleType.CENTER_CROP);
         still.setImageResource(R.drawable.jarvis_bg_clean);
-        still.setVisibility(View.GONE);
+        still.setVisibility(View.VISIBLE);
         still.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         video = new TextureView(ctx);
         video.setId(R.id.jarvisVideo);
-        video.setOpaque(true);
-        video.setVisibility(View.INVISIBLE);
+        video.setOpaque(false);
+        video.setAlpha(0f);
+        video.setVisibility(View.VISIBLE);
         video.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         video.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
@@ -79,13 +91,19 @@ final class JarvisBackdrop {
 
             @Override
             public void onSurfaceTextureUpdated(SurfaceTexture texture) {
+                if (player != null && !released && !rendered) onRendered();
             }
         });
+        black = new View(ctx);
+        black.setId(R.id.jarvisBlack);
+        black.setBackgroundColor(BLACK);
+        black.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        root.addView(black, 0, lp);
-        root.addView(still, 1, lp);
-        root.addView(video, 2, lp);
+        // 0 still, 1 video, 2 black overlay — under SkyView / homeContent.
+        root.addView(still, 0, lp);
+        root.addView(video, 1, lp);
+        root.addView(black, 2, lp);
         showBlack();
     }
 
@@ -96,6 +114,7 @@ final class JarvisBackdrop {
             startupQueued = true;
             showBlack();
             play(R.raw.jarvis_startup_tv, false);
+            scheduleBlackTimeout();
         } else {
             startupQueued = false;
             showStill();
@@ -120,6 +139,7 @@ final class JarvisBackdrop {
     }
 
     void close() {
+        handler.removeCallbacks(blackTimeout);
         releasePlayer();
         releaseSurface();
     }
@@ -129,22 +149,29 @@ final class JarvisBackdrop {
         showingBlack = false;
         still.setVisibility(View.VISIBLE);
         black.setVisibility(View.GONE);
-        video.setVisibility(View.INVISIBLE);
+        video.setVisibility(View.VISIBLE);
+        if (!rendered) video.setAlpha(0f);
         log("still");
     }
 
     void showBlack() {
         showingStill = false;
         showingBlack = true;
-        still.setVisibility(View.GONE);
+        rendered = false;
+        still.setVisibility(View.VISIBLE);
         black.setVisibility(View.VISIBLE);
         black.setBackgroundColor(BLACK);
-        video.setVisibility(View.INVISIBLE);
+        video.setVisibility(View.VISIBLE);
+        video.setAlpha(0f);
         log("black");
     }
 
     boolean playerReleased() {
         return released || player == null;
+    }
+
+    float videoAlpha() {
+        return video.getAlpha();
     }
 
     private void play(int raw, boolean loop) {
@@ -154,6 +181,7 @@ final class JarvisBackdrop {
         if (skipCodec) {
             log("skip " + name(raw) + (loop ? " loop" : ""));
             released = true;
+            handler.removeCallbacks(blackTimeout);
             if (raw == R.raw.jarvis_startup_tv) {
                 startupQueued = false;
                 play(R.raw.jarvis_bg_loop_tv, true);
@@ -172,6 +200,8 @@ final class JarvisBackdrop {
 
     private void startPlayer(int raw, boolean loop) {
         releasePlayer();
+        rendered = false;
+        video.setAlpha(0f);
         try {
             MediaPlayer mp = new MediaPlayer();
             player = mp;
@@ -201,19 +231,20 @@ final class JarvisBackdrop {
             mp.setOnPreparedListener(p -> {
                 try {
                     if (p != player) return;
+                    log("prepared");
                     p.start();
-                    video.setVisibility(View.VISIBLE);
-                    still.setVisibility(View.GONE);
-                    black.setVisibility(View.GONE);
-                    showingStill = false;
-                    showingBlack = false;
-                    log("play " + name(raw) + (loop ? " loop" : ""));
                 } catch (IllegalStateException e) {
                     fallback("start");
                 }
             });
+            mp.setOnInfoListener((p, what, extra) -> {
+                if (p != player) return false;
+                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) onRendered();
+                return false;
+            });
             mp.setOnCompletionListener(p -> {
                 if (p != player) return;
+                log("complete");
                 if (!loop && raw == R.raw.jarvis_startup_tv) {
                     startupQueued = false;
                     play(R.raw.jarvis_bg_loop_tv, true);
@@ -229,11 +260,30 @@ final class JarvisBackdrop {
         }
     }
 
+    private void onRendered() {
+        if (rendered) return;
+        rendered = true;
+        handler.removeCallbacks(blackTimeout);
+        video.setVisibility(View.VISIBLE);
+        video.setAlpha(1f);
+        black.setVisibility(View.GONE);
+        showingBlack = false;
+        showingStill = false;
+        log("rendering-start");
+    }
+
+    private void scheduleBlackTimeout() {
+        handler.removeCallbacks(blackTimeout);
+        if (skipCodec) return;
+        handler.postDelayed(blackTimeout, BLACK_TIMEOUT_MS);
+    }
+
     private void attachSurface(SurfaceTexture texture) {
         releaseSurface();
         try {
             surface = new Surface(texture);
             surfaceReady = true;
+            log("surface-ready");
             if (pendingRaw != 0 && (player == null || released) && !skipCodec) {
                 startPlayer(pendingRaw, pendingLoop);
             }
@@ -244,6 +294,8 @@ final class JarvisBackdrop {
     }
 
     private void releasePlayer() {
+        rendered = false;
+        video.setAlpha(0f);
         MediaPlayer mp = player;
         player = null;
         released = true;
@@ -252,6 +304,7 @@ final class JarvisBackdrop {
             mp.setOnPreparedListener(null);
             mp.setOnCompletionListener(null);
             mp.setOnErrorListener(null);
+            mp.setOnInfoListener(null);
         } catch (RuntimeException ignored) {
         }
         try {
@@ -286,6 +339,7 @@ final class JarvisBackdrop {
     private void fallback(String why) {
         log("fallback " + why);
         startupQueued = false;
+        handler.removeCallbacks(blackTimeout);
         releasePlayer();
         showStill();
     }

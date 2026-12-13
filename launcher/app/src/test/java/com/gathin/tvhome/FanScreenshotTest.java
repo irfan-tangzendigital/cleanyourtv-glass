@@ -31,9 +31,9 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
-/** 1920×1080 fan HUD renders, plus alfie-home.png to prove Alfie is untouched. */
+/** 1920×1080 @ 320 dpi (960×540 dp) fan HUD renders, plus alfie-home.png. */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
-@Config(sdk = 30, qualifiers = "w1920dp-h1080dp-mdpi")
+@Config(sdk = 30, qualifiers = "w960dp-h540dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class FanScreenshotTest {
@@ -99,7 +99,8 @@ public class FanScreenshotTest {
             TextView lab = dock.getChildAt(d).findViewById(R.id.alfieDockLabel);
             assertEquals(labels[d], String.valueOf(lab.getText()));
             assertEquals(View.VISIBLE, lab.getVisibility());
-            assertTrue(lab.getHeight() > 0);
+            assertTrue(labels[d] + " h=" + lab.getHeight() + " tileH="
+                    + dock.getChildAt(d).getHeight(), lab.getHeight() > 0);
         }
         TextView temp = a.findViewById(R.id.wxTemp);
         assertTrue(String.valueOf(temp.getText()).contains("31"));
@@ -110,7 +111,11 @@ public class FanScreenshotTest {
         assertTrue("now playing clipped off", np.getWidth() > 80 && np.getHeight() > 24);
         View weather = a.findViewById(R.id.alfieWeather);
         assertTrue("weather clipped off", weather.getWidth() > 80 && weather.getHeight() > 24);
+        assertTrue("weather overflows 960dp", weather.getRight() <= W);
+        assertTrue("now playing overflows 960dp", np.getRight() <= W);
+        assertEquals(View.GONE, a.findViewById(R.id.sky).getVisibility());
         assertEquals(View.GONE, a.findViewById(R.id.widgetRow).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.fanRail).getVisibility());
         assertTrue(a.findViewById(R.id.alfieContinue).getTop()
                 <= a.findViewById(R.id.alfieDockScroll).getTop());
         c.destroy();
@@ -185,7 +190,8 @@ public class FanScreenshotTest {
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieBackdrop).getVisibility());
         assertFalse(GlassProfile.isFan(a));
         TextClock clock = a.findViewById(R.id.clock);
-        assertEquals(AlfieHome.CLOCK_SP, clock.getTextSize(), 0.5f);
+        assertEquals(AlfieHome.CLOCK_SP * a.getResources().getDisplayMetrics().scaledDensity,
+                clock.getTextSize(), 1.5f);
         c.destroy();
     }
 
@@ -255,6 +261,10 @@ public class FanScreenshotTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, W, H);
+        shadowOf(root.getContext().getMainLooper()).idle();
+        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, W, H);
         root.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bmp);
@@ -280,5 +290,32 @@ public class FanScreenshotTest {
             }
         }
         assertTrue(name + " flat " + Integer.toHexString(first), varied || Color.alpha(first) > 0);
+        if ("fan-home.png".equals(name)) assertJarvisCoreVisible(bmp);
+    }
+
+    /**
+     * Open upper-center (≈280..590 dp × 40..240 dp at 320 dpi) must show cyan Arc Reactor
+     * pixels from {@code jarvis_bg_clean}, not a solid dark slate/black cover.
+     */
+    private static void assertJarvisCoreVisible(Bitmap bmp) {
+        int density = 2;
+        int x0 = 280 * density;
+        int x1 = 590 * density;
+        int y0 = 40 * density;
+        int y1 = 240 * density;
+        int cyan = 0;
+        int samples = 0;
+        for (int y = y0; y < y1; y += 8) {
+            for (int x = x0; x < x1; x += 8) {
+                int p = bmp.getPixel(x, y);
+                samples++;
+                int r = Color.red(p);
+                int g = Color.green(p);
+                int b = Color.blue(p);
+                if (b > 70 && g > 40 && b >= r && (g + b) > r + 50) cyan++;
+            }
+        }
+        assertTrue("no Jarvis cyan in open upper-center (" + cyan + "/" + samples + ")",
+                cyan >= 8);
     }
 }
