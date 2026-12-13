@@ -347,7 +347,8 @@ public class AlfieScreenshotTest {
         stamp(root, R.id.dreamClockHour, "14");
         stamp(root, R.id.dreamClockMinute, "45");
         stamp(root, R.id.dreamDate, "THU, 10 DEC 2026");
-        capture(root, "alfie-clock.png");
+        captureClock(scene, root, "alfie-clock.png");
+        assertAlfieClockBalanced(a);
         assertTrue(a.findViewById(R.id.dreamAlfie) != null);
         assertEquals(View.VISIBLE, a.findViewById(R.id.dreamWeather).getVisibility());
         LinearLayout hours = a.findViewById(R.id.dreamHours);
@@ -399,7 +400,8 @@ public class AlfieScreenshotTest {
         stamp(root, R.id.dreamClockHour, "17");
         stamp(root, R.id.dreamClockMinute, "26");
         stamp(root, R.id.dreamDate, "THU, 10 DEC 2026");
-        capture(root, "alfie-clock-idle.png");
+        captureClock(scene, root, "alfie-clock-idle.png");
+        assertAlfieClockBalanced(a);
         View np = a.findViewById(R.id.dreamNowPlayingSlot);
         assertEquals(View.VISIBLE, np.getVisibility());
         assertEquals("Nothing playing", String.valueOf(((TextView) np.findViewById(R.id.npTitle)).getText()));
@@ -571,6 +573,41 @@ public class AlfieScreenshotTest {
         View v = root.findViewById(id);
         if (v instanceof TextClock) ((TextClock) v).setText(text);
         else if (v instanceof TextView) ((TextView) v).setText(text);
+    }
+
+    private static void captureClock(ClockScene scene, View root, String name) throws Exception {
+        shadowOf(root.getContext().getMainLooper()).idle();
+        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, W, H);
+        scene.placeAlfieClock();
+        shadowOf(root.getContext().getMainLooper()).idle();
+        capture(root, name);
+        scene.placeAlfieClock();
+    }
+
+    /** Time+date, divider and cards share a vertical centre near the middle of 1080p. */
+    private static void assertAlfieClockBalanced(Activity a) {
+        View content = a.findViewById(R.id.dreamContent);
+        View time = a.findViewById(R.id.dreamAlfie);
+        View cards = a.findViewById(R.id.dreamCards);
+        View divider = a.findViewById(R.id.dreamDivider);
+        View minute = a.findViewById(R.id.dreamClockMinute);
+        View date = a.findViewById(R.id.dreamDate);
+        assertNotNull(content);
+        assertNotNull(time);
+        assertNotNull(cards);
+        assertNotNull(divider);
+        float contentMid = content.getY() + content.getHeight() / 2f;
+        assertTrue("clock cluster mid " + contentMid, Math.abs(contentMid - H / 2f) < 48);
+        float timeMid = content.getY() + time.getTop() + time.getHeight() / 2f;
+        float cardsMid = content.getY() + cards.getTop() + cards.getHeight() / 2f;
+        assertTrue("time vs cards " + timeMid + " / " + cardsMid, Math.abs(timeMid - cardsMid) < 36);
+        int dateGap = date.getTop() - (minute.getTop() + minute.getHeight());
+        assertTrue("date gap " + dateGap, dateGap < 20 && dateGap > -48);
+        int colH = Math.max(time.getHeight(), cards.getHeight());
+        assertTrue("divider " + divider.getHeight() + " vs " + colH,
+                divider.getHeight() >= colH - 12);
     }
 
     private static void capture(View root, String name) throws Exception {

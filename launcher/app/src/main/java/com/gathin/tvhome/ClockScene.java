@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Paint;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -246,7 +247,77 @@ final class ClockScene {
 
     /** After a test lays out the scene, match the now-playing width to the cards. */
     void layoutNowPlaying() {
-        sizeNowPlayingToCards();
+        if (alfie) placeAlfieClock();
+        else sizeNowPlayingToCards();
+    }
+
+    /**
+     * Alfie lock screen: hug the stacked hour/minute/date, size the divider to the
+     * columns, and centre the whole row vertically (idle and playing).
+     */
+    void placeAlfieClock() {
+        if (content == null) return;
+        tightenAlfieTime(content);
+        View parent = content.getParent() instanceof View ? (View) content.getParent() : null;
+        View time = content.findViewById(R.id.dreamAlfie);
+        View cards = content.findViewById(R.id.dreamCards);
+        View divider = content.findViewById(R.id.dreamDivider);
+        int colH = 0;
+        if (time != null) colH = Math.max(colH, time.getHeight());
+        if (cards != null) colH = Math.max(colH, cards.getHeight());
+        if (divider != null && colH > 0) {
+            ViewGroup.LayoutParams lp = divider.getLayoutParams();
+            if (lp != null && lp.height != colH) {
+                lp.height = colH;
+                divider.setLayoutParams(lp);
+            }
+        }
+        if (parent != null && parent.getHeight() > 0 && content.getHeight() > 0) {
+            content.setY((parent.getHeight() - content.getHeight()) / 2f);
+        }
+    }
+
+    /** Pull date (and stacked minutes) into leftover ExtraLight leading so the gap is even. */
+    static void tightenAlfieTime(View root) {
+        if (root == null) return;
+        TextView hour = root.findViewById(R.id.dreamClockHour);
+        TextView minute = root.findViewById(R.id.dreamClockMinute);
+        TextView date = root.findViewById(R.id.dreamDate);
+        hugFont(hour);
+        hugFont(minute);
+        hugFont(date);
+        if (hour != null) {
+            Paint.FontMetricsInt fm = hour.getPaint().getFontMetricsInt();
+            int cap = Math.round(hour.getTextSize() * 0.70f);
+            int extraAscent = Math.max(0, -fm.ascent - cap);
+            int extraDescent = Math.max(0, fm.descent);
+            setTopMargin(hour, -extraAscent);
+            if (minute != null) {
+                setTopMargin(minute, -(extraDescent + extraAscent) / 2);
+            }
+        }
+        if (minute != null && date != null) {
+            Paint.FontMetricsInt mfm = minute.getPaint().getFontMetricsInt();
+            Paint.FontMetricsInt dfm = date.getPaint().getFontMetricsInt();
+            int below = Math.max(0, mfm.descent);
+            int above = Math.max(0, -dfm.ascent);
+            int gap = Math.round(14f * date.getResources().getDisplayMetrics().density);
+            setTopMargin(date, gap - below - above / 2);
+        }
+    }
+
+    private static void hugFont(TextView tv) {
+        if (tv == null) return;
+        tv.setIncludeFontPadding(false);
+    }
+
+    private static void setTopMargin(View v, int px) {
+        if (v == null) return;
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp instanceof ViewGroup.MarginLayoutParams) {
+            ((ViewGroup.MarginLayoutParams) lp).topMargin = px;
+            v.setLayoutParams(lp);
+        }
     }
 
     boolean titleMarqueeRunning() {
@@ -495,7 +566,10 @@ final class ClockScene {
 
     /** The clock block sits in the middle of the screen; time and date are centred in it. */
     private void placeClock() {
-        if (alfie) return;
+        if (alfie) {
+            placeAlfieClock();
+            return;
+        }
         sizeNowPlayingToCards();
         View parent = (View) content.getParent();
         if (parent.getWidth() <= 0 || parent.getHeight() <= 0) return;
@@ -581,15 +655,21 @@ final class ClockScene {
         if (hour != null) {
             hour.setTextColor(DIGIT_FILL);
             hour.setShadowLayer(0f, 0f, 0f, 0);
+            hour.setIncludeFontPadding(false);
             if (thin != null) hour.setTypeface(thin);
         }
         TextView minute = root.findViewById(R.id.dreamClockMinute);
         if (minute != null) {
             minute.setTextColor(DIGIT_FILL);
             minute.setShadowLayer(0f, 0f, 0f, 0);
+            minute.setIncludeFontPadding(false);
             if (thin != null) minute.setTypeface(thin);
         }
         TextView date = root.findViewById(R.id.dreamDate);
-        if (date != null && light != null) date.setTypeface(light);
+        if (date != null) {
+            date.setIncludeFontPadding(false);
+            if (light != null) date.setTypeface(light);
+        }
+        if (alfieDigits) tightenAlfieTime(root);
     }
 }
