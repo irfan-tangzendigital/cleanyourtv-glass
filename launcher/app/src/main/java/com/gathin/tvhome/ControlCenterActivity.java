@@ -81,8 +81,9 @@ import java.util.Set;
  *
  * Wi-Fi switches on and off through the Radio switch helper: this launcher targets SDK 34,
  * where WifiManager.setWifiEnabled is ignored, while the helper targets 28, where it still works. Without the helper
- * the tile opens the Wi-Fi settings. The audio tile lists the paired headphones and asks the helper to connect the
- * one picked; where Android refuses that, it opens the Bluetooth settings, which can.
+ * the tile opens the Wi-Fi settings. The audio tile lists TV speakers and paired headphones; a tap
+ * tries {@link AudioOutputs} (MediaRouter LIVE_AUDIO, then setCommunicationDevice), then the helper's
+ * A2DP connect, then Bluetooth / TV Settings — never ACTION_SOUND_SETTINGS.
  *
  * Now Playing shows the same session as Home's player (MediaSessions): focus goes to its previous, play and next
  * buttons, a held OK opens the app, and it reads "Not Playing" while nothing plays (or paused past
@@ -330,8 +331,8 @@ public final class ControlCenterActivity extends Activity {
         airconTile = new Tile(findViewById(R.id.tileAircon), getString(R.string.cc_aircon));
         wifiTile.view.setOnClickListener(v -> toggleWifi());
         wifiTile.view.setOnLongClickListener(v -> open(SystemSettings.intent(this, Settings.ACTION_WIFI_SETTINGS)));
-        audioTile.view.setOnClickListener(v -> open(SystemSettings.soundIntent(this)));
-        audioTile.view.setOnLongClickListener(v -> open(SystemSettings.soundIntent(this)));
+        audioTile.view.setOnClickListener(v -> showAudioPage(true));
+        audioTile.view.setOnLongClickListener(v -> open(AudioOutputs.fallback(this)));
         wallpaperTile.view.setOnClickListener(v -> sendBroadcast(
                 new Intent(MainActivity.ACTION_NEXT_WALLPAPER).setPackage(getPackageName())));
         screensaverTile.view.setOnClickListener(v -> {
@@ -983,6 +984,36 @@ public final class ControlCenterActivity extends Activity {
         }
     }
 
+    /**
+     * TV speakers or a paired set: MediaRouter (and API 31 communication device) first,
+     * then the radio helper's hidden A2DP connect, then Bluetooth / TV Settings — never
+     * the Sound stub that shows "not available on this system".
+     */
+    private void pickOutput(boolean speakers, String address, String name) {
+        boolean switched = speakers
+                ? AudioOutputs.switchToSpeakers(this)
+                : AudioOutputs.switchToBluetooth(this, address, name);
+        if (switched) {
+            connecting = null;
+            updateAudio();
+            return;
+        }
+        if (speakers && (address == null || address.isEmpty())) return;
+        if (!speakers) {
+            connecting = address;
+            updateAudio();
+            handler.removeCallbacks(endPending);
+            handler.postDelayed(endPending, PENDING_MS);
+        }
+        String action = speakers ? "BT_DISCONNECT" : "BT_CONNECT";
+        askHelper(action, address, ok -> {
+            if (ok) return;
+            connecting = null;
+            updateAudio();
+            open(AudioOutputs.fallback(this));
+        });
+    }
+
     /** TV speakers, the paired headphones and speakers, and the way to pair more. Focus stays on its row. */
     private void buildAudioRows() {
         int focused = audioRows.indexOfChild(audioRows.getFocusedChild());
@@ -993,18 +1024,12 @@ public final class ControlCenterActivity extends Activity {
         Set<String> connected = connectedAudio();
 
         Row speakers = new Row(R.drawable.ic_cc_speaker, getString(R.string.cc_tv_speakers), null, current == null);
-        speakers.view.setOnClickListener(v -> {
-            if (connected.isEmpty()) return;
-            // Back to the TV: the headphones let go. Where Android refuses, the Bluetooth settings can.
-            String address = connected.iterator().next();
-            askHelper("BT_DISCONNECT", address, ok -> {
-                if (!ok) open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
-            });
-        });
+        speakers.view.setOnClickListener(v -> pickOutput(true, connected.isEmpty() ? null
+                : connected.iterator().next(), getString(R.string.cc_tv_speakers)));
 
         if (bluetooth != null && !bluetooth.isEnabled()) {
             Row off = new Row(R.drawable.ic_cc_bluetooth, getString(R.string.cc_bluetooth_off), null, false);
-            off.view.setOnClickListener(v -> open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+            off.view.setOnClickListener(v -> open(AudioOutputs.fallback(this)));
         } else {
             for (BluetoothDevice d : pairedAudio()) {
                 String address = d.getAddress();
@@ -1019,24 +1044,16 @@ public final class ControlCenterActivity extends Activity {
                     state = getString(R.string.cc_not_connected);
                 }
                 boolean playing = address.equalsIgnoreCase(current == null ? "" : current);
-                Row row = new Row(R.drawable.ic_cc_headphones, name(d), state, playing);
+                String deviceName = name(d);
+                Row row = new Row(R.drawable.ic_cc_headphones, deviceName, state, playing);
                 row.view.setOnClickListener(v -> {
                     if (on) return;
-                    connecting = address;
-                    updateAudio();
-                    handler.removeCallbacks(endPending);
-                    handler.postDelayed(endPending, PENDING_MS);
-                    askHelper("BT_CONNECT", address, ok -> {
-                        if (ok) return;   // the audio callback reports the new output
-                        connecting = null;
-                        updateAudio();
-                        open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
-                    });
+                    pickOutput(false, address, deviceName);
                 });
             }
         }
         Row pair = new Row(R.drawable.ic_cc_bluetooth, getString(R.string.cc_pair), getString(R.string.cc_pair_hint), false);
-        pair.view.setOnClickListener(v -> open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        pair.view.setOnClickListener(v -> open(AudioOutputs.fallback(this)));
 
         View keep = focused >= 0 && focused < audioRows.getChildCount() ? audioRows.getChildAt(focused) : null;
         if (keep != null && audioPage.getVisibility() == View.VISIBLE) keep.requestFocus();

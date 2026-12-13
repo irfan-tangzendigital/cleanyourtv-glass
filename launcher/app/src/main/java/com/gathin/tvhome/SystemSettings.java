@@ -21,9 +21,10 @@ final class SystemSettings {
     }
 
     /**
-     * TV Sound settings. ACTION_SOUND_SETTINGS on a phone-settings stub shows
+     * Display &amp; Sound circle. ACTION_SOUND_SETTINGS on a phone-settings stub shows
      * "not available on this system", so that handler is skipped and the TV's
-     * main Settings page is opened instead.
+     * main Settings page is opened instead. The Audio tile never uses this:
+     * PRISM+ Sound is Surround Sound, not the output list.
      */
     static Intent soundIntent(Context context) {
         return pickSound(usable(context, new Intent(Settings.ACTION_SOUND_SETTINGS)), context);
@@ -32,6 +33,22 @@ final class SystemSettings {
     /** Test seam: sound settings when {@code soundUsable}, else ACTION_SETTINGS (or vendor). */
     static Intent pickSound(boolean soundUsable, Context context) {
         if (soundUsable) return new Intent(Settings.ACTION_SOUND_SETTINGS);
+        if (context == null) return new Intent(Settings.ACTION_SETTINGS);
+        return intent(context, Settings.ACTION_SETTINGS);
+    }
+
+    /**
+     * Output-list fallback: Bluetooth / Remotes &amp; Accessories when that page is
+     * real, else the TV's main Settings. Never ACTION_SOUND_SETTINGS.
+     */
+    static Intent outputFallback(Context context) {
+        return pickOutputFallback(
+                usable(context, new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)), context);
+    }
+
+    /** Test seam: Bluetooth settings when {@code bluetoothUsable}, else ACTION_SETTINGS. */
+    static Intent pickOutputFallback(boolean bluetoothUsable, Context context) {
+        if (bluetoothUsable) return new Intent(Settings.ACTION_BLUETOOTH_SETTINGS);
         if (context == null) return new Intent(Settings.ACTION_SETTINGS);
         return intent(context, Settings.ACTION_SETTINGS);
     }
@@ -48,12 +65,16 @@ final class SystemSettings {
         return usableHandler(resolved.activityInfo.packageName, resolved.activityInfo.name);
     }
 
-    /** Fire OS CTS stubs and the phone Sound page on a TV are not usable handlers. */
+    /**
+     * Fire OS CTS stubs and phone Sound / Bluetooth pages on a TV are not usable.
+     * Those activities show "not available on this system" instead of a real page.
+     */
     static boolean usableHandler(String pkg, String className) {
         if (className == null || className.isEmpty()) return false;
-        if (className.contains("CTSDummy")) return false;
+        if (className.contains("CTSDummy") || className.contains("DummyActivity")) return false;
         if ("com.android.settings".equals(pkg)
-                && (className.contains("SoundSettings") || className.contains("$Sound"))) {
+                && (className.contains("SoundSettings") || className.contains("$Sound")
+                || className.contains("BluetoothSettings"))) {
             return false;
         }
         return true;

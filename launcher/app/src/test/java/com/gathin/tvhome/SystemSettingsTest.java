@@ -55,11 +55,46 @@ public class SystemSettingsTest {
     }
 
     @Test
+    public void usableHandlerRejectsPhoneBluetoothStub() {
+        assertFalse(SystemSettings.usableHandler(
+                "com.android.settings",
+                "com.android.settings.Settings$BluetoothSettingsActivity"));
+    }
+
+    @Test
+    public void usableHandlerAcceptsTvBluetooth() {
+        assertTrue(SystemSettings.usableHandler(
+                "com.android.tv.settings",
+                "com.android.tv.settings.accessories.AccessoriesActivity"));
+    }
+
+    @Test
+    public void pickOutputFallbackPrefersBluetoothNeverSound() {
+        Intent bt = SystemSettings.pickOutputFallback(true, null);
+        assertEquals(Settings.ACTION_BLUETOOTH_SETTINGS, bt.getAction());
+        assertFalse(Settings.ACTION_SOUND_SETTINGS.equals(bt.getAction()));
+        Context ctx = RuntimeEnvironment.getApplication();
+        Intent settings = SystemSettings.pickOutputFallback(false, ctx);
+        assertEquals(Settings.ACTION_SETTINGS, settings.getAction());
+        assertFalse(Settings.ACTION_SOUND_SETTINGS.equals(settings.getAction()));
+    }
+
+    @Test
     public void soundIntentOnRobolectricFallsBackToSettings() {
         Context ctx = RuntimeEnvironment.getApplication();
         Intent i = SystemSettings.soundIntent(ctx);
         assertNotNull(i);
         assertTrue(Settings.ACTION_SOUND_SETTINGS.equals(i.getAction())
+                || Settings.ACTION_SETTINGS.equals(i.getAction()));
+    }
+
+    @Test
+    public void outputFallbackNeverSoundSettings() {
+        Context ctx = RuntimeEnvironment.getApplication();
+        Intent i = SystemSettings.outputFallback(ctx);
+        assertNotNull(i);
+        assertFalse(Settings.ACTION_SOUND_SETTINGS.equals(i.getAction()));
+        assertTrue(Settings.ACTION_BLUETOOTH_SETTINGS.equals(i.getAction())
                 || Settings.ACTION_SETTINGS.equals(i.getAction()));
     }
 }

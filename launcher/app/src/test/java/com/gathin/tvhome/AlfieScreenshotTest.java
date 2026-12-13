@@ -92,25 +92,25 @@ public class AlfieScreenshotTest {
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieDock).getVisibility());
         ViewGroup dock = (ViewGroup) a.findViewById(R.id.alfieDock);
         assertEquals(7, dock.getChildCount());
+        String[] dockLabels = {"Netflix", "YouTube", "Disney+", "HBO Max", "Prime Video", "bilibili", "Apps"};
         TextView dock0 = dock.getChildAt(0).findViewById(R.id.alfieDockLabel);
         assertEquals("Netflix", String.valueOf(dock0.getText()));
         assertTrue("dock label has no height", dock0.getHeight() > 0);
         assertEquals(View.VISIBLE, dock0.getVisibility());
         assertEquals(Gravity.CENTER_HORIZONTAL,
                 dock0.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK);
-        assertDockLabelDrawn(dock0);
-        assertDockLabelDrawn(dock.getChildAt(1).findViewById(R.id.alfieDockLabel));
-        assertDockLabelDrawn(dock.getChildAt(5).findViewById(R.id.alfieDockLabel));
-        assertDockLabelDrawn(dock.getChildAt(6).findViewById(R.id.alfieDockLabel));
-        assertEquals(View.GONE, dock.getChildAt(2).findViewById(R.id.alfieDockLabel).getVisibility());
-        assertEquals(View.GONE, dock.getChildAt(3).findViewById(R.id.alfieDockLabel).getVisibility());
-        assertEquals(View.GONE, dock.getChildAt(4).findViewById(R.id.alfieDockLabel).getVisibility());
-        assertEquals(View.VISIBLE, dock.getChildAt(1).findViewById(R.id.alfieDockLabel).getVisibility());
-        assertEquals(View.VISIBLE, dock.getChildAt(5).findViewById(R.id.alfieDockLabel).getVisibility());
-        assertEquals(View.VISIBLE, dock.getChildAt(6).findViewById(R.id.alfieDockLabel).getVisibility());
-        assertTrue(AlfieIcons.hideDockLabel("com.disney.disneyplus"));
-        assertTrue(AlfieIcons.hideDockLabel("com.wbd.stream"));
-        assertTrue(AlfieIcons.hideDockLabel("com.amazon.amazonvideo.livingroom"));
+        for (int d = 0; d < dockLabels.length; d++) {
+            TextView lab = dock.getChildAt(d).findViewById(R.id.alfieDockLabel);
+            assertEquals(dockLabels[d], String.valueOf(lab.getText()));
+            assertEquals(View.VISIBLE, lab.getVisibility());
+            assertEquals(Gravity.CENTER_HORIZONTAL,
+                    lab.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK);
+            assertDockLabelDrawn(lab);
+            assertFalse(AlfieIcons.hideDockLabel(String.valueOf(dock.getChildAt(d).getTag())));
+        }
+        assertFalse(AlfieIcons.hideDockLabel("com.disney.disneyplus"));
+        assertFalse(AlfieIcons.hideDockLabel("com.wbd.stream"));
+        assertFalse(AlfieIcons.hideDockLabel("com.amazon.amazonvideo.livingroom"));
         assertFalse(AlfieIcons.hideDockLabel("com.netflix.ninja"));
         assertFalse(AlfieIcons.hideDockLabel("com.google.android.youtube.tv"));
         assertFalse(AlfieIcons.hideDockLabel(AlfieHome.APPS_KEY));
@@ -172,9 +172,9 @@ public class AlfieScreenshotTest {
         assertFalse(hboIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
         android.widget.ImageView primeIcon = dock.getChildAt(4).findViewById(R.id.alfieDockIcon);
         assertFalse(primeIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
-        assertEquals(AlfieHome.DOCK_WORDMARK_DP * dp, disneyIcon.getHeight(), 1f);
-        assertEquals(AlfieHome.DOCK_WORDMARK_DP * dp, hboIcon.getHeight(), 1f);
-        assertEquals(AlfieHome.DOCK_WORDMARK_DP * dp, primeIcon.getHeight(), 1f);
+        assertEquals(AlfieHome.DOCK_ICON_DP * dp, disneyIcon.getHeight(), 1f);
+        assertEquals(AlfieHome.DOCK_ICON_DP * dp, hboIcon.getHeight(), 1f);
+        assertEquals(AlfieHome.DOCK_ICON_DP * dp, primeIcon.getHeight(), 1f);
         assertWhiteGlyph(dock.getChildAt(0).findViewById(R.id.alfieDockIcon));
         assertWhiteGlyph(disneyIcon);
         assertWhiteGlyph(hboIcon);

@@ -52,8 +52,6 @@ final class AlfieHome {
     static final float CLOCK_DATE_GAP_DP = 20f;
     static final int DOCK_TILE_MIN_DP = 76;
     static final int DOCK_ICON_DP = 32;
-    /** Wordmark tiles fill ~55–65% of the 76dp dock card. */
-    static final int DOCK_WORDMARK_DP = 46;
     static final float DATE_SP = 12f;
     static final String NP_TAG = "GlassNP";
     /** Last compact-NP GlassNP line (control mode / playback icon), for tests. */
@@ -929,7 +927,6 @@ final class AlfieHome {
             }
             TextView label = tile.findViewById(R.id.alfieDockLabel);
             ImageView icon = tile.findViewById(R.id.alfieDockIcon);
-            boolean wordmark = AlfieIcons.hideDockLabel(pkg);
             if (label != null) {
                 label.setText(AlfieIcons.label(ctx, pkg));
                 label.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -939,7 +936,7 @@ final class AlfieHome {
                 label.setHorizontallyScrolling(false);
                 label.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 label.setIncludeFontPadding(false);
-                label.setVisibility(wordmark ? View.GONE : View.VISIBLE);
+                label.setVisibility(View.VISIBLE);
                 label.setTextColor(0xE6FFFFFF);
                 label.setTypeface(font(ctx, R.font.alfie_light));
             }
@@ -947,8 +944,7 @@ final class AlfieHome {
                 icon.setImageDrawable(AlfieIcons.glyph(ctx, pkg));
                 icon.setBackground(null);
                 icon.setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
-                int iconDp = wordmark ? DOCK_WORDMARK_DP : DOCK_ICON_DP;
-                int iconPx = Math.round(iconDp * dp);
+                int iconPx = Math.round(DOCK_ICON_DP * dp);
                 ViewGroup.LayoutParams ilp = icon.getLayoutParams();
                 if (ilp != null) {
                     ilp.height = iconPx;

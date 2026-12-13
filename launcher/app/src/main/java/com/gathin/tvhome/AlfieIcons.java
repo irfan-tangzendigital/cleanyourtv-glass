@@ -74,12 +74,9 @@ final class AlfieIcons {
         return brandRes(pkg, null) != 0;
     }
 
-    /** Dock tiles that are only the brand vector — hide the redundant caption. */
+    /** Dock tiles always keep the centred caption under the glyph. */
     static boolean hideDockLabel(String pkg) {
-        int res = resFor(pkg);
-        return res == R.drawable.ic_alfie_disneyplus
-                || res == R.drawable.ic_alfie_hbomax
-                || res == R.drawable.ic_alfie_primevideo;
+        return false;
     }
 
     /**
