@@ -206,6 +206,10 @@ final class AlfieHome {
 
     private static void paintGlass(View card, boolean focused) {
         if (card == null) return;
+        if (FanHome.themed(card.getContext())) {
+            FanHome.applyGlass(card, focused);
+            return;
+        }
         try {
             float dp = card.getResources().getDisplayMetrics().density;
             GradientDrawable bg = new GradientDrawable();
@@ -577,7 +581,7 @@ final class AlfieHome {
         }
     }
 
-    private static void wireTransport(View card, NowPlaying nowPlaying) {
+    static void wireTransport(View card, NowPlaying nowPlaying) {
         if (card == null || nowPlaying == null) return;
         prepareNpFocus(card);
         View prev = card.findViewById(R.id.npPrevious);
@@ -1181,6 +1185,10 @@ final class AlfieHome {
     }
 
     private static void glowTile(View tile, boolean on, float dp) {
+        if (FanHome.themed(tile.getContext())) {
+            FanHome.applyDock(tile, on, dp);
+            return;
+        }
         View card = tile.findViewById(R.id.alfieDockCard);
         if (card == null) card = tile;
         GradientDrawable g = new GradientDrawable();
@@ -1364,6 +1372,7 @@ final class AlfieHome {
                         int full = Math.round(144 * dp);
                         lp.width = Math.max(Math.round(8 * dp), Math.round(full * p));
                         bar.setLayoutParams(lp);
+                        if (FanHome.themed(ctx)) FanHome.tintProgress(bar);
                     }
                 }
                 card.setOnClickListener(v -> open(ctx, item));
@@ -1399,6 +1408,11 @@ final class AlfieHome {
 
     private static void glowContinue(View card, boolean on, float dp) {
         if (card == null) return;
+        if (FanHome.themed(card.getContext())) {
+            FanHome.applyGlass(card, on);
+            clipRound(card, CARD_RADIUS_DP * dp);
+            return;
+        }
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(CARD_RADIUS_DP * dp);
         g.setColor(GLASS_FILL);
@@ -1628,6 +1642,7 @@ final class AlfieHome {
             return false;
         }
         if (inDock(focus)) {
+            if (FanHome.themed(root.getContext())) return false;
             if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (down) focusContinueFromDock(root);
                 return true;
@@ -1635,6 +1650,7 @@ final class AlfieHome {
             return false;
         }
         if (inContinue(focus)) {
+            if (FanHome.themed(root.getContext())) return false;
             if (code == KeyEvent.KEYCODE_DPAD_UP) {
                 if (down) focusDockFromContinue(root);
                 return true;
@@ -1815,6 +1831,10 @@ final class AlfieHome {
 
     static void topButtonFocus(View v, boolean has) {
         if (v == null) return;
+        if (FanHome.themed(v.getContext())) {
+            FanHome.topButtonFocus(v, has);
+            return;
+        }
         float dp = v.getResources().getDisplayMetrics().density;
         if (!has) {
             v.setBackground(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));

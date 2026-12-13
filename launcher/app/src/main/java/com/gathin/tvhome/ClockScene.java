@@ -160,7 +160,22 @@ final class ClockScene {
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         if (alfie) {
             wallpaperShown = true;
-            if (ambient instanceof AlfieBackdrop) ((AlfieBackdrop) ambient).setClockLeaves(true);
+            if (GlassProfile.isFan(root.getContext())) {
+                if (ambient != null) ambient.setVisibility(View.GONE);
+                ViewGroup host = content != null && content.getParent() instanceof ViewGroup
+                        ? (ViewGroup) content.getParent() : null;
+                if (host != null) {
+                    android.widget.ImageView still = new android.widget.ImageView(root.getContext());
+                    still.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                    still.setImageResource(R.drawable.jarvis_bg_clean);
+                    still.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    host.addView(still, 0, new ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                    host.setBackgroundColor(0x00000000);
+                }
+            } else if (ambient instanceof AlfieBackdrop) {
+                ((AlfieBackdrop) ambient).setClockLeaves(true);
+            }
             AlfieHome.sizeColumn(root.findViewById(R.id.dreamCards),
                     root.getResources().getDisplayMetrics());
         } else {
@@ -452,7 +467,9 @@ final class ClockScene {
         if (alfie) {
             wallpaperShown = true;
             wallpaperFile = null;
-            if (ambient instanceof AlfieBackdrop) ((AlfieBackdrop) ambient).setClockLeaves(true);
+            if (!GlassProfile.isFan(ctx) && ambient instanceof AlfieBackdrop) {
+                ((AlfieBackdrop) ambient).setClockLeaves(true);
+            }
             return;
         }
         Config cfg;
@@ -496,7 +513,7 @@ final class ClockScene {
 
     /** MUIS times and Hijri date from the disk cache, or a local estimate. Never a live fetch. */
     void bindPrayer(Context ctx) {
-        if (alfie || (ctx != null && GlassProfile.isAlfie(ctx))) {
+        if (alfie || (ctx != null && GlassProfile.hudHome(ctx))) {
             if (prayerRow != null) prayerRow.setVisibility(View.GONE);
             if (hijriView != null) hijriView.setVisibility(View.GONE);
             if (content != null) content.post(this::placeClock);
@@ -644,6 +661,8 @@ final class ClockScene {
     static void paintDigits(View root) {
         if (root == null) return;
         boolean alfieDigits = root.findViewById(R.id.dreamAlfie) != null;
+        boolean fanDigits = GlassProfile.isFan(root.getContext());
+        int digitFill = fanDigits ? 0xFFFFFFFF : DIGIT_FILL;
         android.graphics.Typeface thin = null;
         android.graphics.Typeface light = null;
         if (alfieDigits) {
@@ -655,7 +674,7 @@ final class ClockScene {
         }
         TextView clock = root.findViewById(R.id.dreamClock);
         if (clock != null) {
-            clock.setTextColor(DIGIT_FILL);
+            clock.setTextColor(digitFill);
             clock.setShadowLayer(0f, 0f, 0f, 0);
             if (thin != null) clock.setTypeface(thin);
         }
@@ -666,7 +685,7 @@ final class ClockScene {
         }
         TextView hour = root.findViewById(R.id.dreamClockHour);
         if (hour != null) {
-            hour.setTextColor(DIGIT_FILL);
+            hour.setTextColor(digitFill);
             hour.setShadowLayer(0f, 0f, 0f, 0);
             hour.setIncludeFontPadding(false);
             if (alfieDigits) {
@@ -676,7 +695,7 @@ final class ClockScene {
         }
         TextView minute = root.findViewById(R.id.dreamClockMinute);
         if (minute != null) {
-            minute.setTextColor(DIGIT_FILL);
+            minute.setTextColor(digitFill);
             minute.setShadowLayer(0f, 0f, 0f, 0);
             minute.setIncludeFontPadding(false);
             if (alfieDigits) {

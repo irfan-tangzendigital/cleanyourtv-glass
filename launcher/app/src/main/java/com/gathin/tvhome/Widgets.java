@@ -89,7 +89,7 @@ final class Widgets {
         strip.setOnTouchListener(this::onTouch);
         boolean weatherOn = bool(context, R.bool.weather_widget, true);
         boolean prayerOn = GlassProfile.prayerEnabled(
-                bool(context, R.bool.prayer_widget, true), GlassProfile.isAlfie(context));
+                bool(context, R.bool.prayer_widget, true), GlassProfile.hudHome(context));
         if (weatherOn) {
             try {
                 items.add(new WeatherWidget(context, this, latitude, longitude, timezone, place));
@@ -153,7 +153,7 @@ final class Widgets {
         model.setPrayer(hasId("prayer"));
         rebuildTrack();
         int n = model.pageCount();
-        if (n == 0) {
+        if (n == 0 || GlassProfile.isFan(context)) {
             strip.setVisibility(View.GONE);
             stopRotate();
             notifyNowPlayingPage();

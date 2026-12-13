@@ -201,6 +201,7 @@
 
                 <!-- Slim stacked clock: light 40sp time, small date under it. No time|date pill. -->
                 <LinearLayout
+                    android:id="@+id/clockStack"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="2dp"

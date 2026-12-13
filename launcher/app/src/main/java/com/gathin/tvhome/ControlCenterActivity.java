@@ -301,7 +301,8 @@ public final class ControlCenterActivity extends Activity {
         current = this;
         shown = true;
         liquidGlass = getResources().getBoolean(R.bool.liquid_glass)
-                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && !GlassProfile.isFan(this);
         if (liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             glassGeneration = ScreenGlass.generation();
         }
@@ -1219,6 +1220,10 @@ public final class ControlCenterActivity extends Activity {
         // Liquid Glass over the screenshot when there is one, lightly darkened so white type holds on bright
         // pictures. Without one (no screenshot, Android 12 and older), smoky frost: with no blur on this TV a heavier
         // material is what keeps the type legible over a bright dock tile or a film.
+        if (GlassProfile.isFan(this)) {
+            return new FrostDrawable(radiusDp * density, 1.2f * density, FanHome.GLASS_FILL,
+                    FanHome.GLASS_FILL_FOCUS, FanHome.GLASS_STROKE, FanHome.GLASS_STROKE_FOCUS);
+        }
         FrostDrawable glass = new FrostDrawable(radiusDp * density, 1.2f * density, 0x75505058, 0x8C34343C,
                 0x8CFFFFFF, 0xF5FFFFFF);
         if (liquidGlass) glass.useScreenGlass(density, GLASS_TINT);

@@ -150,6 +150,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** config.xml liquid_glass on Android 13 and up: the dock band and the pills as Liquid Glass; null otherwise. */
     private Object liquidGlass;
     private WallpaperPlayer wallpaperPlayer;
+    /** Fan profile only: Jarvis startup then loop. Null on every other TV. */
+    JarvisBackdrop jarvis;
     private GlassView glass;
     private View ambient;
     private TextView heroName;
@@ -475,7 +477,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         ViewGroup widgetRow = findViewById(R.id.widgetRow);
         boolean weatherOn = getResources().getBoolean(R.bool.weather_widget);
         boolean prayerOn = GlassProfile.prayerEnabled(
-                getResources().getBoolean(R.bool.prayer_widget), GlassProfile.isAlfie(this));
+                getResources().getBoolean(R.bool.prayer_widget), GlassProfile.hudHome(this));
         boolean nowPlayingOn = getResources().getBoolean(R.bool.now_playing);
         if (weatherOn || prayerOn || nowPlayingOn) {
             try {
@@ -682,8 +684,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 widgets.setNowPlayingPage(nowPlaying.homeBlock());
             }
         }
+        if (GlassProfile.isFan(this)) {
+            jarvis = new JarvisBackdrop(root);
+        }
         if (GlassProfile.isAlfie(this)) {
             AlfieHome.apply(this, root, nowPlaying);
+            if (checkSelfPermission(WatchNext.PERMISSION_LISTINGS) != PackageManager.PERMISSION_GRANTED) {
+                try {
+                    requestPermissions(new String[]{WatchNext.PERMISSION_LISTINGS}, 41);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        } else if (GlassProfile.isFan(this)) {
+            FanHome.apply(this, root, nowPlaying);
             if (checkSelfPermission(WatchNext.PERMISSION_LISTINGS) != PackageManager.PERMISSION_GRANTED) {
                 try {
                     requestPermissions(new String[]{WatchNext.PERMISSION_LISTINGS}, 41);
@@ -839,7 +852,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         btnLibraryTop.setVisibility(cfg.libraryButton && cfg.appLibrary ? View.VISIBLE : View.GONE);
         addTopBarApps(cfg.topBarApps);
         if (liquidGlass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && !GlassProfile.isAlfie(this)) {
+                && !GlassProfile.hudHome(this)) {
             glassPills((LiquidGlass) liquidGlass);
         }
         iconOnlyButtons = cfg.iconOnlyButtons;
@@ -890,6 +903,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (GlassProfile.isFan(MainActivity.this)) {
+                    FanHome.focusDownFromTop(root);
+                    return true;
+                }
                 if (GlassProfile.isAlfie(MainActivity.this)) {
                     AlfieHome.focusDownFromTop(root);
                     return true;
@@ -925,7 +942,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         for (View button : pills) {
             boolean liftThis = advancedEffects || liftPills;
             button.setOnFocusChangeListener((view, focused) -> {
-                if (GlassProfile.isAlfie(MainActivity.this)) {
+                if (GlassProfile.hudHome(MainActivity.this)) {
                     AlfieHome.topButtonFocus(view, focused);
                     onTopButtonFocus(view, focused);
                     return;
@@ -937,7 +954,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             });
         }
         if (GlassProfile.isAlfie(this)) AlfieHome.styleTopButtons(root);
-        if (festive && !GlassProfile.isAlfie(this)) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);
+        if (festive && !GlassProfile.hudHome(this)) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);
 
         // Hide the glass when focus leaves the tiles.
         getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> {
@@ -1060,7 +1077,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != 41 || root == null || !GlassProfile.isAlfie(this)) return;
+        if (requestCode != 41 || root == null || !GlassProfile.hudHome(this)) return;
         View row = root.findViewById(R.id.alfieContinue);
         if (row instanceof ViewGroup) AlfieHome.bindContinue((ViewGroup) row, this);
     }
@@ -1093,6 +1110,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         updateClockVisibility();
         tileRefresh.onStart();
         if (nowPlaying != null) nowPlaying.start();
+        if (jarvis != null) jarvis.onStart();
     }
 
     @Override
@@ -1126,7 +1144,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             default:
                 break;
         }
-        if (GlassProfile.isAlfie(this)) {
+        if (GlassProfile.hudHome(this)) {
             View dock = findViewById(R.id.alfieDock);
             if (dock instanceof ViewGroup) AlfieHome.bindDock((ViewGroup) dock, this, true);
         }
@@ -1147,6 +1165,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (showStats) startStats();
         sky.update();
         wallpaperPlayer.start();
+        if (jarvis != null) jarvis.onResume();
         if (widgets != null) widgets.setHomeVisible(true);
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && diya != null) {
@@ -1317,6 +1336,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         root.removeCallbacks(showIdleClock);
         endReorder();   // Home or another app while reordering keeps the order so far
         wallpaperPlayer.stop();
+        if (jarvis != null) jarvis.onPause();
         if (widgets != null) widgets.setHomeVisible(false);
         stopAmbientAnimation();
         hero.animate().cancel();
@@ -1342,6 +1362,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         stopped = true;
         tileRefresh.onStop();
         if (nowPlaying != null) nowPlaying.stop();
+        if (jarvis != null) jarvis.onStop();
     }
 
     /**
@@ -1386,6 +1407,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         unregisterReceiver(themeChanged);
         handler.removeCallbacks(applyThemeWrite);
         wallpaperPlayer.close();
+        if (jarvis != null) jarvis.close();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
         if (tim != null) tim.unregisterCallback(inputCallback);
@@ -1441,13 +1463,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 return true;
             }
         }
-        if (GlassProfile.isAlfie(this) && AlfieHome.menuOpen(root) && AlfieHome.onMenuKey(event)) {
+        if (GlassProfile.hudHome(this) && AlfieHome.menuOpen(root) && AlfieHome.onMenuKey(event)) {
             return true;
         }
-        if (GlassProfile.isAlfie(this) && AlfieHome.carrying()) {
+        if (GlassProfile.hudHome(this) && AlfieHome.carrying()) {
             if (AlfieHome.onKey(event)) return true;
         }
-        if (GlassProfile.isAlfie(this) && !reordering && AlfieHome.onHomeNavKey(root, event)) {
+        if (GlassProfile.isFan(this) && !reordering && FanHome.onHomeNavKey(root, event)) {
+            return true;
+        }
+        if (GlassProfile.hudHome(this) && !reordering && AlfieHome.onHomeNavKey(root, event)) {
             return true;
         }
         if (!reordering) return super.dispatchKeyEvent(event);
@@ -1908,7 +1933,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     private void applySideInsets() {
         View content = findViewById(R.id.homeContent);
-        if (GlassProfile.isAlfie(this)) {
+        if (GlassProfile.hudHome(this)) {
             int pad = Math.round(AlfieHome.PAD_DP * getResources().getDisplayMetrics().density);
             if (content.getPaddingStart() != pad || content.getPaddingEnd() != pad
                     || content.getPaddingTop() != pad) {
@@ -2913,7 +2938,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 wifiIcon = icon;
                 btnWifi.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
             }
-            if (GlassProfile.isAlfie(this)) {
+            if (GlassProfile.hudHome(this)) {
                 btnWifi.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(0xFFFFFFFF));
             } else {
                 ColorStateList tint = online ? wifiOnlineTint : wifiPlainTint;

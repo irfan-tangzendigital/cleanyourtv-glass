@@ -2,4 +2,9 @@
 <resources>
     <!-- View tag key: a view's focus springs (FocusSpring). -->
     <item name="focus_spring" type="id" />
+    <item name="clockStack" type="id" />
+    <item name="fanAppsTitle" type="id" />
+    <item name="jarvisBlack" type="id" />
+    <item name="jarvisStill" type="id" />
+    <item name="jarvisVideo" type="id" />
 </resources>

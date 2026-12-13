@@ -313,7 +313,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 fresh.add(new Entry(label, component, banner, icon));
             }
         }
-        if (GlassProfile.isAlfie(ctx)) {
+        if (GlassProfile.hudHome(ctx)) {
             List<Entry> keep = new ArrayList<>();
             for (String pkg : favourites) {
                 for (Entry e : fresh) {

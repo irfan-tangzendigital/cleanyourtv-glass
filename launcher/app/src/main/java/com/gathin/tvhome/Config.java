@@ -612,7 +612,7 @@ final class Config {
         Festival festival = json == null ? Festival.NONE : Festival.parse(string(json, "festival", ""),
                 string(json, "festival_until", ""), string(json, "greeting", ""), string(json, "accent_color", ""));
 
-        if (GlassProfile.isAlfie(ctx)) {
+        if (GlassProfile.hudHome(ctx)) {
             List<String> resolved = GlassProfile.dockPackages(ctx);
             if (!resolved.isEmpty()) dock = resolved;
             fillDock = false;

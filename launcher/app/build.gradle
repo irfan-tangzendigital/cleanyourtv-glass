@@ -35,6 +35,11 @@ android {
         }
     }
 
+    androidResources {
+        // Jarvis HUD videos are played from the APK; uncompressed so MediaPlayer can mmap them.
+        noCompress += 'mp4'
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

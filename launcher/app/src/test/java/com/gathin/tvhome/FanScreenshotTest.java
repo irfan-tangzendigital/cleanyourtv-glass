@@ -1,0 +1,284 @@
+package com.gathin.tvhome;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextClock;
+import android.widget.TextView;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.LooperMode;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
+
+/** 1920×1080 fan HUD renders, plus alfie-home.png to prove Alfie is untouched. */
+@RunWith(org.robolectric.RobolectricTestRunner.class)
+@Config(sdk = 30, qualifiers = "w1920dp-h1080dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+public class FanScreenshotTest {
+
+    private static final int W = 1920;
+    private static final int H = 1080;
+    private static final String WX = "{"
+            + "\"current\":{\"time\":\"2026-12-10T14:00\",\"interval\":900,"
+            + "\"temperature_2m\":31,\"apparent_temperature\":34,\"weather_code\":51,"
+            + "\"wind_speed_10m\":12,\"relative_humidity_2m\":68,\"is_day\":1,\"uv_index\":6},"
+            + "\"hourly\":{\"time\":[\"2026-12-10T14:00\",\"2026-12-10T15:00\","
+            + "\"2026-12-10T16:00\",\"2026-12-10T17:00\",\"2026-12-10T18:00\",\"2026-12-10T19:00\"],"
+            + "\"temperature_2m\":[31,31,30,30,29,28],"
+            + "\"weather_code\":[51,51,51,51,51,51],"
+            + "\"visibility\":[10000,10000,10000,10000,10000,10000]},"
+            + "\"daily\":{\"time\":[\"2026-12-10\"],"
+            + "\"temperature_2m_max\":[34],\"temperature_2m_min\":[28],\"uv_index_max\":[6]}}";
+
+    @Before
+    public void setUp() {
+        Activity seed = Robolectric.buildActivity(Activity.class).create().get();
+        GlassProfile.set(seed, GlassProfile.DEFAULT);
+        seed.getSharedPreferences(Weather.PREFS, 0).edit().clear().commit();
+        WatchNextArt.inline = true;
+        WatchNextArt.clearCache();
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop.skipCodec = true;
+    }
+
+    @After
+    public void tearDown() {
+        Activity seed = Robolectric.buildActivity(Activity.class).create().get();
+        GlassProfile.set(seed, GlassProfile.DEFAULT);
+        seed.getSharedPreferences(Weather.PREFS, 0).edit().clear().commit();
+        WatchNextArt.inline = false;
+        WatchNextArt.fetch = WatchNextArt::readBytes;
+        WatchNextArt.clearCache();
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop.skipCodec = false;
+    }
+
+    @Test
+    public void fanHome() throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stamp(root, R.id.clock, "14:45");
+        stamp(root, R.id.date, "Thu, 10 Dec 2026");
+        fill(root, a);
+        if (a.jarvis != null) a.jarvis.showStill();
+        capture(root, "fan-home.png");
+        assertEquals(View.GONE, a.findViewById(R.id.alfieBackdrop).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieColumn).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieDock).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieContinue).getVisibility());
+        assertEquals("Apps", String.valueOf(((TextView) a.findViewById(R.id.fanAppsTitle)).getText()));
+        ViewGroup dock = (ViewGroup) a.findViewById(R.id.alfieDock);
+        assertEquals(7, dock.getChildCount());
+        String[] labels = {"Netflix", "YouTube", "Disney+", "HBO Max", "Prime Video", "bilibili", "Apps"};
+        for (int d = 0; d < labels.length; d++) {
+            TextView lab = dock.getChildAt(d).findViewById(R.id.alfieDockLabel);
+            assertEquals(labels[d], String.valueOf(lab.getText()));
+            assertEquals(View.VISIBLE, lab.getVisibility());
+            assertTrue(lab.getHeight() > 0);
+        }
+        TextView temp = a.findViewById(R.id.wxTemp);
+        assertTrue(String.valueOf(temp.getText()).contains("31"));
+        TextView uv = a.findViewById(R.id.wxUvAqi);
+        assertEquals("UV 6 · AQI 42", String.valueOf(uv.getText()));
+        View np = a.findViewById(R.id.npBlockAlfie);
+        assertEquals("Play Date", String.valueOf(((TextView) np.findViewById(R.id.npTitle)).getText()));
+        assertTrue("now playing clipped off", np.getWidth() > 80 && np.getHeight() > 24);
+        View weather = a.findViewById(R.id.alfieWeather);
+        assertTrue("weather clipped off", weather.getWidth() > 80 && weather.getHeight() > 24);
+        assertEquals(View.GONE, a.findViewById(R.id.widgetRow).getVisibility());
+        assertTrue(a.findViewById(R.id.alfieContinue).getTop()
+                <= a.findViewById(R.id.alfieDockScroll).getTop());
+        c.destroy();
+    }
+
+    @Test
+    public void fanNowPlayingFocus() throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stamp(root, R.id.clock, "14:45");
+        stamp(root, R.id.date, "Thu, 10 Dec 2026");
+        fill(root, a);
+        if (a.jarvis != null) a.jarvis.showStill();
+        View np = a.findViewById(R.id.npBlockAlfie);
+        assertTrue(np.requestFocus());
+        capture(root, "fan-np-focus.png");
+        assertTrue(np.isFocused());
+        c.destroy();
+    }
+
+    @Test
+    public void fanClock() throws Exception {
+        writeWeather();
+        Activity seed = Robolectric.buildActivity(Activity.class).create().get();
+        GlassProfile.set(seed, GlassProfile.FAN);
+        ActivityController<ClockActivity> c = Robolectric.buildActivity(ClockActivity.class);
+        ClockActivity a = c.create().get();
+        View root = a.findViewById(android.R.id.content);
+        View content = a.findViewById(R.id.dreamContent);
+        if (content != null) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+        }
+        ClockScene scene = a.scene();
+        scene.bindWeather(Weather.parse(WX, System.currentTimeMillis()).withAqi(42));
+        scene.bindNowPlaying("Play Date", "Melanie Martinez", art(), 138_000, 239_000);
+        stamp(root, R.id.dreamClockHour, "14");
+        stamp(root, R.id.dreamClockMinute, "45");
+        stamp(root, R.id.dreamDate, "THU, 10 DEC 2026");
+        shadowOf(root.getContext().getMainLooper()).idle();
+        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, W, H);
+        scene.placeAlfieClock();
+        capture(root, "fan-clock.png");
+        assertEquals(View.GONE, a.findViewById(R.id.dreamAmbient).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.dreamWeather).getVisibility());
+        assertTrue(a.findViewById(R.id.dreamPrayer) == null
+                || a.findViewById(R.id.dreamPrayer).getVisibility() == View.GONE);
+        c.destroy();
+    }
+
+    @Test
+    public void alfieHomeUntouched() throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stamp(root, R.id.clock, "14:45");
+        stamp(root, R.id.date, "Thu, 10 Dec 2026");
+        AlfieHome.bindWeather(root.findViewById(R.id.alfieWeather), a,
+                Weather.parse(WX, System.currentTimeMillis()).withAqi(42));
+        View np = root.findViewById(R.id.npBlockAlfie);
+        AlfieHome.bindNowPlaying(np, "Play Date", "Melanie Martinez", art(), 138_000, 239_000);
+        AlfieHome.bindDock((ViewGroup) root.findViewById(R.id.alfieDock), a, false);
+        AlfieHome.bindContinue((ViewGroup) root.findViewById(R.id.alfieContinue), a, watchNextItems());
+        capture(root, "alfie-home.png");
+        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieBackdrop).getVisibility());
+        assertFalse(GlassProfile.isFan(a));
+        TextClock clock = a.findViewById(R.id.clock);
+        assertEquals(AlfieHome.CLOCK_SP, clock.getTextSize(), 0.5f);
+        c.destroy();
+    }
+
+    private static void fill(View root, Activity a) {
+        AlfieHome.bindWeather(root.findViewById(R.id.alfieWeather), a,
+                Weather.parse(WX, System.currentTimeMillis()).withAqi(42));
+        View np = root.findViewById(R.id.npBlockAlfie);
+        AlfieHome.bindNowPlaying(np, "Play Date", "Melanie Martinez", art(), 138_000, 239_000);
+        FanHome.tintSeeker(np);
+        AlfieHome.bindDock((ViewGroup) root.findViewById(R.id.alfieDock), a, false);
+        AlfieHome.bindContinue((ViewGroup) root.findViewById(R.id.alfieContinue), a, watchNextItems());
+    }
+
+    private static List<WatchNext.Item> watchNextItems() {
+        List<WatchNext.Item> out = new ArrayList<>();
+        out.add(item("Stranger Things", "S4 E3 · Chapter Three", 0xFF7C4DFF, 1_800_000, 3_600_000));
+        out.add(item("Wednesday", "S1 E4 · Woe What a Night", 0xFF90A4AE, 900_000, 2_400_000));
+        out.add(item("The Bear", "S2 E1 · Beef", 0xFF039BE5, 1_200_000, 2_000_000));
+        out.add(item("Bluey", "S3 E12 · Relax", 0xFFFFB300, 240_000, 420_000));
+        out.add(item("Arcane", "S1 E3 · Some Mysteries", 0xFF546E7A, 1_500_000, 2_400_000));
+        return out;
+    }
+
+    private static WatchNext.Item item(String title, String episode, int color, long pos, long dur) {
+        return new WatchNext.Item(title, episode, posterFile(title, color), null,
+                "com.gathin.tvhome", pos, dur, false);
+    }
+
+    private static String posterFile(String name, int color) {
+        try {
+            Bitmap bmp = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888);
+            bmp.eraseColor(color);
+            File f = new File(System.getProperty("java.io.tmpdir"),
+                    "fan-cw-" + name.replace(' ', '_') + ".png");
+            FileOutputStream os = new FileOutputStream(f);
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, os);
+            os.close();
+            return f.toURI().toString();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static Bitmap art() {
+        Bitmap bmp = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
+        bmp.eraseColor(0xFFE8A0C8);
+        return bmp;
+    }
+
+    private static void writeWeather() {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        ctx.getSharedPreferences(Weather.PREFS, 0).edit()
+                .putString(Weather.KEY_JSON, WX)
+                .putString(Weather.KEY_AQ, "{\"current\":{\"us_aqi\":42}}")
+                .putLong(Weather.KEY_AT, System.currentTimeMillis())
+                .commit();
+    }
+
+    private static void stamp(View root, int id, String text) {
+        View v = root.findViewById(id);
+        if (v instanceof TextClock) ((TextClock) v).setText(text);
+        else if (v instanceof TextView) ((TextView) v).setText(text);
+    }
+
+    private static void capture(View root, String name) throws Exception {
+        shadowOf(root.getContext().getMainLooper()).idle();
+        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, W, H);
+        root.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+        root.draw(canvas);
+        File dir = new File("/opt/cursor/artifacts");
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            dir = new File("build/reports/alfie");
+            dir.mkdirs();
+        }
+        File out = new File(dir, name);
+        FileOutputStream os = new FileOutputStream(out);
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, os);
+        os.close();
+        assertTrue(name + " empty", out.length() > 0);
+        boolean varied = false;
+        int first = bmp.getPixel(0, 0);
+        for (int y = 0; y < H && !varied; y += 12) {
+            for (int x = 0; x < W; x += 12) {
+                if (bmp.getPixel(x, y) != first) {
+                    varied = true;
+                    break;
+                }
+            }
+        }
+        assertTrue(name + " flat " + Integer.toHexString(first), varied || Color.alpha(first) > 0);
+    }
+}

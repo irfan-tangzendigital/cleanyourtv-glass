@@ -329,7 +329,7 @@ final class NowPlaying {
 
     /** Alfie card stays visible: Allow access without the listener, Nothing playing when it is idle. */
     private void bindAlfieFallback() {
-        if (!GlassProfile.isAlfie(activity)) return;
+        if (!GlassProfile.hudHome(activity)) return;
         View np = activity.findViewById(R.id.npBlockAlfie);
         if (np == null) return;
         if (MediaSessions.listenerGranted(activity)) AlfieHome.bindNowPlayingIdle(np);
@@ -419,10 +419,13 @@ final class NowPlaying {
         String a = MediaSessions.artist(meta);
         String album = meta.getString(MediaMetadata.METADATA_KEY_ALBUM);
         strip.setText(t, a);
-        if (GlassProfile.isAlfie(activity)) {
+        if (GlassProfile.hudHome(activity)) {
             View np = activity.findViewById(R.id.npBlockAlfie);
-            if (np != null) AlfieHome.bindNowPlaying(np, t, a, MediaSessions.bitmapArt(meta),
-                    position(), duration(), isPlaying());
+            if (np != null) {
+                AlfieHome.bindNowPlaying(np, t, a, MediaSessions.bitmapArt(meta),
+                        position(), duration(), isPlaying());
+                if (GlassProfile.isFan(activity)) FanHome.tintSeeker(np);
+            }
         }
         listenTitle.setText(t);
         listenArtist.setText(a);
@@ -475,7 +478,7 @@ final class NowPlaying {
 
     private void bindState(PlaybackState state) {
         if (state == null) {
-            if (GlassProfile.isAlfie(activity)) {
+            if (GlassProfile.hudHome(activity)) {
                 View np = activity.findViewById(R.id.npBlockAlfie);
                 AlfieHome.setNpPlaying(np, false, PlaybackState.STATE_NONE);
             }
@@ -512,9 +515,10 @@ final class NowPlaying {
         firstMargin(previous, play, next, listen);
         firstMargin(listenPrevious, listenPlay, listenNext, listenOpen);
         if (!seekable && (ribbon.isFocused() || listenRibbon.isFocused())) focusControl(inListening);
-        if (GlassProfile.isAlfie(activity)) {
+        if (GlassProfile.hudHome(activity)) {
             View np = activity.findViewById(R.id.npBlockAlfie);
             AlfieHome.setNpPlaying(np, playing, state.getState());
+            if (GlassProfile.isFan(activity)) FanHome.tintSeeker(np);
         }
     }
 
@@ -742,7 +746,7 @@ final class NowPlaying {
         trackKey = "";
         artGeneration++;
         if (hadFocus && !host.stripHasFocus()) host.focusDock();
-        if (GlassProfile.isAlfie(activity)) {
+        if (GlassProfile.hudHome(activity)) {
             bindAlfieFallback();
         }
     }

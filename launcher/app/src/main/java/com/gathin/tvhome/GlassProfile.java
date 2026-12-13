@@ -11,8 +11,9 @@ import java.util.Locale;
 
 /**
  * Per-TV look. Default is the current Glass home. {@code alfie} is Alfie's bedroom PRISM+.
- * Stored in app prefs so {@code adb install -r} keeps it. Set with:
- * {@code adb shell am start -n com.gathin.tvhome/.MainActivity --es glass_profile alfie}
+ * {@code fan} is Fan's bedroom PRISM+ (Jarvis HUD). Stored in app prefs so
+ * {@code adb install -r} keeps it. Set with:
+ * {@code adb shell am start -n com.gathin.tvhome/.MainActivity --es glass_profile fan}
  */
 final class GlassProfile {
 
@@ -21,6 +22,7 @@ final class GlassProfile {
     static final String EXTRA = "glass_profile";
     static final String ACTION = "com.gathin.tvhome.SET_PROFILE";
     static final String ALFIE = "alfie";
+    static final String FAN = "fan";
     static final String DEFAULT = "";
 
     /** One installed package per slot; missing slots are skipped. Last slot is Play Store as Apps. */
@@ -73,19 +75,29 @@ final class GlassProfile {
         return ALFIE.equals(get(ctx));
     }
 
-    static boolean prayerEnabled(boolean configOn, boolean alfie) {
-        return configOn && !alfie;
+    static boolean isFan(Context ctx) {
+        return FAN.equals(get(ctx));
+    }
+
+    /** Alfie or Fan: labelled dock + Continue Watching, no default grid/MUIS. */
+    static boolean hudHome(Context ctx) {
+        return isAlfie(ctx) || isFan(ctx);
+    }
+
+    static boolean prayerEnabled(boolean configOn, boolean hidePrayer) {
+        return configOn && !hidePrayer;
     }
 
     static String normalize(String name) {
         if (name == null) return DEFAULT;
         String n = name.trim().toLowerCase(Locale.ROOT);
         if (ALFIE.equals(n)) return ALFIE;
+        if (FAN.equals(n)) return FAN;
         return DEFAULT;
     }
 
     static int clockLayout(Context ctx) {
-        return isAlfie(ctx) ? R.layout.dream_clock_alfie : R.layout.dream_clock;
+        return hudHome(ctx) ? R.layout.dream_clock_alfie : R.layout.dream_clock;
     }
 
     /** First installed package in each slot. Empty when none of the apps are on the TV. */
