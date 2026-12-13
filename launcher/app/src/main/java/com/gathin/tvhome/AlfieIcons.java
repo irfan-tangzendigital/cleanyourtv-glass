@@ -14,9 +14,11 @@ import java.util.Locale;
 
 /**
  * White brand glyphs for the alfie dock and All apps. Path data from Simple Icons (CC0);
- * see {@code launcher/SIMPLE-ICONS-CC0.txt}. Mapped streaming apps with no Simple Icons
- * slug get a thin white wordmark. Remaining apps get a category symbol or a first-letter
- * mark, never a coloured launcher icon or the old document glyph.
+ * see {@code launcher/SIMPLE-ICONS-CC0.txt}. Disney+, Prime Video, Viu and meWATCH use
+ * homemade flat white vectors (Simple Icons does not ship them). HBO Max uses the
+ * Simple Icons HBO MAX lettering, never the plated Max mark. Remaining unmapped apps
+ * get a thin white wordmark, a category symbol or a first-letter mark — never a
+ * coloured launcher icon or the old document glyph.
  */
 final class AlfieIcons {
 
@@ -29,15 +31,16 @@ final class AlfieIcons {
 
     static Drawable glyph(Context ctx, String pkg) {
         if (ctx == null) return null;
-        String mark = wordmark(pkg);
-        if (mark != null) return textMark(ctx, mark);
-        int res = resFor(pkg);
+        String name = label(ctx, pkg);
+        int res = resFor(pkg, name);
         if (res == 0 || res == R.drawable.ic_alfie_generic) {
-            int cat = categoryRes(pkg, label(ctx, pkg));
+            int cat = categoryRes(pkg, name);
             if (cat != 0) res = cat;
         }
         if (res == 0 || res == R.drawable.ic_alfie_generic) {
-            Drawable letter = letterMark(ctx, label(ctx, pkg));
+            String mark = wordmark(pkg);
+            if (mark != null) return textMark(ctx, mark);
+            Drawable letter = letterMark(ctx, name);
             if (letter != null) return letter;
             res = R.drawable.ic_alfie_generic;
         }
@@ -45,51 +48,88 @@ final class AlfieIcons {
             Drawable d = ctx.getDrawable(res);
             return d == null ? null : d.mutate();
         } catch (RuntimeException e) {
-            return letterMark(ctx, label(ctx, pkg));
+            return letterMark(ctx, name);
         }
     }
 
     static int resFor(String pkg) {
+        return resFor(pkg, null);
+    }
+
+    static int resFor(String pkg, String name) {
         if (AlfieHome.APPS_KEY.equals(pkg)) return R.drawable.ic_alfie_apps;
-        if (wordmark(pkg) != null) return 0;
         String slug = slugFor(pkg);
         int res = slug == null ? 0 : resForSlug(slug);
         if (res != 0) return res;
-        int cat = categoryRes(pkg, null);
+        int brand = brandRes(pkg, name);
+        if (brand != 0) return brand;
+        int cat = categoryRes(pkg, name);
         return cat != 0 ? cat : R.drawable.ic_alfie_generic;
     }
 
     static boolean known(String pkg) {
         if (AlfieHome.APPS_KEY.equals(pkg)) return true;
         String slug = slugFor(pkg);
-        return slug != null && resForSlug(slug) != 0;
+        if (slug != null && resForSlug(slug) != 0) return true;
+        return brandRes(pkg, null) != 0;
     }
 
     /**
-     * Plain white wordmark for mapped streaming apps Simple Icons does not ship
-     * (Disney+, Prime Video, HBO Max's plated Max mark, Hulu / Peacock) and a
-     * few labelled brands with no slug (meWATCH, CryptoTV, E-POP).
+     * Plain white wordmark for brands with no bundled vector (Hulu, Peacock,
+     * CryptoTV, E-POP). Disney+, Prime Video, HBO Max, Viu and meWATCH are vectors.
      */
     static String wordmark(String pkg) {
         if (pkg == null || pkg.isEmpty()) return null;
         String p = pkg.toLowerCase(Locale.US);
-        if (p.contains("disney")) return "Disney+";
         if (p.contains("hulu")) return "hulu";
         if (p.contains("peacock")) return "Peacock";
-        if (p.contains("primevideo") || p.contains("prime.video")
-                || (p.contains("amazon") && (p.contains("video") || p.contains("avod")
-                || p.contains("livingroom") || p.contains("aiv")))) {
-            return "prime video";
-        }
-        if (p.contains("wbd.stream") || p.contains("wbd.beam") || p.contains("hbomax")
-                || p.contains("hbo.hbonow") || p.contains("hbo.hbo")
-                || (p.contains("hbo") && (p.contains("max") || p.contains("now")))) {
-            return "HBO Max";
-        }
-        if (p.contains("mewatch") || p.contains("me.watch")) return "meWATCH";
         if (p.contains("cryptotv") || p.contains("crypto.tv")) return "CryptoTV";
         if (p.contains("epop") || p.contains("e-pop") || p.contains("e.pop")) return "E-POP";
         return null;
+    }
+
+    /** Package or launcher-label match for homemade / HBO MAX lettering glyphs. */
+    static int brandRes(String pkg, String name) {
+        String hay = ((pkg == null ? "" : pkg) + " " + (name == null ? "" : name))
+                .toLowerCase(Locale.US);
+        if (isDisney(hay)) return R.drawable.ic_alfie_disneyplus;
+        if (isPrime(hay)) return R.drawable.ic_alfie_primevideo;
+        if (isHboMax(hay)) return R.drawable.ic_alfie_hbomax;
+        if (isViu(hay)) return R.drawable.ic_alfie_viu;
+        if (isMeWatch(hay)) return R.drawable.ic_alfie_mewatch;
+        return 0;
+    }
+
+    private static boolean isDisney(String hay) {
+        return hay.contains("disneyplus") || hay.contains("disney+")
+                || hay.contains("disney plus") || hay.contains("hotstar")
+                || hay.contains("starplus") || hay.contains("star+")
+                || (hay.contains("disney") && (hay.contains("plus") || hay.contains("dplus")));
+    }
+
+    private static boolean isPrime(String hay) {
+        return hay.contains("primevideo") || hay.contains("prime video")
+                || hay.contains("prime.video") || hay.contains("amazonvideo")
+                || hay.contains("avod")
+                || (hay.contains("amazon") && (hay.contains("video") || hay.contains("livingroom")
+                || hay.contains("aiv") || hay.contains("prime")));
+    }
+
+    private static boolean isHboMax(String hay) {
+        return hay.contains("hbomax") || hay.contains("hbo max") || hay.contains("wbd.stream")
+                || hay.contains("wbd.beam") || hay.contains("hbo.hbonow") || hay.contains("hbo.go")
+                || hay.contains("warnerbros.hbo") || hay.contains("wbd.hbo")
+                || (hay.contains("hbo") && (hay.contains("max") || hay.contains("now")
+                || hay.contains("stream") || hay.contains("go")));
+    }
+
+    private static boolean isViu(String hay) {
+        return hay.contains("viu") || hay.contains("vuclip");
+    }
+
+    private static boolean isMeWatch(String hay) {
+        return hay.contains("mewatch") || hay.contains("me.watch") || hay.contains("me watch")
+                || (hay.contains("mediacorp") && hay.contains("watch"));
     }
 
     static int categoryRes(String pkg, String label) {
@@ -111,7 +151,7 @@ final class AlfieIcons {
             return R.drawable.ic_alfie_cat_cast;
         }
         if (hay.contains("livetv") || hay.contains("live tv") || hay.contains("live.tv")
-                || hay.contains("mewatch") || hay.contains("tuner") || hay.contains("dvb")
+                || hay.contains("tuner") || hay.contains("dvb")
                 || hay.contains("tvinput")) {
             return R.drawable.ic_alfie_cat_livetv;
         }
@@ -246,6 +286,11 @@ final class AlfieIcons {
         String p = pkg.toLowerCase(Locale.US);
         if (p.contains("plex")) return "Plex";
         if (p.contains("spotify")) return "Spotify";
+        if (p.contains("twitch")) return "Twitch";
+        if (isDisney(p)) return "Disney+";
+        if (isPrime(p)) return "Prime Video";
+        if (isHboMax(p)) return "HBO Max";
+        if (isViu(p)) return "Viu";
         if (p.contains("zeus")) return "Zeus";
         if (p.contains("firefox")) return "Firefox";
         if (p.contains("bilibili") || p.contains("danmaku") || p.contains("bstar")) return "bilibili";
@@ -276,6 +321,27 @@ final class AlfieIcons {
         String exact = exactSlug(p);
         if (exact != null) return exact;
         if (p.contains("netflix")) return "netflix";
+        if (p.contains("disneyplus") || p.contains("disney.disney") || p.contains("hotstar")
+                || p.contains("starplus") || (p.contains("disney") && p.contains("plus"))) {
+            return "disneyplus";
+        }
+        if (p.contains("primevideo") || p.contains("prime.video") || p.contains("amazonvideo")
+                || p.contains("avod")
+                || (p.contains("amazon") && (p.contains("video") || p.contains("livingroom")
+                || p.contains("aiv")))) {
+            return "primevideo";
+        }
+        if (p.contains("hbomax") || p.contains("wbd.stream") || p.contains("wbd.beam")
+                || p.contains("hbo.hbonow") || p.contains("hbo.hbomax") || p.contains("hbo.go")
+                || p.contains("warnerbros.hbo") || p.contains("wbd.hbo")
+                || (p.contains("hbo") && (p.contains("max") || p.contains("now")))) {
+            return "hbomax";
+        }
+        if (p.contains("viu") || p.contains("vuclip")) return "viu";
+        if (p.contains("mewatch") || p.contains("me.watch")
+                || (p.contains("mediacorp") && p.contains("watch"))) {
+            return "mewatch";
+        }
         if (p.contains("youtubemusic") || p.contains("youtube.tvmusic") || p.contains("youtube.music")) {
             return "youtubemusic";
         }
@@ -365,6 +431,39 @@ final class AlfieIcons {
             case "com.spotify.tv.android":
             case "com.spotify.music":
                 return "spotify";
+            case "com.disney.disneyplus":
+            case "in.startv.hotstar":
+            case "in.startv.hotstar.dplus":
+            case "in.startv.hotstar.tv":
+            case "com.disney.starplus":
+            case "com.disneyplus.mea":
+            case "com.disneyplus.ph":
+                return "disneyplus";
+            case "com.amazon.amazonvideo.livingroom":
+            case "com.amazon.avod.thirdpartyclient":
+                return "primevideo";
+            case "com.wbd.stream":
+            case "com.wbd.beam":
+            case "com.hbo.hbonow":
+            case "com.hbo.hbomax":
+            case "com.hbo.go":
+            case "com.warnerbros.hbomax":
+            case "com.wbd.hbomax":
+                return "hbomax";
+            case "com.viu.tv":
+            case "com.vuclip.viu":
+            case "com.viu.phone":
+                return "viu";
+            case "com.mewatch.tv":
+            case "sg.mediacorp.android.mewatch":
+            case "com.mediacorp.mewatch":
+                return "mewatch";
+            case "com.twitch.android.tv":
+            case "tv.twitch.android.app":
+                return "twitch";
+            case "com.plexapp.android":
+            case "com.plexapp.mediaserver.smb":
+                return "plex";
             case "com.android.vending":
                 return "googleplay";
             default:
@@ -385,6 +484,7 @@ final class AlfieIcons {
             case "crunchyroll": return R.drawable.ic_si_crunchyroll;
             case "dailymotion": return R.drawable.ic_si_dailymotion;
             case "discord": return R.drawable.ic_si_discord;
+            case "disneyplus": return R.drawable.ic_alfie_disneyplus;
             case "dropbox": return R.drawable.ic_si_dropbox;
             case "ea": return R.drawable.ic_si_ea;
             case "emby": return R.drawable.ic_si_emby;
@@ -397,14 +497,15 @@ final class AlfieIcons {
             case "googlephotos": return R.drawable.ic_si_googlephotos;
             case "googleplay": return R.drawable.ic_si_googleplay;
             case "googletv": return R.drawable.ic_si_googletv;
-            case "hbo": return R.drawable.ic_si_hbo;
-            case "hbomax": return R.drawable.ic_si_hbomax;
+            case "hbo": return R.drawable.ic_alfie_hbomax;
+            case "hbomax": return R.drawable.ic_alfie_hbomax;
             case "instagram": return R.drawable.ic_si_instagram;
             case "jellyfin": return R.drawable.ic_si_jellyfin;
             case "kakao": return R.drawable.ic_si_kakao;
             case "kodi": return R.drawable.ic_si_kodi;
             case "line": return R.drawable.ic_si_line;
-            case "max": return R.drawable.ic_si_hbomax;
+            case "max": return R.drawable.ic_alfie_hbomax;
+            case "mewatch": return R.drawable.ic_alfie_mewatch;
             case "netflix": return R.drawable.ic_si_netflix;
             case "niconico": return R.drawable.ic_si_niconico;
             case "opera": return R.drawable.ic_si_opera;
@@ -412,6 +513,7 @@ final class AlfieIcons {
             case "paramountplus": return R.drawable.ic_si_paramountplus;
             case "playstation": return R.drawable.ic_si_playstation;
             case "plex": return R.drawable.ic_si_plex;
+            case "primevideo": return R.drawable.ic_alfie_primevideo;
             case "reddit": return R.drawable.ic_si_reddit;
             case "roku": return R.drawable.ic_si_roku;
             case "signal": return R.drawable.ic_si_signal;
@@ -427,6 +529,7 @@ final class AlfieIcons {
             case "twitch": return R.drawable.ic_si_twitch;
             case "ubisoft": return R.drawable.ic_si_ubisoft;
             case "vimeo": return R.drawable.ic_si_vimeo;
+            case "viu": return R.drawable.ic_alfie_viu;
             case "vlcmediaplayer": return R.drawable.ic_si_vlcmediaplayer;
             case "wechat": return R.drawable.ic_si_wechat;
             case "whatsapp": return R.drawable.ic_si_whatsapp;

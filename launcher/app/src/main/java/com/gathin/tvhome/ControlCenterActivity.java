@@ -875,8 +875,8 @@ public final class ControlCenterActivity extends Activity {
         } else if (onEthernet()) {
             state = getString(R.string.ethernet);
         } else {
-            String ssid = ssid();
-            state = ssid != null ? ssid : getString(R.string.cc_not_connected);
+            state = WifiStatus.caption(onWifi(), ssid(),
+                    getString(R.string.cc_connected), getString(R.string.cc_not_connected));
         }
         wifiTile.set(icon, enabled, state);
     }
@@ -912,18 +912,28 @@ public final class ControlCenterActivity extends Activity {
 
     private boolean onEthernet() {
         if (connectivity == null) return false;
-        NetworkCapabilities caps = connectivity.getNetworkCapabilities(connectivity.getActiveNetwork());
-        return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+        try {
+            NetworkCapabilities caps = connectivity.getNetworkCapabilities(connectivity.getActiveNetwork());
+            return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private boolean onWifi() {
+        if (connectivity == null) return false;
+        try {
+            return WifiStatus.onWifi(connectivity.getNetworkCapabilities(connectivity.getActiveNetwork()));
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /** The Wi-Fi network's name, or null when not connected or the location grant is missing. */
     private String ssid() {
         try {
             WifiInfo info = wifi.getConnectionInfo();
-            String ssid = info != null ? info.getSSID() : null;
-            if (ssid == null) return null;
-            ssid = ssid.replace("\"", "").trim();
-            return ssid.isEmpty() || ssid.contains("unknown") || ssid.equals("0x") ? null : ssid;
+            return WifiStatus.namedSsid(info != null ? info.getSSID() : null);
         } catch (RuntimeException e) {
             return null;
         }

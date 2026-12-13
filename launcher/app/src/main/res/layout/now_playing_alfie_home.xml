@@ -146,6 +146,10 @@
             android:id="@+id/npRibbon"
             android:layout_width="match_parent"
             android:layout_height="8dp"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:defaultFocusHighlightEnabled="false"
+            android:background="@android:color/transparent"
             android:contentDescription="@string/now_playing_position" />
 
         <TextView

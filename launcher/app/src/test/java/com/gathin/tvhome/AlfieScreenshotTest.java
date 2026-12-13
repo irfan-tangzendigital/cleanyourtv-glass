@@ -29,6 +29,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -139,14 +140,22 @@ public class AlfieScreenshotTest {
         float dp = a.getResources().getDisplayMetrics().density;
         assertEquals(32f * dp, dockIcon.getHeight(), 1f);
         assertEquals(R.drawable.ic_si_netflix, AlfieIcons.resFor("com.netflix.ninja"));
-        assertEquals("Disney+", AlfieIcons.wordmark("com.disney.disneyplus"));
-        assertEquals("prime video", AlfieIcons.wordmark("com.amazon.amazonvideo.livingroom"));
+        assertNull(AlfieIcons.wordmark("com.disney.disneyplus"));
+        assertNull(AlfieIcons.wordmark("com.amazon.amazonvideo.livingroom"));
         android.widget.ImageView disneyIcon = dock.getChildAt(2).findViewById(R.id.alfieDockIcon);
-        assertTrue(disneyIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
-        assertEquals(0, AlfieIcons.resFor("com.disney.disneyplus"));
-        assertEquals("HBO Max", AlfieIcons.wordmark("com.wbd.stream"));
+        assertFalse(disneyIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+        assertEquals(R.drawable.ic_alfie_disneyplus, AlfieIcons.resFor("com.disney.disneyplus"));
+        assertEquals(R.drawable.ic_alfie_hbomax, AlfieIcons.resFor("com.wbd.stream"));
         android.widget.ImageView hboIcon = dock.getChildAt(3).findViewById(R.id.alfieDockIcon);
-        assertTrue(hboIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+        assertFalse(hboIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+        android.widget.ImageView primeIcon = dock.getChildAt(4).findViewById(R.id.alfieDockIcon);
+        assertFalse(primeIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+        assertWhiteGlyph(dock.getChildAt(0).findViewById(R.id.alfieDockIcon));
+        assertWhiteGlyph(disneyIcon);
+        assertWhiteGlyph(hboIcon);
+        assertWhiteGlyph(primeIcon);
+        assertWhiteGlyph(dock.getChildAt(1).findViewById(R.id.alfieDockIcon));
+        assertWhiteGlyph(dock.getChildAt(5).findViewById(R.id.alfieDockIcon));
         assertEquals(View.VISIBLE, npBlock.findViewById(R.id.npControls).getVisibility());
         assertDarkGlyphOnWhite(npBlock.findViewById(R.id.npPlay));
         assertNotNull(a.findViewById(R.id.btnSettings));
@@ -349,6 +358,9 @@ public class AlfieScreenshotTest {
         stamp(root, R.id.dreamDate, "THU, 10 DEC 2026");
         captureClock(scene, root, "alfie-clock.png");
         assertAlfieClockBalanced(a);
+        TextView hour = a.findViewById(R.id.dreamClockHour);
+        assertEquals(136f * a.getResources().getDisplayMetrics().scaledDensity,
+                hour.getTextSize(), 1f);
         assertTrue(a.findViewById(R.id.dreamAlfie) != null);
         assertEquals(View.VISIBLE, a.findViewById(R.id.dreamWeather).getVisibility());
         LinearLayout hours = a.findViewById(R.id.dreamHours);
@@ -478,6 +490,8 @@ public class AlfieScreenshotTest {
         out.add("com.yokee.karaoke");
         out.add("com.karafun.tv");
         out.add("com.mewatch.tv");
+        out.add("com.viu.tv");
+        out.add("tv.twitch.android.app");
         out.add("com.example.livetv");
         out.add("com.castplay.tv");
         out.add("com.ionitech.airscreen");
@@ -548,6 +562,26 @@ public class AlfieScreenshotTest {
         return out;
     }
 
+    private static void assertWhiteGlyph(android.widget.ImageView icon) {
+        assertNotNull(icon);
+        assertNotNull(icon.getDrawable());
+        assertFalse(icon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+        int w = Math.max(1, icon.getWidth());
+        int h = Math.max(1, icon.getHeight());
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        icon.draw(c);
+        int white = 0;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int p = bmp.getPixel(x, y);
+                int sum = Color.red(p) + Color.green(p) + Color.blue(p);
+                if (Color.alpha(p) > 80 && sum > 600) white++;
+            }
+        }
+        assertTrue("dock glyph missing white pixels", white > 8);
+    }
+
     private static void assertDarkGlyphOnWhite(View play) {
         assertNotNull(play);
         int w = Math.max(1, play.getWidth());
@@ -598,8 +632,11 @@ public class AlfieScreenshotTest {
         assertNotNull(time);
         assertNotNull(cards);
         assertNotNull(divider);
+        assertTrue("clock cluster should hug " + content.getWidth(), content.getWidth() < W - 80);
         float contentMid = content.getY() + content.getHeight() / 2f;
         assertTrue("clock cluster mid " + contentMid, Math.abs(contentMid - H / 2f) < 48);
+        float contentMidX = content.getX() + content.getWidth() / 2f;
+        assertTrue("clock cluster x " + contentMidX, Math.abs(contentMidX - W / 2f) < 48);
         float timeMid = content.getY() + time.getTop() + time.getHeight() / 2f;
         float cardsMid = content.getY() + cards.getTop() + cards.getHeight() / 2f;
         assertTrue("time vs cards " + timeMid + " / " + cardsMid, Math.abs(timeMid - cardsMid) < 36);

@@ -738,6 +738,24 @@ final class NowPlaying {
         updateProgress();
     }
 
+    /** Alfie home seeker: ±10 s via {@code seekTo} when the session allows it. */
+    void stripSeekAlfie(int dir) {
+        int code = dir > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
+        onAlfieRibbonKey(code, KeyEvent.ACTION_DOWN, true);
+    }
+
+    boolean onAlfieRibbonKey(int code, int action, boolean focused) {
+        PlaybackState s = controller == null ? null : controller.getPlaybackState();
+        long actions = s == null ? 0 : s.getActions();
+        return AlfieSeek.onKey(code, action, focused, position(), duration(), actions, pos -> {
+            if (controller == null) return;
+            seekTarget = pos;
+            seekAt = SystemClock.elapsedRealtime();
+            controller.getTransportControls().seekTo(pos);
+            updateProgress();
+        });
+    }
+
     void stripFocusControl(int control) {
         View v = stripControl(control);
         if (v != null && v.getVisibility() == View.VISIBLE && v.requestFocus()) return;

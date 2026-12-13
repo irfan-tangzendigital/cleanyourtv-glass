@@ -15,11 +15,9 @@
 
     <LinearLayout
         android:id="@+id/dreamContent"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="center_vertical"
-        android:layout_marginStart="24dp"
-        android:layout_marginEnd="24dp"
+        android:layout_gravity="center"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:clipChildren="false"
@@ -41,7 +39,7 @@
                 android:format12Hour="h"
                 android:format24Hour="HH"
                 android:textColor="#CCFFFFFF"
-                android:textSize="160sp"
+                android:textSize="136sp"
                 android:fontFamily="@font/alfie_thin"
                 android:letterSpacing="0.08"
                 android:includeFontPadding="false" />
@@ -53,7 +51,7 @@
                 android:format12Hour="mm"
                 android:format24Hour="mm"
                 android:textColor="#CCFFFFFF"
-                android:textSize="160sp"
+                android:textSize="136sp"
                 android:fontFamily="@font/alfie_thin"
                 android:letterSpacing="0.08"
                 android:includeFontPadding="false" />

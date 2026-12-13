@@ -253,7 +253,7 @@ final class ClockScene {
 
     /**
      * Alfie lock screen: hug the stacked hour/minute/date, size the divider to the
-     * columns, and centre the whole row vertically (idle and playing).
+     * columns, and centre the whole row horizontally and vertically (idle and playing).
      */
     void placeAlfieClock() {
         if (content == null) return;
@@ -271,6 +271,9 @@ final class ClockScene {
                 lp.height = colH;
                 divider.setLayoutParams(lp);
             }
+        }
+        if (parent != null && parent.getWidth() > 0 && content.getWidth() > 0) {
+            content.setX((parent.getWidth() - content.getWidth()) / 2f);
         }
         if (parent != null && parent.getHeight() > 0 && content.getHeight() > 0) {
             content.setY((parent.getHeight() - content.getHeight()) / 2f);

@@ -501,6 +501,51 @@ final class AlfieHome {
         if (prev != null) prev.setOnClickListener(v -> nowPlaying.stripPrevious());
         if (play != null) play.setOnClickListener(v -> nowPlaying.stripTogglePlay());
         if (next != null) next.setOnClickListener(v -> nowPlaying.stripNext());
+        wireRibbonSeek(card, nowPlaying);
+    }
+
+    /** Focused LEFT/RIGHT on the home seeker seek ±10 s; UP/DOWN stay between controls, bar and dock. */
+    static void wireRibbonSeek(View card, NowPlaying nowPlaying) {
+        if (card == null) return;
+        View ribbon = card.findViewById(R.id.npRibbon);
+        if (ribbon == null) return;
+        ribbon.setFocusable(true);
+        ribbon.setFocusableInTouchMode(true);
+        ribbon.setDefaultFocusHighlightEnabled(false);
+        ribbon.setOnKeyListener((v, code, event) -> {
+            if (nowPlaying == null) {
+                return AlfieSeek.onKey(code, event.getAction(), v.hasFocus(), 0, 0, 0, null);
+            }
+            return nowPlaying.onAlfieRibbonKey(code, event.getAction(), v.hasFocus());
+        });
+        int ribbonId = idOf(ribbon);
+        int playId = playId(card);
+        View prev = card.findViewById(R.id.npPrevious);
+        View play = card.findViewById(R.id.npPlay);
+        View next = card.findViewById(R.id.npNext);
+        if (prev != null) prev.setNextFocusDownId(ribbonId);
+        if (play != null) play.setNextFocusDownId(ribbonId);
+        if (next != null) {
+            next.setNextFocusDownId(ribbonId);
+            next.setNextFocusRightId(idOf(next));
+        }
+        if (playId != View.NO_ID) ribbon.setNextFocusUpId(playId);
+        View root = findRoot(card);
+        ViewGroup dock = root == null ? null : root.findViewById(R.id.alfieDock);
+        View firstDock = firstVisibleChild(dock);
+        if (firstDock != null) {
+            int dockId = idOf(firstDock);
+            ribbon.setNextFocusDownId(dockId);
+            for (int i = 0; i < dock.getChildCount(); i++) {
+                View tile = dock.getChildAt(i);
+                if (tile != null) tile.setNextFocusUpId(ribbonId);
+            }
+        }
+    }
+
+    private static int playId(View card) {
+        View play = card.findViewById(R.id.npPlay);
+        return play == null ? View.NO_ID : idOf(play);
     }
 
     static void bindDock(ViewGroup row, Context ctx) {
