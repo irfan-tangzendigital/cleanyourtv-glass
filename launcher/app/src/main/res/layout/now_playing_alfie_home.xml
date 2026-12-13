@@ -9,7 +9,11 @@
     android:paddingEnd="10dp"
     android:paddingTop="6dp"
     android:paddingBottom="6dp"
-    android:clipChildren="false">
+    android:clipChildren="false"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:clickable="true"
+    android:descendantFocusability="blocksDescendants">
 
     <LinearLayout
         android:layout_width="match_parent"

@@ -89,7 +89,7 @@ final class Weather {
         String tz = timezone == null || timezone.isEmpty() ? DEFAULT_TIMEZONE : timezone;
         return String.format(Locale.ROOT,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f"
-                        + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day"
+                        + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day,uv_index"
                         + "&hourly=temperature_2m,weather_code,visibility&forecast_hours=6"
                         + "&daily=temperature_2m_max,temperature_2m_min,uv_index_max&timezone=%s",
                 latitude, longitude, tz);
@@ -126,8 +126,8 @@ final class Weather {
         Integer wind = roundOrNull(numberAfter(current, "wind_speed_10m"));
         Integer humidity = roundOrNull(numberAfter(current, "relative_humidity_2m"));
         Integer feels = roundOrNull(numberAfter(current, "apparent_temperature"));
-        Integer uv = null;
-        if (dailyAt >= 0) {
+        Integer uv = roundOrNull(numberAfter(current, "uv_index"));
+        if (uv == null && dailyAt >= 0) {
             uv = roundOrNull(numberAfter(json.substring(dailyAt), "uv_index_max"));
         }
         Double isDay = numberAfter(current, "is_day");
@@ -216,6 +216,16 @@ final class Weather {
         String cond = label(snap.code);
         if (snap.observedAt == null || snap.observedAt.isEmpty()) return cond;
         return cond + " · " + snap.observedAt;
+    }
+
+    /** Compact UV / AQI line for Alfie home and clock. Empty when both readings are missing. */
+    static String uvAqiLine(Snapshot snap) {
+        if (snap == null) return "";
+        String uv = snap.uvIndex == null ? "" : "UV " + snap.uvIndex;
+        String aqi = snap.usAqi == null ? "" : "AQI " + snap.usAqi;
+        if (uv.isEmpty()) return aqi;
+        if (aqi.isEmpty()) return uv;
+        return uv + " · " + aqi;
     }
 
     static int iconColor(String kind) {

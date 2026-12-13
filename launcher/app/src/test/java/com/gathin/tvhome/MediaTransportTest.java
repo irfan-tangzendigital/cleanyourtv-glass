@@ -166,6 +166,14 @@ public class MediaTransportTest {
         assertTrue(MediaTransport.lastLog.contains("press=SEEK"));
     }
 
+    @Test
+    public void seekTriesEvenWhenActionNotAdvertised() {
+        Fake c = new Fake("pkg", PlaybackState.STATE_PLAYING, 0);
+        String path = MediaTransport.fire(MediaTransport.Button.SEEK, c, e -> {}, 50_000L);
+        assertEquals("seekToUnadvertised", path);
+        assertEquals(50_000L, c.seekTo);
+    }
+
     private static final class Fake implements MediaTransport.Controller {
         final String pkg;
         final int state;

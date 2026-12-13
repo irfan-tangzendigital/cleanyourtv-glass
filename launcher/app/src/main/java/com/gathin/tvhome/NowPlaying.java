@@ -86,6 +86,8 @@ final class NowPlaying {
     /** How far from the target (plus the time since) a reported position may be and still count as the seek's. */
     private static final long SEEK_NEAR_MS = 2_000;
     private static final long TICK_MS = 200;
+    static final long PLAYBACK_POLL_MS_1 = 150;
+    static final long PLAYBACK_POLL_MS_2 = 400;
     private static final float HOME_ART_RADIUS_DP = 14f;
     private static final float LISTEN_ART_RADIUS_DP = 26f;
 
@@ -163,22 +165,31 @@ final class NowPlaying {
     private final MediaController.Callback callback = new MediaController.Callback() {
         @Override
         public void onPlaybackStateChanged(PlaybackState state) {
-            if (state != null && seekTarget >= 0 && !seekPending && state.getLastPositionUpdateTime() > seekAt
-                    && seekArrived(state)) seekTarget = -1;
-            refresh();
+            postUi(() -> {
+                if (state != null && seekTarget >= 0 && !seekPending && state.getLastPositionUpdateTime() > seekAt
+                        && seekArrived(state)) seekTarget = -1;
+                int st = state == null ? 0 : state.getState();
+                Log.i("GlassNP", "onPlaybackStateChanged state=" + MediaTransport.stateLabel(st)
+                        + " icon=" + (MediaTransport.isPlaying(st) ? "pause" : "play"));
+                refresh();
+            });
         }
 
         @Override
         public void onMetadataChanged(MediaMetadata metadata) {
-            refresh();
+            postUi(NowPlaying.this::refresh);
         }
 
         @Override
         public void onSessionDestroyed() {
-            setController(null);
-            if (started) choose(activeSessions());
+            postUi(() -> {
+                setController(null);
+                if (started) choose(activeSessions());
+            });
         }
     };
+
+    private final Runnable pollPlayback = this::pollPlaybackState;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -328,6 +339,7 @@ final class NowPlaying {
     void stop() {
         started = false;
         handler.removeCallbacks(retryAccess);
+        handler.removeCallbacks(pollPlayback);
         if (sessions != null) {
             try {
                 sessions.removeOnActiveSessionsChangedListener(sessionsChanged);
@@ -349,8 +361,10 @@ final class NowPlaying {
     }
 
     private void onSessionsChanged(List<MediaController> list) {
-        MediaSessions.logGlassNp(activity, sessions);
-        choose(list);
+        postUi(() -> {
+            MediaSessions.logGlassNp(activity, sessions);
+            choose(list);
+        });
     }
 
     /** The session to show (MediaSessions.choose, which the Control Center's tile uses too). */
@@ -361,12 +375,23 @@ final class NowPlaying {
     private void setController(MediaController c) {
         boolean same = c != null && controller != null && c.getSessionToken().equals(controller.getSessionToken());
         if (!same) {
-            if (controller != null) controller.unregisterCallback(callback);
+            if (controller != null) {
+                try {
+                    controller.unregisterCallback(callback);
+                } catch (RuntimeException ignored) {
+                }
+            }
             controller = c;
             cancelSeek();
             if (controller != null) controller.registerCallback(callback, handler);
         }
         refresh();
+    }
+
+    private void postUi(Runnable r) {
+        if (r == null) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) r.run();
+        else handler.post(r);
     }
 
     private static boolean pausedTooLong(PlaybackState s) {
@@ -389,6 +414,7 @@ final class NowPlaying {
     }
 
     private void bindMetadata(MediaMetadata meta) {
+        if (meta == null) return;
         String t = meta.getString(MediaMetadata.METADATA_KEY_TITLE);
         String a = MediaSessions.artist(meta);
         String album = meta.getString(MediaMetadata.METADATA_KEY_ALBUM);
@@ -396,7 +422,7 @@ final class NowPlaying {
         if (GlassProfile.isAlfie(activity)) {
             View np = activity.findViewById(R.id.npBlockAlfie);
             if (np != null) AlfieHome.bindNowPlaying(np, t, a, MediaSessions.bitmapArt(meta),
-                    position(), duration());
+                    position(), duration(), isPlaying());
         }
         listenTitle.setText(t);
         listenArtist.setText(a);
@@ -448,9 +474,15 @@ final class NowPlaying {
     }
 
     private void bindState(PlaybackState state) {
+        if (state == null) {
+            if (GlassProfile.isAlfie(activity)) {
+                View np = activity.findViewById(R.id.npBlockAlfie);
+                AlfieHome.setNpPlaying(np, false, PlaybackState.STATE_NONE);
+            }
+            return;
+        }
         long actions = state.getActions();
-        boolean playing = state.getState() == PlaybackState.STATE_PLAYING
-                || state.getState() == PlaybackState.STATE_BUFFERING;
+        boolean playing = MediaTransport.isPlaying(state.getState());
         boolean canToggle = (actions & PlaybackState.ACTION_PLAY_PAUSE) != 0
                 || (actions & (playing ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY)) != 0;
         for (TextView b : new TextView[] {play, listenPlay}) {
@@ -480,6 +512,10 @@ final class NowPlaying {
         firstMargin(previous, play, next, listen);
         firstMargin(listenPrevious, listenPlay, listenNext, listenOpen);
         if (!seekable && (ribbon.isFocused() || listenRibbon.isFocused())) focusControl(inListening);
+        if (GlassProfile.isAlfie(activity)) {
+            View np = activity.findViewById(R.id.npBlockAlfie);
+            AlfieHome.setNpPlaying(np, playing, state.getState());
+        }
     }
 
     /** The first shown button of a row starts flush with the artwork's column. */
@@ -516,15 +552,32 @@ final class NowPlaying {
         long pos;
         if (seekTarget >= 0 && (seekPending || now - seekAt < SEEK_HOLD_MS)) {
             pos = seekTarget + (playing ? now - seekAt : 0);
-        } else {
-            seekTarget = -1;
-            pos = s.getPosition();
-            if (playing && s.getLastPositionUpdateTime() > 0) {
-                pos += (long) ((now - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
-            }
+            long d = duration();
+            return clampPosition(pos, d);
         }
-        long d = duration();
-        return Math.max(0, d > 0 ? Math.min(pos, d) : pos);
+        seekTarget = -1;
+        return currentPosition(s.getState(), s.getPosition(), s.getLastPositionUpdateTime(),
+                s.getPlaybackSpeed(), now, duration());
+    }
+
+    /**
+     * Playing: {@code position + ((now - lastUpdate) * speed)}. Paused/stopped/none:
+     * the last reported position. Clamped to {@code 0..duration} (or {@code >= 0}
+     * when duration is unknown).
+     */
+    static long currentPosition(int state, long position, long lastUpdate, float speed,
+            long nowElapsed, long duration) {
+        long pos = position;
+        if (state == PlaybackState.STATE_PLAYING && lastUpdate > 0) {
+            pos += (long) ((nowElapsed - lastUpdate) * speed);
+        }
+        return clampPosition(pos, duration);
+    }
+
+    static long clampPosition(long pos, long duration) {
+        if (pos < 0) pos = 0;
+        if (duration > 0 && pos > duration) pos = duration;
+        return pos;
     }
 
     private void updateProgress() {
@@ -735,6 +788,35 @@ final class NowPlaying {
      */
     private void command(MediaTransport.Button button) {
         MediaTransport.fire(button, MediaTransport.from(controller), audioKeys());
+        schedulePlaybackPoll();
+    }
+
+    static void schedulePlaybackPoll(Handler handler, Runnable poll) {
+        if (handler == null || poll == null) return;
+        handler.removeCallbacks(poll);
+        handler.postDelayed(poll, PLAYBACK_POLL_MS_1);
+        handler.postDelayed(poll, PLAYBACK_POLL_MS_2);
+    }
+
+    private void schedulePlaybackPoll() {
+        schedulePlaybackPoll(handler, pollPlayback);
+    }
+
+    private void pollPlaybackState() {
+        if (!started) return;
+        postUi(() -> {
+            if (!started) return;
+            try {
+                if (controller != null) {
+                    PlaybackState s = controller.getPlaybackState();
+                    int st = s == null ? 0 : s.getState();
+                    Log.i("GlassNP", "poll state=" + MediaTransport.stateLabel(st)
+                            + " icon=" + (MediaTransport.isPlaying(st) ? "pause" : "play"));
+                }
+            } catch (RuntimeException ignored) {
+            }
+            choose(activeSessions());
+        });
     }
 
     private MediaTransport.MediaKeys audioKeys() {
@@ -767,13 +849,18 @@ final class NowPlaying {
     boolean onAlfieRibbonKey(int code, int action, boolean focused) {
         PlaybackState s = controller == null ? null : controller.getPlaybackState();
         long actions = s == null ? 0 : s.getActions();
-        return AlfieSeek.onKey(code, action, focused, position(), duration(), actions, pos -> {
-            MediaTransport.fire(MediaTransport.Button.SEEK, MediaTransport.from(controller),
-                    audioKeys(), pos);
-            if (controller == null) return;
-            seekTarget = pos;
-            seekAt = SystemClock.elapsedRealtime();
-            updateProgress();
+        long from = position();
+        long dur = duration();
+        return AlfieSeek.onKey(code, action, focused, from, dur, actions, pos -> {
+            postUi(() -> {
+                String path = MediaTransport.fire(MediaTransport.Button.SEEK,
+                        MediaTransport.from(controller), audioKeys(), pos);
+                Log.i("GlassNP", "seek " + from + " -> " + pos + " dur=" + dur
+                        + " actions=" + actions + " path=" + path);
+                seekTarget = pos;
+                seekAt = SystemClock.elapsedRealtime();
+                updateProgress();
+            });
         });
     }
 

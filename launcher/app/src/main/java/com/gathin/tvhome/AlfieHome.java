@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -43,7 +44,12 @@ final class AlfieHome {
     static final int PAD_DP = 20;
     /** Home clock; the 76sp Round 23 size pushed Continue Watching off a 1080p screen. */
     static final float CLOCK_SP = 42f;
+    /** Lock-screen stacked hour/minute; 136sp crowded the weather/Now Playing stack. */
+    static final float CLOCK_LOCK_SP = 102f;
     static final float DATE_SP = 12f;
+    static final String NP_TAG = "GlassNP";
+    /** Last compact-NP GlassNP line (control mode / playback icon), for tests. */
+    static String lastNpLog = "";
     /** Weather + now-playing column, at most ~45% so the waves stay on the right. */
     static final float COLUMN_FRACTION = 0.42f;
     static final String[] SLOT_LABELS = {
@@ -219,6 +225,7 @@ final class AlfieHome {
                 if (temp != null) temp.setText("—");
                 if (condition != null) condition.setText(" ");
                 if (hl != null) hl.setText("H —  L —");
+                bindUvAqi(card, "");
                 return;
             }
             if (glyph != null) {
@@ -228,9 +235,22 @@ final class AlfieHome {
             if (temp != null) temp.setText(snap.tempC + "°C");
             if (condition != null) condition.setText(Weather.label(snap.code));
             if (hl != null) hl.setText("H: " + snap.highC + "°C  L: " + snap.lowC + "°C");
+            bindUvAqi(card, Weather.uvAqiLine(snap));
         } catch (RuntimeException e) {
             card.setVisibility(View.VISIBLE);
         }
+    }
+
+    private static void bindUvAqi(View card, String line) {
+        TextView uv = card.findViewById(R.id.wxUvAqi);
+        if (uv == null) return;
+        if (line == null || line.isEmpty()) {
+            uv.setText("");
+            uv.setVisibility(View.GONE);
+            return;
+        }
+        uv.setText(line);
+        uv.setVisibility(View.VISIBLE);
     }
 
     static void bindClockWeather(View card, Weather.Snapshot snap, String place) {
@@ -308,6 +328,7 @@ final class AlfieHome {
         if (card == null) return;
         frost(card);
         card.setVisibility(View.VISIBLE);
+        exitNpControl(card);
         styleNpControls(card, false);
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
         strip.show();
@@ -334,6 +355,11 @@ final class AlfieHome {
     }
 
     static void bindNowPlaying(View card, String title, String artist, Bitmap art, long pos, long dur) {
+        bindNowPlaying(card, title, artist, art, pos, dur, true);
+    }
+
+    static void bindNowPlaying(View card, String title, String artist, Bitmap art, long pos, long dur,
+            boolean playing) {
         if (card == null) return;
         boolean empty = title == null || title.isEmpty() || "—".equals(title);
         if (empty) {
@@ -342,7 +368,7 @@ final class AlfieHome {
         }
         card.setVisibility(View.VISIBLE);
         frost(card);
-        styleNpControls(card, true);
+        styleNpControls(card, playing);
         setNowPlayingChrome(card, true);
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
         strip.show();
@@ -448,15 +474,29 @@ final class AlfieHome {
                 GradientDrawable g = new GradientDrawable();
                 g.setShape(GradientDrawable.OVAL);
                 g.setColor(0x00000000);
-                g.setStroke(Math.max(1, Math.round(dp)), 0x66FFFFFF);
+                g.setStroke(Math.max(2, Math.round(2 * dp)), 0xCCFFFFFF);
                 b.setBackground(g);
             });
         }
+        setNpPlaying(card, playing, playing ? android.media.session.PlaybackState.STATE_PLAYING
+                : android.media.session.PlaybackState.STATE_PAUSED);
+    }
+
+    /**
+     * Play/pause glyph from {@link android.media.session.PlaybackState}: pause while
+     * playing/buffering, play when paused/stopped/none.
+     */
+    static void setNpPlaying(View card, boolean playing, int state) {
+        if (card == null) return;
         View play = card.findViewById(R.id.npPlay);
-        if (play != null) {
-            paintPlayButton(play, playing, false);
-            play.setOnFocusChangeListener((b, has) -> paintPlayButton(b, playing, has));
-        }
+        if (play == null) return;
+        play.setTag(R.id.npPlay, playing);
+        play.setOnFocusChangeListener((b, has) -> {
+            boolean p = Boolean.TRUE.equals(b.getTag(R.id.npPlay));
+            paintPlayButton(b, p, has);
+        });
+        paintPlayButton(play, playing, play.hasFocus());
+        npLog("state=" + MediaTransport.stateLabel(state) + " icon=" + (playing ? "pause" : "play"));
     }
 
     /** White circle with a centred dark pause (playing) or play (idle) glyph. Not a tinted compound drawable. */
@@ -468,12 +508,18 @@ final class AlfieHome {
         oval.setShape(GradientDrawable.OVAL);
         oval.setColor(0xFFFFFFFF);
         oval.setSize(s, s);
-        if (focused) oval.setStroke(Math.max(2, Math.round(2 * dp)), 0x66FFFFFF);
+        if (focused) oval.setStroke(Math.max(2, Math.round(2 * dp)), 0xCCFFFFFF);
         Drawable glyph = null;
         try {
             glyph = play.getContext().getDrawable(
                     playing ? R.drawable.ic_alfie_pause_dark : R.drawable.ic_alfie_play_dark);
         } catch (RuntimeException ignored) {
+        }
+        try {
+            play.setContentDescription(play.getResources().getString(
+                    playing ? R.string.now_playing_pause : R.string.now_playing_play));
+        } catch (RuntimeException e) {
+            play.setContentDescription(playing ? "Pause" : "Play");
         }
         if (glyph != null) glyph = glyph.mutate();
         Drawable bg;
@@ -507,11 +553,15 @@ final class AlfieHome {
     }
 
     /**
-     * Compact NP prev / play / next / seeker take D-pad focus even after the dock's
-     * {@code focusableInTouchMode} tiles put the window in touch mode (Round 26).
+     * Compact NP card is one Home D-pad item. Inner prev / play / next / seeker
+     * become focusable only in control mode (OK to enter, Back to leave).
      */
     static void prepareNpFocus(View card) {
         if (card == null) return;
+        card.setFocusable(true);
+        card.setFocusableInTouchMode(true);
+        card.setClickable(true);
+        card.setDefaultFocusHighlightEnabled(true);
         View prev = card.findViewById(R.id.npPrevious);
         View play = card.findViewById(R.id.npPlay);
         View next = card.findViewById(R.id.npNext);
@@ -519,8 +569,6 @@ final class AlfieHome {
         View[] row = {prev, play, next, ribbon};
         for (View v : row) {
             if (v == null) continue;
-            v.setFocusable(true);
-            v.setFocusableInTouchMode(true);
             if (v != ribbon) v.setClickable(true);
             v.setDefaultFocusHighlightEnabled(false);
             if (v.getId() == View.NO_ID) v.setId(View.generateViewId());
@@ -533,6 +581,56 @@ final class AlfieHome {
             play.setNextFocusRightId(idOf(next));
             next.setNextFocusLeftId(idOf(play));
         }
+        applyNpControlMode(card, npInControl(card));
+    }
+
+    static boolean npInControl(View card) {
+        return card != null && Boolean.TRUE.equals(card.getTag(R.id.npControls));
+    }
+
+    static boolean enterNpControl(View card) {
+        if (card == null) return false;
+        View controls = card.findViewById(R.id.npControls);
+        if (controls != null && controls.getVisibility() != View.VISIBLE) return false;
+        applyNpControlMode(card, true);
+        View play = card.findViewById(R.id.npPlay);
+        if (play != null) play.requestFocus();
+        npLog("control=enter");
+        return true;
+    }
+
+    static boolean exitNpControl(View card) {
+        if (card == null) return false;
+        boolean was = npInControl(card);
+        applyNpControlMode(card, false);
+        card.requestFocus();
+        if (was) npLog("control=exit");
+        return was;
+    }
+
+    private static void applyNpControlMode(View card, boolean on) {
+        if (card == null) return;
+        card.setTag(R.id.npControls, on);
+        if (card instanceof ViewGroup) {
+            ((ViewGroup) card).setDescendantFocusability(
+                    on ? ViewGroup.FOCUS_AFTER_DESCENDANTS : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
+        View prev = card.findViewById(R.id.npPrevious);
+        View play = card.findViewById(R.id.npPlay);
+        View next = card.findViewById(R.id.npNext);
+        View ribbon = card.findViewById(R.id.npRibbon);
+        for (View v : new View[] {prev, play, next, ribbon}) {
+            if (v == null) continue;
+            v.setFocusable(on);
+            v.setFocusableInTouchMode(on);
+        }
+        card.setFocusable(true);
+        card.setFocusableInTouchMode(true);
+    }
+
+    private static void npLog(String line) {
+        lastNpLog = line;
+        Log.i(NP_TAG, line);
     }
 
     /** Focused LEFT/RIGHT on the home seeker seek ±10 s; UP/DOWN stay between controls, bar and dock. */
@@ -564,12 +662,14 @@ final class AlfieHome {
         View root = findRoot(card);
         ViewGroup dock = root == null ? null : root.findViewById(R.id.alfieDock);
         View firstDock = firstVisibleChild(dock);
+        int cardId = idOf(card);
         if (firstDock != null) {
             int dockId = idOf(firstDock);
-            ribbon.setNextFocusDownId(dockId);
+            card.setNextFocusDownId(dockId);
+            ribbon.setNextFocusDownId(ribbonId);
             for (int i = 0; i < dock.getChildCount(); i++) {
                 View tile = dock.getChildAt(i);
-                if (tile != null) tile.setNextFocusUpId(ribbonId);
+                if (tile != null) tile.setNextFocusUpId(cardId);
             }
         }
     }
@@ -1364,6 +1464,16 @@ final class AlfieHome {
         return ancestorId(v, R.id.npBlockAlfie);
     }
 
+    static View npCard(View v) {
+        View cur = v;
+        for (int i = 0; i < 12 && cur != null; i++) {
+            if (cur.getId() == R.id.npBlockAlfie) return cur;
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        return null;
+    }
+
     static int npFocusDir(int keyCode) {
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return View.FOCUS_LEFT;
         if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return View.FOCUS_RIGHT;
@@ -1378,9 +1488,10 @@ final class AlfieHome {
         View root = findRoot(focus);
         View t = null;
         if (root != null && id != View.NO_ID) t = root.findViewById(id);
-        if (t == null || t.getVisibility() != View.VISIBLE) {
+        if (t == null || t.getVisibility() != View.VISIBLE || !t.isFocusable()) {
             t = focus.focusSearch(dir);
         }
+        if (t != null && !inNowPlaying(t)) t = null;
         return t != null && t.requestFocus();
     }
 
@@ -1405,8 +1516,9 @@ final class AlfieHome {
     /**
      * Dock DOWN always lands on Continue Watching; Continue Watching UP returns to the
      * dock. LEFT/RIGHT stay on cards and scroll the row. OK is left to the clickable card.
-     * Compact Now Playing: arrows fall through so next-focus works; OK/ENTER clicks
-     * the focused prev / play / next / seeker (nothing else intercepts them).
+     * Compact Now Playing: the card is one Home item; OK enters control mode (play
+     * first), arrows stay inside, Back returns focus to the card. Seeker LEFT/RIGHT
+     * fall through so {@link AlfieSeek} can scrub.
      */
     static boolean onHomeNavKey(View root, KeyEvent event) {
         if (root == null || event == null) return false;
@@ -1417,9 +1529,25 @@ final class AlfieHome {
         boolean up = event.getAction() == KeyEvent.ACTION_UP;
         if (!down && !up) return false;
         if (inNowPlaying(focus)) {
+            View card = npCard(focus);
+            boolean control = npInControl(card);
+            if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
+                if (!control) return false;
+                if (up && !event.isCanceled()) exitNpControl(card);
+                return true;
+            }
             if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
                     || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-                if (up && !event.isCanceled()) focus.performClick();
+                if (up && !event.isCanceled()) {
+                    if (!control) enterNpControl(card);
+                    else focus.performClick();
+                }
+                return true;
+            }
+            if (!control) return false;
+            if ((focus.getId() == R.id.npRibbon || focus.getId() == R.id.npRibbonFrame)
+                    && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                focus.dispatchKeyEvent(event);
                 return true;
             }
             int dir = npFocusDir(code);

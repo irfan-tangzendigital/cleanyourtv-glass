@@ -659,6 +659,9 @@ final class ClockScene {
             hour.setTextColor(DIGIT_FILL);
             hour.setShadowLayer(0f, 0f, 0f, 0);
             hour.setIncludeFontPadding(false);
+            if (alfieDigits) {
+                hour.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, AlfieHome.CLOCK_LOCK_SP);
+            }
             if (thin != null) hour.setTypeface(thin);
         }
         TextView minute = root.findViewById(R.id.dreamClockMinute);
@@ -666,6 +669,9 @@ final class ClockScene {
             minute.setTextColor(DIGIT_FILL);
             minute.setShadowLayer(0f, 0f, 0f, 0);
             minute.setIncludeFontPadding(false);
+            if (alfieDigits) {
+                minute.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, AlfieHome.CLOCK_LOCK_SP);
+            }
             if (thin != null) minute.setTypeface(thin);
         }
         TextView date = root.findViewById(R.id.dreamDate);

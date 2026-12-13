@@ -147,11 +147,12 @@ final class MediaTransport {
         boolean playing = isPlaying(state);
         String path = "none";
         boolean done = false;
-        if (controller != null && canTransport(button, actions, playing)) {
+        boolean advertised = canTransport(button, actions, playing);
+        if (controller != null && (advertised || button == Button.SEEK)) {
             try {
                 runTransport(button, controller, playing, seekToMs);
                 done = true;
-                path = "transport";
+                path = advertised ? "transport" : "seekToUnadvertised";
             } catch (RuntimeException e) {
                 path = "transportThrow";
             }

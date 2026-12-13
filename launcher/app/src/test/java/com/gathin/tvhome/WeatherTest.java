@@ -27,7 +27,7 @@ public class WeatherTest {
     @Test
     public void urlMatchesOpenMeteoSingapore() {
         assertEquals("https://api.open-meteo.com/v1/forecast?latitude=1.29&longitude=103.85"
-                        + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day"
+                        + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day,uv_index"
                         + "&hourly=temperature_2m,weather_code,visibility&forecast_hours=6"
                         + "&daily=temperature_2m_max,temperature_2m_min,uv_index_max&timezone=Asia/Singapore",
                 Weather.url(1.29, 103.85, "Asia/Singapore"));
@@ -68,6 +68,38 @@ public class WeatherTest {
         assertEquals(R.drawable.ic_wx_moon, Weather.iconRes(s.code, s.day));
         assertNull(s.usAqi);
         assertEquals("Clear · 13:00", Weather.conditionLine(s));
+    }
+
+    @Test
+    public void parseReadsCurrentUvIndexAndAqiLine() {
+        String withUv = SAMPLE.replace("\"is_day\":1", "\"is_day\":1,\"uv_index\":6.4")
+                .replace("\"temperature_2m_min\":[24.1]",
+                        "\"temperature_2m_min\":[24.1],\"uv_index_max\":[9]");
+        Weather.Snapshot s = Weather.parse(withUv, 1_000L).withAqi(Weather.parseAqi(AQ));
+        assertEquals(Integer.valueOf(6), s.uvIndex);
+        assertEquals(Integer.valueOf(42), s.usAqi);
+        assertEquals("UV 6 · AQI 42", Weather.uvAqiLine(s));
+    }
+
+    @Test
+    public void parseFallsBackToDailyUvAndOmitsMissingReadings() {
+        String dailyOnly = SAMPLE.replace("\"temperature_2m_min\":[24.1]",
+                "\"temperature_2m_min\":[24.1],\"uv_index_max\":[3]");
+        Weather.Snapshot uvOnly = Weather.parse(dailyOnly, 1_000L);
+        assertEquals(Integer.valueOf(3), uvOnly.uvIndex);
+        assertNull(uvOnly.usAqi);
+        assertEquals("UV 3", Weather.uvAqiLine(uvOnly));
+
+        Weather.Snapshot aqiOnly = Weather.parse(SAMPLE, 1_000L).withAqi(12);
+        assertNull(aqiOnly.uvIndex);
+        assertEquals("AQI 12", Weather.uvAqiLine(aqiOnly));
+
+        Weather.Snapshot neither = Weather.parse(SAMPLE, 1_000L);
+        assertNull(neither.uvIndex);
+        assertNull(neither.usAqi);
+        assertEquals("", Weather.uvAqiLine(neither));
+        assertEquals("", Weather.uvAqiLine(null));
+        assertNull(Weather.parseAqi("{\"current\":{}}"));
     }
 
     @Test

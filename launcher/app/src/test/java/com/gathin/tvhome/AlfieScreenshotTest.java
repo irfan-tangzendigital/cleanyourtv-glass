@@ -48,7 +48,7 @@ public class AlfieScreenshotTest {
     private static final String WX = "{"
             + "\"current\":{\"time\":\"2026-12-10T14:00\",\"interval\":900,"
             + "\"temperature_2m\":31,\"apparent_temperature\":34,\"weather_code\":51,"
-            + "\"wind_speed_10m\":12,\"relative_humidity_2m\":68,\"is_day\":1},"
+            + "\"wind_speed_10m\":12,\"relative_humidity_2m\":68,\"is_day\":1,\"uv_index\":6},"
             + "\"hourly\":{\"time\":[\"2026-12-10T14:00\",\"2026-12-10T15:00\","
             + "\"2026-12-10T16:00\",\"2026-12-10T17:00\",\"2026-12-10T18:00\",\"2026-12-10T19:00\"],"
             + "\"temperature_2m\":[31,31,30,30,29,28],"
@@ -116,6 +116,9 @@ public class AlfieScreenshotTest {
         TextView hl = a.findViewById(R.id.alfieWeather).findViewById(R.id.wxHighLow);
         assertTrue(String.valueOf(hl.getText()), String.valueOf(hl.getText()).contains("H: 34°C"));
         assertTrue(String.valueOf(hl.getText()), String.valueOf(hl.getText()).contains("L: 28°C"));
+        TextView uvAqi = a.findViewById(R.id.alfieWeather).findViewById(R.id.wxUvAqi);
+        assertEquals(View.VISIBLE, uvAqi.getVisibility());
+        assertEquals("UV 6 · AQI 42", String.valueOf(uvAqi.getText()));
         View npBlock = a.findViewById(R.id.npBlockAlfie);
         assertEquals("Play Date", String.valueOf(((TextView) npBlock.findViewById(R.id.npTitle)).getText()));
         assertEquals("Melanie Martinez", String.valueOf(((TextView) npBlock.findViewById(R.id.npArtist)).getText()));
@@ -359,7 +362,7 @@ public class AlfieScreenshotTest {
         captureClock(scene, root, "alfie-clock.png");
         assertAlfieClockBalanced(a);
         TextView hour = a.findViewById(R.id.dreamClockHour);
-        assertEquals(136f * a.getResources().getDisplayMetrics().scaledDensity,
+        assertEquals(AlfieHome.CLOCK_LOCK_SP * a.getResources().getDisplayMetrics().scaledDensity,
                 hour.getTextSize(), 1f);
         assertTrue(a.findViewById(R.id.dreamAlfie) != null);
         assertEquals(View.VISIBLE, a.findViewById(R.id.dreamWeather).getVisibility());
@@ -377,6 +380,9 @@ public class AlfieScreenshotTest {
         assertTrue("clock column " + colW, colW <= Math.round(W * 0.45f) && colW >= Math.round(W * 0.40f));
         TextView clockHl = a.findViewById(R.id.dreamWeather).findViewById(R.id.wxHighLow);
         assertTrue(String.valueOf(clockHl.getText()), String.valueOf(clockHl.getText()).contains("H: 34°C"));
+        TextView clockUv = a.findViewById(R.id.dreamWeather).findViewById(R.id.wxUvAqi);
+        assertEquals(View.VISIBLE, clockUv.getVisibility());
+        assertEquals("UV 6 · AQI 42", String.valueOf(clockUv.getText()));
         View clockControls = np.findViewById(R.id.npControls);
         assertTrue("clock lock screen must not show transport",
                 clockControls == null || clockControls.getVisibility() == View.GONE);
@@ -456,12 +462,13 @@ public class AlfieScreenshotTest {
         android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
         ctx.getSharedPreferences(Weather.PREFS, 0).edit()
                 .putString(Weather.KEY_JSON, WX)
+                .putString(Weather.KEY_AQ, "{\"current\":{\"us_aqi\":42}}")
                 .putLong(Weather.KEY_AT, System.currentTimeMillis())
                 .commit();
     }
 
     private static Weather.Snapshot stubWeather() {
-        return Weather.parse(WX, System.currentTimeMillis());
+        return Weather.parse(WX, System.currentTimeMillis()).withAqi(42);
     }
 
     private static Bitmap art() {

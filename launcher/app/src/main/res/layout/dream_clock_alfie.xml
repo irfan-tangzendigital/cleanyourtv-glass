@@ -39,7 +39,7 @@
                 android:format12Hour="h"
                 android:format24Hour="HH"
                 android:textColor="#CCFFFFFF"
-                android:textSize="136sp"
+                android:textSize="102sp"
                 android:fontFamily="@font/alfie_thin"
                 android:letterSpacing="0.08"
                 android:includeFontPadding="false" />
@@ -51,7 +51,7 @@
                 android:format12Hour="mm"
                 android:format24Hour="mm"
                 android:textColor="#CCFFFFFF"
-                android:textSize="136sp"
+                android:textSize="102sp"
                 android:fontFamily="@font/alfie_thin"
                 android:letterSpacing="0.08"
                 android:includeFontPadding="false" />
