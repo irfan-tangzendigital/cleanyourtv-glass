@@ -126,13 +126,30 @@ public class FanScreenshotTest {
         assertEquals("Play Date", String.valueOf(((TextView) np.findViewById(R.id.npTitle)).getText()));
         assertTrue("now playing clipped off", np.getWidth() > 80 && np.getHeight() > 24);
         View weather = a.findViewById(R.id.alfieWeather);
+        View npSlot = a.findViewById(R.id.alfieNowPlaying);
+        android.widget.LinearLayout col = a.findViewById(R.id.alfieColumn);
+        assertEquals(android.widget.LinearLayout.VERTICAL, col.getOrientation());
         assertTrue("weather clipped off", weather.getWidth() > 80 && weather.getHeight() > 24);
         assertTrue("weather overflows 960dp", weather.getRight() <= W);
         assertTrue("now playing overflows 960dp", np.getRight() <= W);
+        assertEquals("stacked widgets share width", npSlot.getWidth(), weather.getWidth());
+        assertTrue("weather must sit above now playing", weather.getBottom() <= npSlot.getTop());
+        assertEquals("right-aligned stack", weather.getRight(), npSlot.getRight());
+        int npBottom = offsetTop(root, np) + np.getHeight();
+        View continueRow = a.findViewById(R.id.alfieContinue);
+        int cwTop = offsetTop(root, continueRow);
+        assertTrue("now playing overlaps Continue Watching npBottom=" + npBottom + " cwTop=" + cwTop,
+                npBottom <= cwTop);
+        ViewGroup rail = a.findViewById(R.id.fanRail);
+        assertEquals(5, rail.getChildCount());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailWifi).getVisibility());
+        View content = a.findViewById(R.id.homeContent);
+        float dp = a.getResources().getDisplayMetrics().density;
+        assertEquals(Math.round(FanHome.CONTENT_BOTTOM_DP * dp), content.getPaddingBottom());
         assertEquals(View.GONE, a.findViewById(R.id.sky).getVisibility());
         assertEquals(View.GONE, a.findViewById(R.id.widgetRow).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.fanRail).getVisibility());
-        assertTrue(a.findViewById(R.id.alfieContinue).getTop()
+        assertTrue(continueRow.getTop()
                 <= a.findViewById(R.id.alfieDockScroll).getTop());
         c.destroy();
     }
@@ -394,6 +411,17 @@ public class FanScreenshotTest {
             cur = (View) cur.getParent();
         }
         return x;
+    }
+
+    private static int offsetTop(View root, View child) {
+        int y = 0;
+        View cur = child;
+        for (int i = 0; i < 12 && cur != null && cur != root; i++) {
+            y += cur.getTop();
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        return y;
     }
 
     private static void layout(View root) {

@@ -7,6 +7,7 @@
     <item name="fanRail" type="id" />
     <item name="fanRailHome" type="id" />
     <item name="fanRailApps" type="id" />
+    <item name="fanRailWifi" type="id" />
     <item name="fanCoreSpacer" type="id" />
     <item name="fanLaunchGlow" type="id" />
     <item name="fanLaunchScrim" type="id" />

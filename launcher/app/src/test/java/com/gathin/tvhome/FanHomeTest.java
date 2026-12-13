@@ -85,6 +85,10 @@ public class FanHomeTest {
         assertEquals(View.VISIBLE, a.findViewById(R.id.btnControlCenter).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailApps).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.btnSettings).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailWifi).getVisibility());
+        ViewGroup rail = a.findViewById(R.id.fanRail);
+        assertEquals(5, rail.getChildCount());
+        assertEquals(R.id.fanRailWifi, rail.getChildAt(4).getId());
         assertEquals(View.VISIBLE, a.findViewById(R.id.jarvisStill).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.jarvisVideo).getVisibility());
         assertNull(a.findViewById(R.id.widgetRow).findViewById(R.id.ptCard));
@@ -99,11 +103,27 @@ public class FanHomeTest {
         assertTrue("continue must sit above the dock", continueRow.getTop() <= dockScroll.getTop());
         View weather = a.findViewById(R.id.alfieWeather);
         View np = a.findViewById(R.id.npBlockAlfie);
+        View npSlot = a.findViewById(R.id.alfieNowPlaying);
+        android.widget.LinearLayout col = a.findViewById(R.id.alfieColumn);
+        assertEquals(android.widget.LinearLayout.VERTICAL, col.getOrientation());
         assertTrue("weather clipped w=" + weather.getWidth() + " r=" + weather.getRight()
                         + " vis=" + weather.getVisibility()
-                        + " col=" + a.findViewById(R.id.alfieColumn).getWidth(),
+                        + " col=" + col.getWidth(),
                 weather.getRight() <= 1920 && weather.getWidth() > 40);
         assertTrue("now playing clipped", np.getRight() <= 1920 && np.getWidth() > 40);
+        assertEquals("weather and now playing share the right-column width",
+                npSlot.getWidth(), weather.getWidth());
+        assertTrue("weather must sit above now playing", weather.getBottom() <= npSlot.getTop());
+        assertEquals("right-aligned stack", weather.getRight(), npSlot.getRight());
+        int npBottom = offsetTop(root, np) + np.getHeight();
+        int cwTop = offsetTop(root, continueRow);
+        assertTrue("now playing overlaps Continue Watching npBottom=" + npBottom + " cwTop=" + cwTop,
+                npBottom <= cwTop);
+        View content = a.findViewById(R.id.homeContent);
+        float dp = a.getResources().getDisplayMetrics().density;
+        assertEquals(Math.round(FanHome.CONTENT_BOTTOM_DP * dp), content.getPaddingBottom());
+        assertTrue("apps row needs bottom breathing room",
+                dockScroll.getBottom() <= content.getHeight() - content.getPaddingBottom() + 1);
         assertTrue("weather still inside leftBlock",
                 weather.getParent() != a.findViewById(R.id.leftBlock)
                         && a.findViewById(R.id.alfieColumn).getParent() != a.findViewById(R.id.leftBlock));
@@ -165,20 +185,23 @@ public class FanHomeTest {
     }
 
     @Test
-    public void railButtonsAreUniformCirclesAndDpadWalksAllFour() {
+    public void railButtonsAreUniformCirclesAndDpadWalksAllFive() {
         Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
         MainActivity a = c.create().start().resume().get();
         View root = a.findViewById(R.id.root);
         layout(root);
         ViewGroup rail = a.findViewById(R.id.fanRail);
-        assertEquals(4, rail.getChildCount());
+        assertEquals(5, rail.getChildCount());
         float dp = a.getResources().getDisplayMetrics().density;
         int side = Math.round(FanHome.RAIL_BUTTON_DP * dp);
         int pad = Math.round((FanHome.RAIL_BUTTON_DP - FanHome.RAIL_ICON_DP) / 2f * dp);
-        for (int iBtn = 0; iBtn < 4; iBtn++) {
+        int[] ids = {R.id.fanRailHome, R.id.btnControlCenter, R.id.fanRailApps,
+                R.id.btnSettings, R.id.fanRailWifi};
+        for (int iBtn = 0; iBtn < 5; iBtn++) {
             View b = rail.getChildAt(iBtn);
             assertTrue(b.isFocusable());
+            assertEquals(ids[iBtn], b.getId());
             assertEquals(side, b.getLayoutParams().width);
             assertEquals(side, b.getLayoutParams().height);
             assertEquals(pad, b.getPaddingStart());
@@ -193,6 +216,10 @@ public class FanHomeTest {
         FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_DOWN));
         assertEquals(R.id.fanRailApps, root.findFocus().getId());
         FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(R.id.btnSettings, root.findFocus().getId());
+        FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(R.id.fanRailWifi, root.findFocus().getId());
+        FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_UP));
         assertEquals(R.id.btnSettings, root.findFocus().getId());
         FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_UP));
         assertEquals(R.id.fanRailApps, root.findFocus().getId());
@@ -275,6 +302,36 @@ public class FanHomeTest {
     }
 
     @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void dockAndContinueWatchingLaunchThroughZoomHelper() {
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        ViewGroup dock = a.findViewById(R.id.alfieDock);
+        AlfieHome.bindDock(dock, a, false);
+        ViewGroup row = a.findViewById(R.id.alfieContinue);
+        java.util.List<WatchNext.Item> items = new java.util.ArrayList<>();
+        items.add(new WatchNext.Item("Show", "S1 E1", null, null, "com.gathin.tvhome", 10, 100, false));
+        AlfieHome.bindContinue(row, a, items);
+        layout(root);
+        FanHome.resetLaunchPulse(root);
+        assertFalse(FanHome.launching);
+        assertTrue(dock.getChildCount() > 0);
+        dock.getChildAt(0).performClick();
+        assertTrue("app dock launch must use the zoom helper", FanHome.launching);
+        assertEquals(FanHome.LAUNCH_SCALE, 1.18f, 0.001f);
+        FanHome.resetLaunchPulse(root);
+        assertFalse(FanHome.launching);
+        ViewGroup track = a.findViewById(R.id.alfieContinueTrack);
+        assertTrue(track.getChildCount() > 0);
+        track.getChildAt(0).performClick();
+        assertTrue("Continue Watching launch must use the zoom helper", FanHome.launching);
+        FanHome.resetLaunchPulse(root);
+        c.destroy();
+    }
+
+    @Test
     public void zeroPadsSingleDigitHoursOnHomeAndClock() {
         Calendar cal = Calendar.getInstance();
         cal.set(2026, Calendar.DECEMBER, 13, 1, 8, 0);
@@ -315,5 +372,16 @@ public class FanHomeTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1920, 1080);
+    }
+
+    private static int offsetTop(View root, View v) {
+        int t = 0;
+        View cur = v;
+        while (cur != null && cur != root) {
+            t += cur.getTop();
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        return t;
     }
 }

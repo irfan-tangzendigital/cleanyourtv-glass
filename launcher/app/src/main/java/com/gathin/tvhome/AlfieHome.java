@@ -988,7 +988,7 @@ final class AlfieHome {
                     dropDock();
                     return;
                 }
-                openPkg(ctx, launch);
+                openPkg(v, launch);
             });
             tile.setLongClickable(true);
             final int index = i;
@@ -1378,7 +1378,11 @@ final class AlfieHome {
                         if (FanHome.themed(ctx)) FanHome.tintProgress(bar);
                     }
                 }
-                card.setOnClickListener(v -> open(ctx, item));
+                card.setOnClickListener(v -> FanHome.launchFrom(v, () -> {
+                    if (WatchNext.tryOpen(v.getContext(), item) && item.pkg != null) {
+                        LastOpened.record(v.getContext(), item.pkg);
+                    }
+                }));
                 track.addView(card);
             }
             wireContinueNav(row);
@@ -1724,27 +1728,30 @@ final class AlfieHome {
         return items.get(0).recentApp ? WatchNext.RECENT : WatchNext.WATCH_NEXT;
     }
 
-    private static void open(Context ctx, WatchNext.Item item) {
-        Runnable go = () -> {
-            if (WatchNext.tryOpen(ctx, item) && item.pkg != null) {
-                LastOpened.record(ctx, item.pkg);
-            }
-        };
-        launchMaybePulse(ctx, go);
-    }
-
     static void openPkg(Context ctx, String pkg) {
         if (pkg == null) return;
         launchMaybePulse(ctx, () -> openPkgNow(ctx, pkg));
     }
 
+    static void openPkg(View from, String pkg) {
+        if (pkg == null) return;
+        if (from == null) return;
+        FanHome.launchFrom(from, () -> openPkgNow(from.getContext(), pkg));
+    }
+
     private static void launchMaybePulse(Context ctx, Runnable go) {
-        if (ctx instanceof Activity && GlassProfile.isFan(ctx)) {
-            View root = ((Activity) ctx).findViewById(R.id.root);
+        if (ctx != null && GlassProfile.isFan(ctx)) {
+            View root = null;
+            if (ctx instanceof Activity) {
+                Activity a = (Activity) ctx;
+                root = a.findViewById(R.id.root);
+                if (root == null) root = a.findViewById(R.id.alfieAppsRoot);
+                if (root == null) root = a.findViewById(android.R.id.content);
+            }
             FanHome.pulseThen(root, go);
             return;
         }
-        go.run();
+        if (go != null) go.run();
     }
 
     private static void openPkgNow(Context ctx, String pkg) {

@@ -87,7 +87,7 @@ public class AlfieAppsActivity extends Activity {
             glow(tile, i == 0, dp);
             tile.setOnFocusChangeListener((v, has) -> glow(v, has, dp));
             final String launch = pkg;
-            tile.setOnClickListener(v -> AlfieHome.openPkg(ctx, launch));
+            tile.setOnClickListener(v -> AlfieHome.openPkg(v, launch));
             tile.setLongClickable(true);
             tile.setOnLongClickListener(v -> {
                 showPinMenu(grid, v, launch, pins.contains(launch));

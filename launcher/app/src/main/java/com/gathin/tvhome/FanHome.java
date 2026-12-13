@@ -46,8 +46,10 @@ final class FanHome {
     static final float CLOCK_SP = 34f;
     static final float DATE_SP = 11f;
     static final float HEADING_SP = 14f;
-    static final int WEATHER_WIDTH_DP = 200;
-    static final int NP_WIDTH_DP = 280;
+    /** Shared right-column width so Weather sits over Now Playing, both flush to the end. */
+    static final int STACK_WIDTH_DP = 240;
+    static final int WEATHER_WIDTH_DP = STACK_WIDTH_DP;
+    static final int NP_WIDTH_DP = STACK_WIDTH_DP;
     static final int RAIL_W_DP = 44;
     static final int RAIL_X_DP = 14;
     /** Icon inside each rail button; button itself is {@link #RAIL_BUTTON_DP} square. */
@@ -75,6 +77,8 @@ final class FanHome {
     static final int CONTENT_START_DP = 90;
     static final int CONTENT_END_DP = 22;
     static final int CONTENT_TOP_DP = 20;
+    /** Lifts Continue Watching + Apps off the bottom bezel on 960×540 dp. */
+    static final int CONTENT_BOTTOM_DP = 24;
     /** Open Arc Reactor band ends here; Continue Watching starts below. */
     static final int CORE_TOP_DP = 256;
     static final int CONTINUE_POSTER_H_DP = 72;
@@ -98,7 +102,7 @@ final class FanHome {
                 content.setPaddingRelative(Math.round(CONTENT_START_DP * dp),
                         Math.round(CONTENT_TOP_DP * dp),
                         Math.round(CONTENT_END_DP * dp),
-                        content.getPaddingBottom());
+                        Math.round(CONTENT_BOTTOM_DP * dp));
             }
             layoutTopRow(root, activity, dp);
             TextClock clock = root.findViewById(R.id.clock);
@@ -132,7 +136,10 @@ final class FanHome {
                 column.setVisibility(View.VISIBLE);
                 AlfieHome.bindWeather(column.findViewById(R.id.alfieWeather), activity);
                 View weather = column.findViewById(R.id.alfieWeather);
-                if (weather != null) applyGlass(weather, false);
+                if (weather != null) {
+                    compactFanWeather(weather, dp);
+                    applyGlass(weather, false);
+                }
                 View np = column.findViewById(R.id.npBlockAlfie);
                 if (np == null) {
                     View npSlot = column.findViewById(R.id.alfieNowPlaying);
@@ -453,47 +460,40 @@ final class FanHome {
                     ((ViewGroup) col.getParent()).removeView(col);
                 }
                 RelativeLayout.LayoutParams rp = new RelativeLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        Math.round(STACK_WIDTH_DP * dp), ViewGroup.LayoutParams.WRAP_CONTENT);
                 rp.addRule(RelativeLayout.ALIGN_PARENT_END);
                 rp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
                 ((RelativeLayout) header).addView(col, rp);
             } else if (col.getLayoutParams() instanceof RelativeLayout.LayoutParams) {
                 RelativeLayout.LayoutParams rp = (RelativeLayout.LayoutParams) col.getLayoutParams();
-                rp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                rp.width = Math.round(STACK_WIDTH_DP * dp);
                 rp.addRule(RelativeLayout.ALIGN_PARENT_END);
                 rp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
                 col.setLayoutParams(rp);
             }
-            col.setOrientation(LinearLayout.HORIZONTAL);
-            col.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.END | Gravity.TOP);
             col.setVisibility(View.VISIBLE);
             View weather = col.findViewById(R.id.alfieWeather);
             if (weather != null) {
-                ViewGroup.LayoutParams wlp = weather.getLayoutParams();
-                if (wlp == null) {
-                    wlp = new LinearLayout.LayoutParams(Math.round(WEATHER_WIDTH_DP * dp),
-                            ViewGroup.LayoutParams.WRAP_CONTENT);
-                } else {
-                    wlp.width = Math.round(WEATHER_WIDTH_DP * dp);
-                }
-                if (wlp instanceof ViewGroup.MarginLayoutParams) {
-                    ((ViewGroup.MarginLayoutParams) wlp).setMarginEnd(Math.round(10 * dp));
-                    ((ViewGroup.MarginLayoutParams) wlp).topMargin = 0;
-                }
+                LinearLayout.LayoutParams wlp = weather.getLayoutParams() instanceof LinearLayout.LayoutParams
+                        ? (LinearLayout.LayoutParams) weather.getLayoutParams()
+                        : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                wlp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                wlp.setMarginEnd(0);
+                wlp.topMargin = 0;
+                wlp.bottomMargin = 0;
                 weather.setLayoutParams(wlp);
             }
             View npSlot = col.findViewById(R.id.alfieNowPlaying);
             if (npSlot != null) {
-                ViewGroup.LayoutParams nlp = npSlot.getLayoutParams();
-                if (nlp == null) {
-                    nlp = new LinearLayout.LayoutParams(Math.round(NP_WIDTH_DP * dp),
-                            ViewGroup.LayoutParams.WRAP_CONTENT);
-                } else {
-                    nlp.width = Math.round(NP_WIDTH_DP * dp);
-                }
-                if (nlp instanceof ViewGroup.MarginLayoutParams) {
-                    ((ViewGroup.MarginLayoutParams) nlp).topMargin = 0;
-                }
+                LinearLayout.LayoutParams nlp = npSlot.getLayoutParams() instanceof LinearLayout.LayoutParams
+                        ? (LinearLayout.LayoutParams) npSlot.getLayoutParams()
+                        : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                nlp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                nlp.topMargin = Math.round(8 * dp);
                 npSlot.setLayoutParams(nlp);
             }
         }
@@ -642,8 +642,17 @@ final class FanHome {
         }
         adoptIntoRail(rail, root.findViewById(R.id.btnSettings),
                 R.drawable.ic_settings, dp);
-        View wifi = root.findViewById(R.id.btnWifi);
-        if (wifi != null) wifi.setVisibility(View.GONE);
+        if (rail.findViewById(R.id.fanRailWifi) == null) {
+            ImageView wifi = railButton(activity, R.id.fanRailWifi, R.drawable.ic_wifi,
+                    activity.getString(R.string.wifi), dp);
+            wifi.setOnClickListener(v -> {
+                View pill = root.findViewById(R.id.btnWifi);
+                if (pill != null) pill.performClick();
+            });
+            rail.addView(wifi);
+        }
+        View wifiPill = root.findViewById(R.id.btnWifi);
+        if (wifiPill != null && wifiPill.getParent() != rail) wifiPill.setVisibility(View.GONE);
         View reorder = root.findViewById(R.id.btnReorder);
         if (reorder != null) reorder.setVisibility(View.GONE);
         View library = root.findViewById(R.id.btnLibraryTop);
@@ -763,6 +772,15 @@ final class FanHome {
     }
 
 
+    /** One-row weather chip: tighter padding so the vertical stack clears Continue Watching. */
+    private static void compactFanWeather(View weather, float dp) {
+        int h = Math.round(4 * dp);
+        int vPad = Math.round(4 * dp);
+        weather.setPaddingRelative(h, vPad, h, vPad);
+        View highLow = weather.findViewById(R.id.wxHighLow);
+        if (highLow != null) highLow.setVisibility(View.GONE);
+    }
+
     private static void compactContinue(ViewGroup row, float dp) {
         ViewGroup track = row.findViewById(R.id.alfieContinueTrack);
         if (track == null) return;
@@ -866,6 +884,43 @@ final class FanHome {
     static void tintProgress(View bar) {
         if (bar == null) return;
         bar.setBackgroundColor(CYAN);
+    }
+
+    /**
+     * Same accelerating 1.0→1.18 zoom as All Apps, walked from the clicked dock tile,
+     * Continue Watching card, or All Apps drawer tile so every fan launch uses this path.
+     */
+    static void launchFrom(View from, Runnable go) {
+        if (from == null) {
+            if (go != null) go.run();
+            return;
+        }
+        if (!themed(from.getContext())) {
+            if (go != null) go.run();
+            return;
+        }
+        pulseThen(findLaunchRoot(from), go);
+    }
+
+    static View findLaunchRoot(View from) {
+        if (from == null) return null;
+        View cur = from;
+        for (int i = 0; i < 24 && cur != null; i++) {
+            int id = cur.getId();
+            if (id == R.id.root || id == R.id.alfieAppsRoot) return cur;
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        Context ctx = from.getContext();
+        if (ctx instanceof Activity) {
+            Activity a = (Activity) ctx;
+            View root = a.findViewById(R.id.root);
+            if (root != null) return root;
+            View apps = a.findViewById(R.id.alfieAppsRoot);
+            if (apps != null) return apps;
+            return a.findViewById(android.R.id.content);
+        }
+        return from.getRootView();
     }
 
     static void pulseThen(View root, Runnable go) {
