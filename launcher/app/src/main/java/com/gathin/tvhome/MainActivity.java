@@ -898,9 +898,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             else makeIconOnly(btnWifi);
             makeIconOnly((TextView) btnSettings);
         }
-        if (cfg.iconOnlyInputs && !GlassProfile.isFan(this)) makeIconOnly((TextView) btnInputs);
-        if (cfg.iconOnlySettings && !iconOnlyButtons && !cfg.topMenu && !GlassProfile.isFan(this)) {
-            makeIconOnly((TextView) btnSettings);
+        if (!GlassProfile.isFan(this)) {
+            if (cfg.iconOnlyInputs) makeIconOnly((TextView) btnInputs);
+            if (cfg.iconOnlySettings && !iconOnlyButtons && !cfg.topMenu) {
+                makeIconOnly((TextView) btnSettings);
+            }
         }
         btnSettings.setOnLongClickListener(v -> {
             showSettingsMenu();
