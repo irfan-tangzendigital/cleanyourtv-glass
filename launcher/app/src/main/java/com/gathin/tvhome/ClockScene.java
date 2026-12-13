@@ -662,6 +662,7 @@ final class ClockScene {
         if (root == null) return;
         boolean alfieDigits = root.findViewById(R.id.dreamAlfie) != null;
         boolean fanDigits = GlassProfile.isFan(root.getContext());
+        if (fanDigits) FanHome.padLockClock(root);
         int digitFill = fanDigits ? 0xFFFFFFFF : DIGIT_FILL;
         android.graphics.Typeface thin = null;
         android.graphics.Typeface light = null;

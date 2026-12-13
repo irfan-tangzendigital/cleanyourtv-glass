@@ -10,6 +10,9 @@
     <item name="fanCoreSpacer" type="id" />
     <item name="fanLaunchGlow" type="id" />
     <item name="fanLaunchScrim" type="id" />
+    <item name="fanCcCols" type="id" />
+    <item name="fanCcCol1" type="id" />
+    <item name="fanCcCol2" type="id" />
     <item name="jarvisBlack" type="id" />
     <item name="jarvisStill" type="id" />
     <item name="jarvisVideo" type="id" />

@@ -2,11 +2,15 @@ package com.gathin.tvhome;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.text.format.DateFormat;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.TextClock;
 import android.widget.TextView;
+
+import java.util.Calendar;
 
 import org.junit.After;
 import org.junit.Before;
@@ -244,10 +248,13 @@ public class FanHomeTest {
         FanHome.pulseThen(root, () -> fired.set(true));
         assertTrue(FanHome.launching);
         assertFalse("startActivity must wait for the lock-on", fired.get());
+        assertEquals("zoom must stay opaque at the start", 1f, content.getAlpha(), 0.01f);
+        assertEquals(1f, root.getAlpha(), 0.01f);
         org.robolectric.Shadows.shadowOf(a.getMainLooper())
                 .idleFor(Duration.ofMillis(FanHome.LAUNCH_MS + 50));
         assertTrue("lock-on must invoke startActivity at the end", fired.get());
         assertEquals(FanHome.LAUNCH_MS, 320);
+        assertEquals(1.18f, FanHome.LAUNCH_SCALE, 0.001f);
         assertTrue("double-tap guard holds until onResume reset", FanHome.launching);
         FanHome.pulseThen(root, () -> fired.set(false));
         assertTrue("second tap while launching is ignored", fired.get());
@@ -256,11 +263,48 @@ public class FanHomeTest {
         assertEquals(1f, content.getAlpha(), 0.01f);
         assertEquals(1f, content.getScaleX(), 0.01f);
         assertEquals(1f, content.getScaleY(), 0.01f);
+        assertEquals(1f, root.getScaleX(), 0.01f);
+        assertEquals(1f, root.getScaleY(), 0.01f);
+        assertEquals(1f, root.getAlpha(), 0.01f);
         c.pause();
         c.resume();
         assertEquals(1f, content.getAlpha(), 0.01f);
         assertEquals(1f, content.getScaleX(), 0.01f);
+        assertEquals(1f, root.getScaleX(), 0.01f);
         c.destroy();
+    }
+
+    @Test
+    public void zeroPadsSingleDigitHoursOnHomeAndClock() {
+        Calendar cal = Calendar.getInstance();
+        cal.set(2026, Calendar.DECEMBER, 13, 1, 8, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        assertEquals("01:08", DateFormat.format(FanHome.TIME_12, cal).toString());
+        assertEquals("01:08", DateFormat.format(FanHome.TIME_24, cal).toString());
+        assertEquals("01", DateFormat.format(FanHome.HOUR_12, cal).toString());
+        assertEquals("01", DateFormat.format(FanHome.HOUR_24, cal).toString());
+        assertEquals("08", DateFormat.format(FanHome.MINUTE, cal).toString());
+
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        TextClock home = a.findViewById(R.id.clock);
+        assertEquals(FanHome.TIME_12, String.valueOf(home.getFormat12Hour()));
+        assertEquals(FanHome.TIME_24, String.valueOf(home.getFormat24Hour()));
+        assertEquals("01:08", DateFormat.format(home.getFormat12Hour(), cal).toString());
+        c.destroy();
+
+        Activity seed = Robolectric.buildActivity(Activity.class).create().get();
+        GlassProfile.set(seed, GlassProfile.FAN);
+        ActivityController<ClockActivity> clock = Robolectric.buildActivity(ClockActivity.class);
+        ClockActivity lock = clock.create().get();
+        TextClock hour = lock.findViewById(R.id.dreamClockHour);
+        TextClock minute = lock.findViewById(R.id.dreamClockMinute);
+        assertEquals(FanHome.HOUR_12, String.valueOf(hour.getFormat12Hour()));
+        assertEquals(FanHome.HOUR_24, String.valueOf(hour.getFormat24Hour()));
+        assertEquals("01", DateFormat.format(hour.getFormat12Hour(), cal).toString());
+        assertEquals("08", DateFormat.format(minute.getFormat12Hour(), cal).toString());
+        clock.destroy();
     }
 
     private static KeyEvent down(int code) {

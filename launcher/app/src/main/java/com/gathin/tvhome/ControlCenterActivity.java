@@ -116,6 +116,8 @@ public final class ControlCenterActivity extends Activity {
     private static final int FAN_STROKE = 0x4400E5FF, FAN_FOCUS = 0xFF00E5FF;
     private static final int FAN_ICE = 0xFFE8F6FF;
     private static final int FAN_PLATE = 0x99000000, FAN_PLATE_STROKE = 0x4400E5FF;
+    static final int FAN_COL_DP = 140;
+    static final int FAN_COL_GAP_DP = 8;
     /** Over the Liquid Glass: a light veil of black, so white type reads over a bright picture. */
     private static final int GLASS_TINT = 0x2E000000;
     /** The soft shadow under white type on the glass; none on the white focus. */
@@ -398,6 +400,7 @@ public final class ControlCenterActivity extends Activity {
         updateWallpaper();
         updateSystem();
         setController(MediaSessions.choose(MediaSessions.active(sessions, mediaListener)));
+        layoutFanColumns();
         // Start on what's playing, as tvOS does; otherwise the first tile.
         (npActive ? npPlay : wifiTile.view).requestFocus();
         announce(true);
@@ -451,6 +454,74 @@ public final class ControlCenterActivity extends Activity {
             lit.setColorFilter(0xFF2C6FE0);
         }
         lit.setBackground(plate);
+    }
+
+    /**
+     * Fan: two equal-width columns so Now Playing / Clock / Aircon share a left edge and
+     * Wi-Fi / Audio / Wallpaper share a right edge, all inside the 60% black plate.
+     */
+    private void layoutFanColumns() {
+        if (!fanHud() || !(tilesPage instanceof ViewGroup)) return;
+        ViewGroup tiles = (ViewGroup) tilesPage;
+        if (tiles.findViewById(R.id.fanCcCols) != null) return;
+        View np = findViewById(R.id.nowPlaying);
+        View wifi = findViewById(R.id.tileWifi);
+        View audio = findViewById(R.id.tileAudio);
+        View clock = findViewById(R.id.tileScreensaver);
+        View wallpaper = findViewById(R.id.tileWallpaper);
+        View aircon = findViewById(R.id.tileAircon);
+        View buttons = findViewById(R.id.buttons);
+        View statusView = findViewById(R.id.status);
+        if (np == null || wifi == null || clock == null) return;
+        LinearLayout cols = new LinearLayout(this);
+        cols.setId(R.id.fanCcCols);
+        cols.setOrientation(LinearLayout.HORIZONTAL);
+        cols.setClipChildren(false);
+        cols.setClipToPadding(false);
+        LinearLayout col1 = fanColumn(R.id.fanCcCol1);
+        LinearLayout col2 = fanColumn(R.id.fanCcCol2);
+        int gap = Math.round(FAN_COL_GAP_DP * density);
+        int tileH = Math.round(56 * density);
+        int npH = Math.round(120 * density);
+        fanAdopt(col1, np, 0, npH);
+        fanAdopt(col1, clock, gap, tileH);
+        fanAdopt(col1, aircon, gap, tileH);
+        fanAdopt(col2, wifi, 0, tileH);
+        fanAdopt(col2, audio, gap, tileH);
+        fanAdopt(col2, wallpaper, gap, tileH);
+        int colW = Math.round(FAN_COL_DP * density);
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        c2.setMarginStart(gap);
+        cols.addView(col1, c1);
+        cols.addView(col2, c2);
+        for (int i = tiles.getChildCount() - 1; i >= 0; i--) {
+            View ch = tiles.getChildAt(i);
+            if (ch == buttons || ch == statusView) continue;
+            tiles.removeViewAt(i);
+        }
+        tiles.addView(cols, 0, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private LinearLayout fanColumn(int id) {
+        LinearLayout col = new LinearLayout(this);
+        col.setId(id);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setClipChildren(false);
+        col.setClipToPadding(false);
+        return col;
+    }
+
+    private void fanAdopt(LinearLayout col, View child, int topMargin, int height) {
+        if (child == null || col == null) return;
+        if (child.getParent() instanceof ViewGroup) {
+            ((ViewGroup) child.getParent()).removeView(child);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, height);
+        lp.topMargin = topMargin;
+        col.addView(child, lp);
     }
 
     /** Home's Control Center button stays lit while the panel is open, as tvOS lights its own. */
@@ -1372,11 +1443,6 @@ public final class ControlCenterActivity extends Activity {
             subtitle = view.findViewById(R.id.subtitle);
             title.setText(name);
             if (fanHud()) {
-                ViewGroup.LayoutParams tlp = view.getLayoutParams();
-                if (tlp != null) {
-                    tlp.width = Math.round(140 * density);
-                    view.setLayoutParams(tlp);
-                }
                 title.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 subtitle.setHorizontallyScrolling(false);

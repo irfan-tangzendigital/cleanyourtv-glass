@@ -87,11 +87,18 @@ public class FanScreenshotTest {
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
         MainActivity a = c.create().start().resume().get();
         View root = a.findViewById(R.id.root);
-        stamp(root, R.id.clock, "14:45");
+        stamp(root, R.id.clock, "01:08");
         stamp(root, R.id.date, "Thu, 10 Dec 2026");
         fill(root, a);
         if (a.jarvis != null) a.jarvis.showStill();
         capture(root, "fan-home.png");
+        TextClock homeClock = a.findViewById(R.id.clock);
+        assertEquals(FanHome.TIME_12, String.valueOf(homeClock.getFormat12Hour()));
+        assertEquals("01:08", String.valueOf(homeClock.getText()));
+        View clockStack = a.findViewById(R.id.clockStack);
+        assertNull(clockStack.getBackground());
+        assertEquals(0, clockStack.getPaddingStart());
+        assertEquals(a.findViewById(R.id.fanRail).getLeft(), clockStack.getLeft());
         assertEquals(View.GONE, a.findViewById(R.id.alfieBackdrop).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieColumn).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieDock).getVisibility());
@@ -179,7 +186,7 @@ public class FanScreenshotTest {
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
         MainActivity a = c.create().start().resume().get();
         View root = a.findViewById(R.id.root);
-        stamp(root, R.id.clock, "14:45");
+        stamp(root, R.id.clock, "01:08");
         stamp(root, R.id.date, "Thu, 10 Dec 2026");
         fill(root, a);
         if (a.jarvis != null) a.jarvis.showStill();
@@ -218,6 +225,27 @@ public class FanScreenshotTest {
         assertNotNull("60% black plate behind Control Center", cluster.getBackground());
         FanHome.revealHud(root, false);
         assertEquals(1f, FanHome.hudAlpha(root), 0.01f);
+        View ccNp = panel.findViewById(R.id.nowPlaying);
+        View ccClock = panel.findViewById(R.id.tileScreensaver);
+        View ccAircon = panel.findViewById(R.id.tileAircon);
+        View ccWifi = panel.findViewById(R.id.tileWifi);
+        View ccAudio = panel.findViewById(R.id.tileAudio);
+        View ccWallpaper = panel.findViewById(R.id.tileWallpaper);
+        assertEquals("col1 left", offsetIn(cluster, ccNp), offsetIn(cluster, ccClock));
+        assertEquals("col1 left aircon", offsetIn(cluster, ccNp), offsetIn(cluster, ccAircon));
+        assertEquals("col1 width clock", ccNp.getWidth(), ccClock.getWidth());
+        assertEquals("col1 width aircon", ccNp.getWidth(), ccAircon.getWidth());
+        assertEquals("col2 left", offsetIn(cluster, ccWifi), offsetIn(cluster, ccAudio));
+        assertEquals("col2 left wallpaper", offsetIn(cluster, ccWifi), offsetIn(cluster, ccWallpaper));
+        assertEquals("col2 width audio", ccWifi.getWidth(), ccAudio.getWidth());
+        assertEquals("col2 width wallpaper", ccWifi.getWidth(), ccWallpaper.getWidth());
+        int plateRight = cluster.getWidth() - cluster.getPaddingEnd();
+        int plateLeft = cluster.getPaddingStart();
+        assertTrue("pills start inside plate", offsetIn(cluster, ccNp) >= plateLeft);
+        assertTrue("col2 stays inside plate",
+                offsetIn(cluster, ccWifi) + ccWifi.getWidth() <= plateRight);
+        assertTrue("aircon stays inside plate",
+                offsetIn(cluster, ccAircon) + ccAircon.getWidth() <= plateRight);
 
         Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bmp);
@@ -240,20 +268,35 @@ public class FanScreenshotTest {
     @Test
     public void fanClock() throws Exception {
         writeWeather();
-        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
-        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
-        MainActivity a = c.create().start().resume().get();
-        View root = a.findViewById(R.id.root);
-        stamp(root, R.id.clock, "14:45");
-        stamp(root, R.id.date, "Thu, 10 Dec 2026");
-        fill(root, a);
-        if (a.jarvis != null) a.jarvis.showStill();
-        View clock = a.findViewById(R.id.clockStack);
-        assertTrue(clock.requestFocus());
+        Activity seed = Robolectric.buildActivity(Activity.class).create().get();
+        GlassProfile.set(seed, GlassProfile.FAN);
+        ActivityController<ClockActivity> c = Robolectric.buildActivity(ClockActivity.class);
+        ClockActivity a = c.create().get();
+        View root = a.findViewById(android.R.id.content);
+        View content = a.findViewById(R.id.dreamContent);
+        if (content != null) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+        }
+        ClockScene scene = a.scene();
+        Weather.Snapshot snap = Weather.parse(WX, System.currentTimeMillis()).withAqi(42);
+        scene.bindWeather(snap);
+        scene.bindNowPlaying("Play Date", "Melanie Martinez", art(), 138_000, 239_000);
+        stamp(root, R.id.dreamClockHour, "01");
+        stamp(root, R.id.dreamClockMinute, "08");
+        stamp(root, R.id.dreamDate, "SUN, 13 DEC 2026");
+        TextClock hour = a.findViewById(R.id.dreamClockHour);
+        TextClock minute = a.findViewById(R.id.dreamClockMinute);
+        assertEquals(FanHome.HOUR_12, String.valueOf(hour.getFormat12Hour()));
+        assertEquals(FanHome.HOUR_24, String.valueOf(hour.getFormat24Hour()));
+        assertEquals("01", String.valueOf(hour.getText()));
+        assertEquals("08", String.valueOf(minute.getText()));
+        shadowOf(a.getMainLooper()).idle();
+        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, W, H);
+        scene.placeAlfieClock();
         capture(root, "fan-clock.png");
-        assertNull(clock.getBackground());
-        assertEquals(0, clock.getPaddingStart());
-        assertEquals(a.findViewById(R.id.fanRail).getLeft(), clock.getLeft());
         c.destroy();
     }
 

@@ -13,6 +13,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.AccelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -53,14 +54,24 @@ final class FanHome {
     static final int RAIL_ICON_DP = 20;
     static final int RAIL_BUTTON_DP = 36;
     static final int LAUNCH_MS = 320;
-    static final float LAUNCH_SCALE = 1.06f;
-    static final float LAUNCH_SCRIM_ALPHA = 0.85f;
+    static final float LAUNCH_SCALE = 1.18f;
+    /** Keep the zoom fully opaque this long, then fade to black. */
+    static final int LAUNCH_HOLD_MS = 200;
+    static final int LAUNCH_FADE_MS = 120;
+    static final float LAUNCH_SCRIM_ALPHA = 1f;
+    /** Zero-padded hours on Home and the Clock lock screen. */
+    static final String TIME_12 = "hh:mm";
+    static final String TIME_24 = "HH:mm";
+    static final String HOUR_12 = "hh";
+    static final String HOUR_24 = "HH";
+    static final String MINUTE = "mm";
     static final long HUD_FADE_MS = 450;
     /** True while the HUD launch pulse is in flight: ignore double-taps. */
     static boolean launching;
     static View launchTile;
     private static final Handler launchHandler = new Handler(Looper.getMainLooper());
     private static Runnable launchDone;
+    private static Runnable launchFade;
     static final int CONTENT_START_DP = 90;
     static final int CONTENT_END_DP = 22;
     static final int CONTENT_TOP_DP = 20;
@@ -92,6 +103,7 @@ final class FanHome {
             layoutTopRow(root, activity, dp);
             TextClock clock = root.findViewById(R.id.clock);
             if (clock != null) {
+                padHomeClock(clock);
                 clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, CLOCK_SP);
                 clock.setLetterSpacing(-0.03f);
                 clock.setTypeface(AlfieHome.font(activity, R.font.alfie_thin));
@@ -193,6 +205,31 @@ final class FanHome {
         if (root == null) return 1f;
         View v = root.findViewById(R.id.homeContent);
         return v == null ? 1f : v.getAlpha();
+    }
+
+    static void padHomeClock(TextClock clock) {
+        if (clock == null) return;
+        clock.setFormat12Hour(TIME_12);
+        clock.setFormat24Hour(TIME_24);
+    }
+
+    static void padLockClock(View root) {
+        if (root == null) return;
+        TextClock hour = root.findViewById(R.id.dreamClockHour);
+        if (hour != null) {
+            hour.setFormat12Hour(HOUR_12);
+            hour.setFormat24Hour(HOUR_24);
+        }
+        TextClock minute = root.findViewById(R.id.dreamClockMinute);
+        if (minute != null) {
+            minute.setFormat12Hour(MINUTE);
+            minute.setFormat24Hour(MINUTE);
+        }
+        TextClock clock = root.findViewById(R.id.dreamClock);
+        if (clock != null) {
+            clock.setFormat12Hour(TIME_12);
+            clock.setFormat24Hour(TIME_24);
+        }
     }
 
     static void hideOpaqueLayers(View root) {
@@ -838,10 +875,6 @@ final class FanHome {
         }
         if (launching) return;
         launching = true;
-        View content = root.findViewById(R.id.homeContent);
-        View rail = root.findViewById(R.id.fanRail);
-        View clock = root.findViewById(R.id.clockStack);
-        View target = content != null ? content : root;
         launchTile = root.findFocus();
         flashTile(launchTile);
         View scrim = ensureLaunchScrim(root);
@@ -863,21 +896,27 @@ final class FanHome {
             }
         };
         launchDone = done;
-        target.animate().cancel();
-        target.animate().scaleX(LAUNCH_SCALE).scaleY(LAUNCH_SCALE).alpha(0f)
+        int w = root.getWidth() > 0 ? root.getWidth() : Math.max(root.getMeasuredWidth(), 1);
+        int h = root.getHeight() > 0 ? root.getHeight() : Math.max(root.getMeasuredHeight(), 1);
+        root.setPivotX(w / 2f);
+        root.setPivotY(h / 2f);
+        root.animate().cancel();
+        root.setAlpha(1f);
+        root.animate().scaleX(LAUNCH_SCALE).scaleY(LAUNCH_SCALE)
                 .setDuration(LAUNCH_MS)
-                .withEndAction(done)
+                .setInterpolator(new AccelerateInterpolator())
                 .start();
-        if (rail != null && rail != target) {
-            rail.animate().cancel();
-            rail.animate().alpha(0f).setDuration(LAUNCH_MS).start();
-        }
-        if (clock != null && clock != target) {
-            clock.animate().cancel();
-            clock.animate().alpha(0f).setDuration(LAUNCH_MS).start();
-        }
-        scrim.animate().alpha(LAUNCH_SCRIM_ALPHA).setDuration(LAUNCH_MS).start();
+        launchFade = () -> {
+            if (fired[0]) return;
+            scrim.animate().cancel();
+            scrim.animate().alpha(LAUNCH_SCRIM_ALPHA)
+                    .setDuration(LAUNCH_FADE_MS)
+                    .setInterpolator(new AccelerateInterpolator())
+                    .start();
+        };
         launchHandler.removeCallbacks(done);
+        launchHandler.removeCallbacks(launchFade);
+        launchHandler.postDelayed(launchFade, LAUNCH_HOLD_MS);
         launchHandler.postDelayed(done, LAUNCH_MS);
     }
 
@@ -886,6 +925,10 @@ final class FanHome {
         if (launchDone != null) {
             launchHandler.removeCallbacks(launchDone);
             launchDone = null;
+        }
+        if (launchFade != null) {
+            launchHandler.removeCallbacks(launchFade);
+            launchFade = null;
         }
         if (launchTile != null) {
             try {
