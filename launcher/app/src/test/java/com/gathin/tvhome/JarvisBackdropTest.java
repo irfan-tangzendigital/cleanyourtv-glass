@@ -10,6 +10,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.LooperMode;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -18,6 +19,7 @@ import static org.junit.Assert.assertTrue;
 /** Fan Jarvis video: cold startup once, warm still+loop, pause releases the decoder. */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30)
+@LooperMode(LooperMode.Mode.PAUSED)
 public class JarvisBackdropTest {
 
     private Activity activity;
@@ -27,6 +29,15 @@ public class JarvisBackdropTest {
     public void setUp() {
         activity = Robolectric.buildActivity(Activity.class).create().get();
         root = new FrameLayout(activity);
+        View content = new View(activity);
+        content.setId(R.id.homeContent);
+        root.addView(content);
+        View rail = new View(activity);
+        rail.setId(R.id.fanRail);
+        root.addView(rail);
+        View clock = new View(activity);
+        clock.setId(R.id.clockStack);
+        root.addView(clock);
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = true;
     }
@@ -51,6 +62,8 @@ public class JarvisBackdropTest {
         assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
         assertTrue(j.showingStill);
         assertFalse(j.showingBlack);
+        assertEquals(1f, FanHome.hudAlpha(root), 0.01f);
+        assertFalse(j.hudHidden);
         assertEquals(View.GONE, root.findViewById(R.id.jarvisBlack).getVisibility());
         assertEquals(View.VISIBLE, root.findViewById(R.id.jarvisVideo).getVisibility());
         assertTrue(j.videoAlpha() < 0.01f);
@@ -169,5 +182,66 @@ public class JarvisBackdropTest {
         j.onScreenOn(true);
         assertEquals(afterCold + 2, j.startupPlays);
         assertFalse(j.pendingStandbyReplay);
+    }
+
+    @Test
+    public void hudHiddenDuringStartupThenRevealedOnComplete() {
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.onStart();
+        assertEquals(0f, FanHome.hudAlpha(root), 0.01f);
+        assertTrue(j.hudHidden);
+        assertTrue(j.hudRevealPending());
+        assertEquals(R.raw.jarvis_startup_tv, j.playingRaw);
+        j.completeStartup();
+        assertEquals(1f, FanHome.hudAlpha(root), 0.01f);
+        assertFalse(j.hudHidden);
+        assertFalse(j.hudRevealPending());
+    }
+
+    @Test
+    public void hudFadesInAtRevealMs() {
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.onStart();
+        j.cancelBlackTimeout();
+        assertEquals(0f, FanHome.hudAlpha(root), 0.01f);
+        assertTrue(j.hudHidden);
+        assertTrue(j.hudRevealPending());
+        org.robolectric.Shadows.shadowOf(activity.getMainLooper())
+                .idleFor(java.time.Duration.ofMillis(JarvisBackdrop.HUD_REVEAL_MS + 40));
+        assertFalse(j.hudHidden);
+        assertFalse(j.hudRevealPending());
+        FanHome.revealHud(root, false);
+        assertEquals(1f, FanHome.hudAlpha(root), 0.01f);
+    }
+
+    @Test
+    public void hudFadesInOnStartupErrorFallback() {
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.onStart();
+        assertEquals(0f, FanHome.hudAlpha(root), 0.01f);
+        j.completeStartup();
+        assertEquals(1f, root.findViewById(R.id.homeContent).getAlpha(), 0.01f);
+        assertFalse(j.hudHidden);
+    }
+
+    @Test
+    public void hudFadesInOnBlackTimeoutFallback() {
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.onStart();
+        assertEquals(0f, FanHome.hudAlpha(root), 0.01f);
+        assertTrue(j.blackTimeoutPending());
+        org.robolectric.Shadows.shadowOf(activity.getMainLooper())
+                .idleFor(java.time.Duration.ofMillis(JarvisBackdrop.BLACK_TIMEOUT_MS + 40));
+        assertEquals(1f, FanHome.hudAlpha(root), 0.01f);
+        assertFalse(j.hudHidden);
+        assertTrue(j.showingStill);
     }
 }

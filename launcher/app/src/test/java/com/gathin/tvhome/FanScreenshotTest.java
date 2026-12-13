@@ -199,6 +199,8 @@ public class FanScreenshotTest {
         cluster.setTranslationX(0f);
         cluster.setTranslationY(0f);
         scrim.setAlpha(1f);
+        View wifi = panel.findViewById(R.id.tileWifi);
+        if (wifi != null) wifi.requestFocus();
         View ccRoot = (View) scrim.getParent();
         ccRoot.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
@@ -213,6 +215,9 @@ public class FanScreenshotTest {
         assertTrue("cluster laid out", cluster.getWidth() > 0 && cluster.getHeight() > 0);
         assertTrue("cluster is on the left half, not covering top-right Now Playing",
                 cluster.getRight() < W / 2 && cluster.getRight() < npLeft);
+        assertNotNull("60% black plate behind Control Center", cluster.getBackground());
+        FanHome.revealHud(root, false);
+        assertEquals(1f, FanHome.hudAlpha(root), 0.01f);
 
         Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bmp);
@@ -360,6 +365,11 @@ public class FanScreenshotTest {
     }
 
     private static void capture(View root, String name) throws Exception {
+        FanHome.revealHud(root, false);
+        View content = root.findViewById(R.id.homeContent);
+        if (content != null) {
+            assertEquals(name + " HUD must be fully visible", 1f, content.getAlpha(), 0.01f);
+        }
         layout(root);
         root.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);

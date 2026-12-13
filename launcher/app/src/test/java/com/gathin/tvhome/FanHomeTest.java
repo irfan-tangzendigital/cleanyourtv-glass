@@ -15,6 +15,10 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.LooperMode;
+
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -33,6 +37,7 @@ public class FanHomeTest {
         GlassProfile.set(seed, GlassProfile.DEFAULT);
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = true;
+        FanHome.launching = false;
     }
 
     @After
@@ -41,6 +46,8 @@ public class FanHomeTest {
         GlassProfile.set(seed, GlassProfile.DEFAULT);
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = false;
+        FanHome.launching = false;
+        FanHome.resetLaunchPulse(null);
     }
 
     @Test
@@ -219,6 +226,40 @@ public class FanHomeTest {
         assertTrue(a.duplicateDpad(burst));
         assertFalse(a.duplicateDpad(up));
         assertEquals(50L, MainActivity.DPAD_DEBOUNCE_MS);
+        c.destroy();
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    public void launchLockOnRunsBeforeStartActivityAndResetsOnResume() {
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        View content = a.findViewById(R.id.homeContent);
+        content.setAlpha(1f);
+        content.setScaleX(1f);
+        content.setScaleY(1f);
+        AtomicBoolean fired = new AtomicBoolean();
+        FanHome.pulseThen(root, () -> fired.set(true));
+        assertTrue(FanHome.launching);
+        assertFalse("startActivity must wait for the lock-on", fired.get());
+        org.robolectric.Shadows.shadowOf(a.getMainLooper())
+                .idleFor(Duration.ofMillis(FanHome.LAUNCH_MS + 50));
+        assertTrue("lock-on must invoke startActivity at the end", fired.get());
+        assertEquals(FanHome.LAUNCH_MS, 320);
+        assertTrue("double-tap guard holds until onResume reset", FanHome.launching);
+        FanHome.pulseThen(root, () -> fired.set(false));
+        assertTrue("second tap while launching is ignored", fired.get());
+        FanHome.resetLaunchPulse(root);
+        assertFalse(FanHome.launching);
+        assertEquals(1f, content.getAlpha(), 0.01f);
+        assertEquals(1f, content.getScaleX(), 0.01f);
+        assertEquals(1f, content.getScaleY(), 0.01f);
+        c.pause();
+        c.resume();
+        assertEquals(1f, content.getAlpha(), 0.01f);
+        assertEquals(1f, content.getScaleX(), 0.01f);
         c.destroy();
     }
 

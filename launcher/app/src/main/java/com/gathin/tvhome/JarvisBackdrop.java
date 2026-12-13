@@ -30,6 +30,9 @@ final class JarvisBackdrop {
     static final long BLACK_TIMEOUT_MS = 2500L;
     /** Startup counts as seen once this much of {@code jarvis_startup_tv} has actually rendered. */
     static final long MIN_STARTUP_RENDER_MS = 3000L;
+    /** Reveal the home HUD around this far into startup, as the clip settles into the loop. */
+    static final long HUD_REVEAL_MS = 3800L;
+    static final long HUD_FADE_MS = 450L;
     /** {@code adb shell am start -n com.gathin.tvhome/.MainActivity --ez jarvis_replay_startup true} */
     static final String EXTRA_REPLAY = "jarvis_replay_startup";
 
@@ -39,6 +42,7 @@ final class JarvisBackdrop {
     static boolean skipCodec;
 
     private final Context ctx;
+    private final FrameLayout host;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final View black;
     private final ImageView still;
@@ -66,17 +70,23 @@ final class JarvisBackdrop {
     /** SCREEN_OFF while Home was up: next SCREEN_ON / onStart / onResume replays startup. */
     boolean pendingStandbyReplay;
     int startupPlays;
+    boolean hudHidden;
+    boolean hudRevealArmed;
 
     private final Runnable blackTimeout = () -> {
         blackTimeoutArmed = false;
         if (showingBlack) {
             log("timeout-fallback");
             showStill();
+            revealHud(true);
         }
     };
 
+    private final Runnable hudReveal = () -> revealHud(false);
+
     JarvisBackdrop(FrameLayout root) {
         ctx = root.getContext();
+        host = root;
         still = new ImageView(ctx);
         still.setId(R.id.jarvisStill);
         still.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -137,6 +147,7 @@ final class JarvisBackdrop {
             beginStartup();
         } else {
             startupQueued = false;
+            revealHud(true);
             showStill();
             play(R.raw.jarvis_bg_loop_tv, true);
         }
@@ -176,9 +187,11 @@ final class JarvisBackdrop {
         startupPending = true;
         startupCompleted = false;
         startupRenderedAt = 0;
+        hideHud();
         showBlack();
         play(R.raw.jarvis_startup_tv, false);
         scheduleBlackTimeout();
+        scheduleHudReveal();
     }
 
     void onResume() {
@@ -188,6 +201,7 @@ final class JarvisBackdrop {
             return;
         }
         if (startupQueued) return;
+        revealHud(true);
         if (player == null || released) {
             showStill();
             play(R.raw.jarvis_bg_loop_tv, true);
@@ -204,6 +218,8 @@ final class JarvisBackdrop {
 
     void close() {
         cancelBlackTimeout();
+        handler.removeCallbacks(hudReveal);
+        revealHud(true);
         releasePlayer();
         releaseSurface();
     }
@@ -465,6 +481,34 @@ final class JarvisBackdrop {
         startupPending = false;
         startupCompleted = true;
         startupQueued = false;
+        revealHud(true);
+    }
+
+    void hideHud() {
+        hudHidden = true;
+        FanHome.hideHud(host);
+        log("hud-hide");
+    }
+
+    void scheduleHudReveal() {
+        handler.removeCallbacks(hudReveal);
+        hudRevealArmed = false;
+        if (skipCodec) return;
+        hudRevealArmed = true;
+        handler.postDelayed(hudReveal, HUD_REVEAL_MS);
+    }
+
+    /** Tests and error fallback: show the HUD now. {@code immediate} skips the 450ms fade. */
+    void revealHud(boolean immediate) {
+        hudRevealArmed = false;
+        handler.removeCallbacks(hudReveal);
+        hudHidden = false;
+        FanHome.revealHud(host, !immediate && !skipCodec);
+        log(immediate || skipCodec ? "hud-show" : "hud-fade");
+    }
+
+    boolean hudRevealPending() {
+        return hudRevealArmed;
     }
 
     private void releaseSurface() {

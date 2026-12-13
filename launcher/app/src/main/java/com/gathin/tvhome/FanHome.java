@@ -6,6 +6,8 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -50,9 +52,15 @@ final class FanHome {
     /** Icon inside each rail button; button itself is {@link #RAIL_BUTTON_DP} square. */
     static final int RAIL_ICON_DP = 20;
     static final int RAIL_BUTTON_DP = 36;
-    static final int LAUNCH_MS = 200;
+    static final int LAUNCH_MS = 320;
+    static final float LAUNCH_SCALE = 1.06f;
+    static final float LAUNCH_SCRIM_ALPHA = 0.85f;
+    static final long HUD_FADE_MS = 450;
     /** True while the HUD launch pulse is in flight: ignore double-taps. */
     static boolean launching;
+    static View launchTile;
+    private static final Handler launchHandler = new Handler(Looper.getMainLooper());
+    private static Runnable launchDone;
     static final int CONTENT_START_DP = 90;
     static final int CONTENT_END_DP = 22;
     static final int CONTENT_TOP_DP = 20;
@@ -147,6 +155,44 @@ final class FanHome {
             wireFanFocus(root);
         } catch (RuntimeException ignored) {
         }
+    }
+
+    private static final int[] HUD_IDS = {R.id.homeContent, R.id.fanRail, R.id.clockStack};
+
+    static void hideHud(View root) {
+        setHudAlpha(root, 0f, false);
+    }
+
+    static void revealHud(View root, boolean animate) {
+        if (root == null) return;
+        if (!animate) {
+            setHudAlpha(root, 1f, false);
+            return;
+        }
+        for (int id : HUD_IDS) {
+            View v = root.findViewById(id);
+            if (v == null) continue;
+            v.animate().cancel();
+            if (v.getAlpha() >= 0.99f) continue;
+            v.animate().alpha(1f).setDuration(HUD_FADE_MS).start();
+        }
+    }
+
+    static void setHudAlpha(View root, float alpha, boolean animate) {
+        if (root == null) return;
+        for (int id : HUD_IDS) {
+            View v = root.findViewById(id);
+            if (v == null) continue;
+            v.animate().cancel();
+            if (animate) v.animate().alpha(alpha).setDuration(HUD_FADE_MS).start();
+            else v.setAlpha(alpha);
+        }
+    }
+
+    static float hudAlpha(View root) {
+        if (root == null) return 1f;
+        View v = root.findViewById(R.id.homeContent);
+        return v == null ? 1f : v.getAlpha();
     }
 
     static void hideOpaqueLayers(View root) {
@@ -792,18 +838,20 @@ final class FanHome {
         }
         if (launching) return;
         launching = true;
-        View glow = ensureLaunchGlow(root);
-        glow.animate().cancel();
-        glow.setAlpha(0f);
-        glow.setVisibility(View.VISIBLE);
-        glow.animate().alpha(0.4f).setDuration(LAUNCH_MS / 2)
-                .withEndAction(() -> glow.animate().alpha(0f).setDuration(LAUNCH_MS / 2).start())
-                .start();
+        View content = root.findViewById(R.id.homeContent);
+        View rail = root.findViewById(R.id.fanRail);
+        View clock = root.findViewById(R.id.clockStack);
+        View target = content != null ? content : root;
+        launchTile = root.findFocus();
+        flashTile(launchTile);
+        View scrim = ensureLaunchScrim(root);
+        scrim.animate().cancel();
+        scrim.setAlpha(0f);
+        scrim.setVisibility(View.VISIBLE);
         final boolean[] fired = {false};
         Runnable done = () -> {
             if (fired[0]) return;
             fired[0] = true;
-            launching = false;
             if (go != null) go.run();
             Context ctx = root.getContext();
             if (ctx instanceof Activity) {
@@ -814,24 +862,58 @@ final class FanHome {
                 }
             }
         };
-        root.animate().cancel();
-        root.postOnAnimation(() -> {
-            if (fired[0]) return;
-            root.animate().scaleX(1.04f).scaleY(1.04f).alpha(0.82f)
-                    .setDuration(LAUNCH_MS)
-                    .withEndAction(done)
-                    .start();
-        });
-        root.postDelayed(done, LAUNCH_MS + 16);
+        launchDone = done;
+        target.animate().cancel();
+        target.animate().scaleX(LAUNCH_SCALE).scaleY(LAUNCH_SCALE).alpha(0f)
+                .setDuration(LAUNCH_MS)
+                .withEndAction(done)
+                .start();
+        if (rail != null && rail != target) {
+            rail.animate().cancel();
+            rail.animate().alpha(0f).setDuration(LAUNCH_MS).start();
+        }
+        if (clock != null && clock != target) {
+            clock.animate().cancel();
+            clock.animate().alpha(0f).setDuration(LAUNCH_MS).start();
+        }
+        scrim.animate().alpha(LAUNCH_SCRIM_ALPHA).setDuration(LAUNCH_MS).start();
+        launchHandler.removeCallbacks(done);
+        launchHandler.postDelayed(done, LAUNCH_MS);
     }
 
     static void resetLaunchPulse(View root) {
         launching = false;
+        if (launchDone != null) {
+            launchHandler.removeCallbacks(launchDone);
+            launchDone = null;
+        }
+        if (launchTile != null) {
+            try {
+                launchTile.setForeground(launchTileFg);
+            } catch (RuntimeException ignored) {
+            }
+            launchTile = null;
+            launchTileFg = null;
+        }
         if (root == null) return;
         root.animate().cancel();
         root.setScaleX(1f);
         root.setScaleY(1f);
         root.setAlpha(1f);
+        for (int id : HUD_IDS) {
+            View v = root.findViewById(id);
+            if (v == null) continue;
+            v.animate().cancel();
+            v.setScaleX(1f);
+            v.setScaleY(1f);
+            v.setAlpha(1f);
+        }
+        View scrim = root.findViewById(R.id.fanLaunchScrim);
+        if (scrim != null) {
+            scrim.animate().cancel();
+            scrim.setAlpha(0f);
+            scrim.setVisibility(View.GONE);
+        }
         View glow = root.findViewById(R.id.fanLaunchGlow);
         if (glow != null) {
             glow.animate().cancel();
@@ -840,13 +922,33 @@ final class FanHome {
         }
     }
 
-    private static View ensureLaunchGlow(View root) {
-        View glow = root.findViewById(R.id.fanLaunchGlow);
-        if (glow != null) return glow;
+    private static Drawable launchTileFg;
+
+    private static void flashTile(View tile) {
+        if (tile == null) return;
+        float dp = tile.getResources().getDisplayMetrics().density;
+        try {
+            launchTileFg = tile.getForeground();
+        } catch (RuntimeException e) {
+            launchTileFg = null;
+        }
+        GradientDrawable ring = new GradientDrawable();
+        ring.setColor(0x3300E5FF);
+        ring.setStroke(Math.max(2, Math.round(2f * dp)), CYAN);
+        ring.setCornerRadius(16 * dp);
+        try {
+            tile.setForeground(ring);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private static View ensureLaunchScrim(View root) {
+        View scrim = root.findViewById(R.id.fanLaunchScrim);
+        if (scrim != null) return scrim;
         if (!(root instanceof FrameLayout)) return root;
         View v = new View(root.getContext());
-        v.setId(R.id.fanLaunchGlow);
-        v.setBackgroundColor(0x335CE1FF);
+        v.setId(R.id.fanLaunchScrim);
+        v.setBackgroundColor(0xFF000000);
         v.setAlpha(0f);
         v.setVisibility(View.GONE);
         v.setClickable(false);

@@ -30,6 +30,8 @@ final class FrostDrawable extends Drawable {
     private final float radius, rimWidth;
     private final int top, bottom, rimLight;
     private final int focusColor;
+    private int focusRim;
+    private float focusRimWidth;
     private boolean focused;
     /** ScreenGlass's pane (a LiquidGlass.Pane, kept untyped so older Androids never load it) and its tint. */
     private Object screenPane;
@@ -58,6 +60,15 @@ final class FrostDrawable extends Drawable {
         screenTint = tint;
     }
 
+    /**
+     * Fan HUD: keep a dark fill on focus and draw this cyan hairline instead of tvOS's solid
+     * white (or cyan) plate, so white type stays readable.
+     */
+    void setFocusRim(int color, float width) {
+        focusRim = color;
+        focusRimWidth = width;
+    }
+
     void setFocused(boolean focused) {
         if (this.focused == focused) return;
         this.focused = focused;
@@ -80,6 +91,16 @@ final class FrostDrawable extends Drawable {
             fill.setShader(null);
             fill.setColor(focusColor);
             canvas.drawRoundRect(box, radius, radius, fill);
+            if (focusRim != 0) {
+                float w = focusRimWidth > 0f ? focusRimWidth : rimWidth;
+                rim.setShader(null);
+                rim.setColor(focusRim);
+                rim.setStrokeWidth(w);
+                float inset = w / 2f;
+                box.inset(inset, inset);
+                canvas.drawRoundRect(box, Math.max(0f, radius - inset), Math.max(0f, radius - inset), rim);
+                box.inset(-inset, -inset);
+            }
             onBoundsChange(getBounds());   // the glass fill back for the next unfocused draw
             return;
         }

@@ -112,9 +112,10 @@ public final class ControlCenterActivity extends Activity {
 
     private static final int WHITE = 0xFFFFFFFF, DARK = 0xFF1C1C1E, BLUE = 0xFF0A84FF;
     /** Fan Jarvis HUD Control Center: navy fill, cyan hairline, ice type. */
-    private static final int FAN_FILL = 0xD9081424, FAN_FILL_FOCUS = 0xE606101E;
-    private static final int FAN_STROKE = 0x6600E5FF, FAN_FOCUS = 0xFF00E5FF;
-    private static final int FAN_ICE = 0xFFB8F4FF;
+    private static final int FAN_FILL = 0xD9081424, FAN_FILL_FOCUS = 0xD9091624;
+    private static final int FAN_STROKE = 0x4400E5FF, FAN_FOCUS = 0xFF00E5FF;
+    private static final int FAN_ICE = 0xFFE8F6FF;
+    private static final int FAN_PLATE = 0x99000000, FAN_PLATE_STROKE = 0x4400E5FF;
     /** Over the Liquid Glass: a light veil of black, so white type reads over a bright picture. */
     private static final int GLASS_TINT = 0x2E000000;
     /** The soft shadow under white type on the glass; none on the white focus. */
@@ -416,10 +417,22 @@ public final class ControlCenterActivity extends Activity {
         if (fanHud()) {
             header.setVisibility(View.GONE);
             lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            lp.width = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
             lp.topMargin = 0;
             lp.bottomMargin = 0;
-            lp.setMarginStart(Math.round((FanHome.RAIL_X_DP + FanHome.RAIL_W_DP + 10) * density));
+            lp.setMarginStart(Math.round((FanHome.RAIL_X_DP + FanHome.RAIL_W_DP + 8) * density));
             lp.setMarginEnd(0);
+            GradientDrawable plate = new GradientDrawable();
+            plate.setColor(FAN_PLATE);
+            plate.setCornerRadius(22 * density);
+            plate.setStroke(Math.max(1, Math.round(density)), FAN_PLATE_STROKE);
+            panel.setBackground(plate);
+            int pad = Math.round(20 * density);
+            panel.setPadding(pad, pad, pad, pad);
+            if (panel instanceof ViewGroup) {
+                ((ViewGroup) panel).setClipToPadding(false);
+                ((ViewGroup) panel).setClipChildren(false);
+            }
         } else {
             lp.gravity = Gravity.END | Gravity.TOP;
             lp.topMargin = Math.round((overHome ? 92 : 22) * density);
@@ -454,7 +467,7 @@ public final class ControlCenterActivity extends Activity {
         button.setColorFilter(WHITE);
         button.setOnFocusChangeListener((v, focused) -> {
             glass.setFocused(focused);
-            button.setColorFilter(focused && !fanHud() ? DARK : (focused ? FAN_FOCUS : WHITE));
+            button.setColorFilter(focused && !fanHud() ? DARK : WHITE);
             lift(v, focused, 1.1f);
         });
         button.setOnClickListener(v -> open(target));
@@ -468,7 +481,7 @@ public final class ControlCenterActivity extends Activity {
         button.setColorFilter(WHITE);
         button.setOnFocusChangeListener((v, focused) -> {
             glass.setFocused(focused);
-            button.setColorFilter(focused && !fanHud() ? DARK : (focused ? FAN_FOCUS : WHITE));
+            button.setColorFilter(focused && !fanHud() ? DARK : WHITE);
             lift(v, focused, 1.1f);
         });
         button.setOnClickListener(v -> {
@@ -866,14 +879,13 @@ public final class ControlCenterActivity extends Activity {
     private void paintNowPlaying(boolean focused) {
         npGlass.setFocused(focused);
         if (fanHud()) {
-            npTitle.setTextColor(focused ? FAN_FOCUS : WHITE);
+            npTitle.setTextColor(WHITE);
             npArtist.setTextColor(focused ? FAN_ICE : 0xD9E8F6FF);
-            npTitle.setShadowLayer(focused ? 0f : 4f * density, 0f, 0.5f * density, 0x66000000);
-            npArtist.setShadowLayer(focused ? 0f : 4f * density, 0f, 0.5f * density, 0x66000000);
-            int glyph = focused ? FAN_FOCUS : WHITE;
-            npPrevious.setColorFilter(glyph);
-            npPlay.setColorFilter(glyph);
-            npNext.setColorFilter(glyph);
+            npTitle.setShadowLayer(0f, 0f, 0f, 0);
+            npArtist.setShadowLayer(0f, 0f, 0f, 0);
+            npPrevious.setColorFilter(WHITE);
+            npPlay.setColorFilter(WHITE);
+            npNext.setColorFilter(WHITE);
             npTrack.setColor(focused ? 0x3300E5FF : 0x40FFFFFF);
             npFill.setColor(focused ? FAN_FOCUS : WHITE);
         } else {
@@ -1305,8 +1317,10 @@ public final class ControlCenterActivity extends Activity {
         // pictures. Without one (no screenshot, Android 12 and older), smoky frost: with no blur on this TV a heavier
         // material is what keeps the type legible over a bright dock tile or a film.
         if (fanHud()) {
-            return new FrostDrawable(radiusDp * density, 1.2f * density, FAN_FILL,
-                    FAN_FILL_FOCUS, FAN_STROKE, FAN_FOCUS);
+            FrostDrawable fan = new FrostDrawable(radiusDp * density, 1.2f * density, FAN_FILL,
+                    FAN_FILL, FAN_STROKE, FAN_FILL_FOCUS);
+            fan.setFocusRim(FAN_FOCUS, 2f * density);
+            return fan;
         }
         FrostDrawable glass = new FrostDrawable(radiusDp * density, 1.2f * density, 0x75505058, 0x8C34343C,
                 0x8CFFFFFF, 0xF5FFFFFF);
@@ -1333,7 +1347,7 @@ public final class ControlCenterActivity extends Activity {
                 ? (GradientDrawable) chip.getBackground() : new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
         if (fanHud()) {
-            circle.setColor(on ? FAN_FOCUS : focused ? 0x3300E5FF : 0x33081424);
+            circle.setColor(on ? 0x6600E5FF : focused ? 0x3300E5FF : 0x33081424);
             chip.setBackground(circle);
             chip.setColorFilter(WHITE);
             return;
@@ -1357,6 +1371,16 @@ public final class ControlCenterActivity extends Activity {
             title = view.findViewById(R.id.title);
             subtitle = view.findViewById(R.id.subtitle);
             title.setText(name);
+            if (fanHud()) {
+                ViewGroup.LayoutParams tlp = view.getLayoutParams();
+                if (tlp != null) {
+                    tlp.width = Math.round(140 * density);
+                    view.setLayoutParams(tlp);
+                }
+                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                subtitle.setHorizontallyScrolling(false);
+            }
             view.setBackground(glass);
             view.setOnFocusChangeListener((v, focused) -> {
                 paint(focused);
@@ -1376,10 +1400,10 @@ public final class ControlCenterActivity extends Activity {
         void paint(boolean focused) {
             glass.setFocused(focused);
             if (fanHud()) {
-                title.setTextColor(focused ? FAN_FOCUS : WHITE);
+                title.setTextColor(WHITE);
                 subtitle.setTextColor(focused ? FAN_ICE : 0xD9E8F6FF);
-                title.setShadowLayer(focused ? 0f : 4f * density, 0f, 0.5f * density, 0x66000000);
-                subtitle.setShadowLayer(focused ? 0f : 4f * density, 0f, 0.5f * density, 0x66000000);
+                title.setShadowLayer(0f, 0f, 0f, 0);
+                subtitle.setShadowLayer(0f, 0f, 0f, 0);
             } else {
                 title.setTextColor(focused ? DARK : WHITE);
                 subtitle.setTextColor(focused ? 0xB31C1C1E : 0xD9FFFFFF);
@@ -1411,9 +1435,9 @@ public final class ControlCenterActivity extends Activity {
             View.OnFocusChangeListener paint = (v, focused) -> {
                 glass.setFocused(focused);
                 if (fanHud()) {
-                    title.setTextColor(focused ? FAN_FOCUS : WHITE);
+                    title.setTextColor(WHITE);
                     subtitle.setTextColor(focused ? FAN_ICE : 0xD9E8F6FF);
-                    check.setColorFilter(focused ? FAN_FOCUS : WHITE);
+                    check.setColorFilter(WHITE);
                 } else {
                     title.setTextColor(focused ? DARK : WHITE);
                     subtitle.setTextColor(focused ? 0xB31C1C1E : 0xD9FFFFFF);
