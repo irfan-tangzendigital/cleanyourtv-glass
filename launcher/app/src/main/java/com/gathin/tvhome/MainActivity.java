@@ -152,6 +152,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private WallpaperPlayer wallpaperPlayer;
     /** Fan profile only: Jarvis startup then loop. Null on every other TV. */
     JarvisBackdrop jarvis;
+    private BroadcastReceiver jarvisScreen;
+    /** PRISM+ remotes can emit a second ACTION_DOWN within this window; drop it. */
+    static final long DPAD_DEBOUNCE_MS = 50L;
+    private long lastDpadAt;
+    private long lastDpadDown;
+    private int lastDpadCode = -1;
     private GlassView glass;
     private View ambient;
     private TextView heroName;
@@ -887,13 +893,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             topButtons.setLayoutParams(tlp);
             topButtons.setGravity(Gravity.CENTER_VERTICAL);
         }
-        if (iconOnlyButtons) {
+        if (iconOnlyButtons && !GlassProfile.isFan(this)) {
             if (cfg.wifiLabelWidth > 0) btnWifi.setMaxWidth(Math.round(cfg.wifiLabelWidth * density));
             else makeIconOnly(btnWifi);
             makeIconOnly((TextView) btnSettings);
         }
-        if (cfg.iconOnlyInputs) makeIconOnly((TextView) btnInputs);
-        if (cfg.iconOnlySettings && !iconOnlyButtons && !cfg.topMenu) makeIconOnly((TextView) btnSettings);
+        if (cfg.iconOnlyInputs && !GlassProfile.isFan(this)) makeIconOnly((TextView) btnInputs);
+        if (cfg.iconOnlySettings && !iconOnlyButtons && !cfg.topMenu && !GlassProfile.isFan(this)) {
+            makeIconOnly((TextView) btnSettings);
+        }
         btnSettings.setOnLongClickListener(v -> {
             showSettingsMenu();
             return true;
@@ -945,6 +953,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         for (View button : pills) {
             boolean liftThis = advancedEffects || liftPills;
             button.setOnFocusChangeListener((view, focused) -> {
+                if (GlassProfile.isFan(MainActivity.this)) {
+                    FanHome.topButtonFocus(view, focused);
+                    onTopButtonFocus(view, focused);
+                    return;
+                }
                 if (GlassProfile.hudHome(MainActivity.this)) {
                     AlfieHome.topButtonFocus(view, focused);
                     onTopButtonFocus(view, focused);
@@ -981,6 +994,25 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         registerReceiver(nextWallpaper, new IntentFilter(ACTION_NEXT_WALLPAPER), Context.RECEIVER_NOT_EXPORTED);
         registerReceiver(controlCenterState, new IntentFilter(ACTION_CONTROL_CENTER), Context.RECEIVER_NOT_EXPORTED);
         registerReceiver(themeChanged, new IntentFilter(ACTION_THEME_CHANGED), Context.RECEIVER_NOT_EXPORTED);
+        if (jarvis != null) {
+            jarvisScreen = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (jarvis == null || intent == null) return;
+                    String action = intent.getAction();
+                    if (Intent.ACTION_SCREEN_OFF.equals(action)) jarvis.onScreenOff();
+                    else if (Intent.ACTION_SCREEN_ON.equals(action)) jarvis.onScreenOn(inFront);
+                }
+            };
+            IntentFilter screen = new IntentFilter();
+            screen.addAction(Intent.ACTION_SCREEN_OFF);
+            screen.addAction(Intent.ACTION_SCREEN_ON);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(jarvisScreen, screen, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(jarvisScreen, screen);
+            }
+        }
 
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
@@ -1060,6 +1092,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (GlassProfile.applyIntent(this, intent)) {
             recreate();
             return;
+        }
+        if (jarvis != null && intent != null
+                && intent.getBooleanExtra(JarvisBackdrop.EXTRA_REPLAY, false)) {
+            jarvis.replayStartup();
         }
         if (openLauncherSettingsIfAsked(intent)) return;
         if (openInputsIfAsked(intent)) return;
@@ -1170,8 +1206,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         wallpaperPlayer.start();
         if (jarvis != null) {
             FanHome.hideOpaqueLayers(root);
+            FanHome.resetLaunchPulse(root);
             jarvis.onResume();
         }
+        if (nowPlaying != null) nowPlaying.recapture();
         if (widgets != null) widgets.setHomeVisible(true);
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && diya != null) {
@@ -1411,6 +1449,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         unregisterReceiver(nextWallpaper);
         unregisterReceiver(controlCenterState);
         unregisterReceiver(themeChanged);
+        if (jarvisScreen != null) {
+            try {
+                unregisterReceiver(jarvisScreen);
+            } catch (RuntimeException ignored) {
+            }
+            jarvisScreen = null;
+        }
         handler.removeCallbacks(applyThemeWrite);
         wallpaperPlayer.close();
         if (jarvis != null) jarvis.close();
@@ -1455,6 +1500,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (duplicateDpad(event)) return true;
         if (nowPlaying != null && nowPlaying.dispatchKey(event)) return true;
         if (widgets != null && widgets.dispatchKey(event)) return true;
         if (handleSettingsKey(event)) return true;
@@ -1532,6 +1578,31 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             return true;
         }
         return super.dispatchKeyEvent(event);   // arrows navigate; OK on a top-bar pill works as usual
+    }
+
+    static boolean isDpad(int code) {
+        return code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+                || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN;
+    }
+
+    /**
+     * Drop a second ACTION_DOWN (repeatCount 0) on the same D-pad key within
+     * {@link #DPAD_DEBOUNCE_MS}. ACTION_UP is never used for a move.
+     */
+    boolean duplicateDpad(KeyEvent event) {
+        if (event == null || !isDpad(event.getKeyCode())) return false;
+        if (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() != 0) return false;
+        int code = event.getKeyCode();
+        long at = event.getEventTime();
+        long down = event.getDownTime();
+        if (code == lastDpadCode && down == lastDpadDown && at > lastDpadAt
+                && at - lastDpadAt < DPAD_DEBOUNCE_MS) {
+            return true;
+        }
+        lastDpadAt = at;
+        lastDpadDown = down;
+        lastDpadCode = code;
+        return false;
     }
 
     /** Adapter position of the focused tile, or -1 when focus is not on a tile. */

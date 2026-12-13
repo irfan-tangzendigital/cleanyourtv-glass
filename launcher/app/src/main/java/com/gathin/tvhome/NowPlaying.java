@@ -85,7 +85,8 @@ final class NowPlaying {
     private static final long SEEK_SETTLE_MS = 450;
     /** How far from the target (plus the time since) a reported position may be and still count as the seek's. */
     private static final long SEEK_NEAR_MS = 2_000;
-    private static final long TICK_MS = 200;
+    /** Live elapsed on the compact HUD and Home strip: once a second while playing. */
+    static final long TICK_MS = 1000;
     static final long PLAYBACK_POLL_MS_1 = 150;
     static final long PLAYBACK_POLL_MS_2 = 400;
     private static final float HOME_ART_RADIUS_DP = 14f;
@@ -171,13 +172,17 @@ final class NowPlaying {
                 int st = state == null ? 0 : state.getState();
                 Log.i("GlassNP", "onPlaybackStateChanged state=" + MediaTransport.stateLabel(st)
                         + " icon=" + (MediaTransport.isPlaying(st) ? "pause" : "play"));
-                refresh();
+                if (started) recapture();
+                else refresh();
             });
         }
 
         @Override
         public void onMetadataChanged(MediaMetadata metadata) {
-            postUi(NowPlaying.this::refresh);
+            postUi(() -> {
+                if (started) recapture();
+                else refresh();
+            });
         }
 
         @Override
@@ -199,7 +204,7 @@ final class NowPlaying {
                 return;
             }
             updateProgress();
-            if (shown) handler.postDelayed(this, TICK_MS);
+            if (started && isPlaying()) handler.postDelayed(this, TICK_MS);
         }
     };
 
@@ -319,12 +324,17 @@ final class NowPlaying {
         }
         choose(activeSessions());
         if (!shown) bindAlfieFallback();
-        if (shown) {
-            ribbon.setRunning(!inListening);
-            handler.removeCallbacks(tick);
-            handler.post(tick);
-        }
+        scheduleTick();
+        if (shown) ribbon.setRunning(!inListening);
         syncMarquee();
+    }
+
+    /** Re-read active sessions when returning Home or after Connect/Cast handoff. */
+    void recapture() {
+        if (!started || sessions == null) return;
+        MediaSessions.logGlassNp(activity, sessions);
+        choose(activeSessions());
+        scheduleTick();
     }
 
     /** Alfie card stays visible: Allow access without the listener, Nothing playing when it is idle. */
@@ -573,7 +583,7 @@ final class NowPlaying {
             long nowElapsed, long duration) {
         long pos = position;
         if (state == PlaybackState.STATE_PLAYING && lastUpdate > 0) {
-            pos += (long) ((nowElapsed - lastUpdate) * speed);
+            pos += (long) ((nowElapsed - lastUpdate) * Math.max(0f, speed));
         }
         return clampPosition(pos, duration);
     }
@@ -599,6 +609,29 @@ final class NowPlaying {
         remaining.setVisibility(d > 0 ? View.VISIBLE : View.GONE);
         setIfChanged(remaining, total);
         setIfChanged(listenRemaining, r);
+        if (GlassProfile.hudHome(activity)) {
+            View np = activity.findViewById(R.id.npBlockAlfie);
+            if (np != null) paintHudElapsed(np, pos, d, p, GlassProfile.isFan(activity));
+        }
+    }
+
+    /** Compact Alfie/Fan card: live m:ss / m:ss and cyan seeker, without rebinding chrome. */
+    static void paintHudElapsed(View np, long pos, long dur, float p, boolean fan) {
+        if (np == null) return;
+        TextView hudElapsed = np.findViewById(R.id.npElapsed);
+        if (hudElapsed != null) {
+            hudElapsed.setVisibility(View.VISIBLE);
+            String line = dur > 0 ? clock(pos) + " / " + clock(dur) : clock(pos);
+            if (!line.contentEquals(hudElapsed.getText())) hudElapsed.setText(line);
+        }
+        View bar = np.findViewById(R.id.npRibbon);
+        if (bar instanceof GlassCurrentView) ((GlassCurrentView) bar).setProgress(p);
+        if (fan) FanHome.tintSeeker(np);
+    }
+
+    private void scheduleTick() {
+        handler.removeCallbacks(tick);
+        if (started && (shown || GlassProfile.hudHome(activity))) handler.post(tick);
     }
 
     private static void setIfChanged(TextView v, String text) {
@@ -657,7 +690,8 @@ final class NowPlaying {
         long now = SystemClock.elapsedRealtime();
         long reported = state.getPosition();
         if (state.getState() == PlaybackState.STATE_PLAYING && state.getLastPositionUpdateTime() > 0) {
-            reported += (long) ((now - state.getLastPositionUpdateTime()) * state.getPlaybackSpeed());
+            reported += (long) ((now - state.getLastPositionUpdateTime())
+                    * Math.max(0f, state.getPlaybackSpeed()));
         }
         return reported >= seekTarget - SEEK_NEAR_MS && reported <= seekTarget + (now - seekAt) + SEEK_NEAR_MS;
     }
@@ -712,8 +746,7 @@ final class NowPlaying {
         host.setDockTint(dockTint);
         host.setNowPlayingShown(true);
         ribbon.setRunning(started && !inListening);
-        handler.removeCallbacks(tick);
-        handler.post(tick);
+        scheduleTick();
         syncMarquee();
     }
 

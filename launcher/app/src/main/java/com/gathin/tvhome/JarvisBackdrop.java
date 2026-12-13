@@ -14,9 +14,10 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 /**
- * Fan-only Jarvis video wallpaper. Cold start: pure black overlay, play muted startup once,
- * then loop the ambient bed. Warm return: static frame immediately, then the loop.
- * Pause/stop always release the decoder. Default and Alfie never construct this.
+ * Fan-only Jarvis video wallpaper. Cold start / standby wake / Home-rail replay: pure black,
+ * play {@code jarvis_startup_tv} unmuted (boot chime), then muted looping ambient bed.
+ * Warm app-switch: static frame immediately, then the muted loop. Pause/stop always
+ * release the decoder. Default and Alfie never construct this.
  *
  * TextureView stays {@link View#VISIBLE} (alpha 0 until the first decoded frame) so Android
  * attaches a SurfaceTexture. The still PNG is always underneath as the fallback.
@@ -26,6 +27,8 @@ final class JarvisBackdrop {
     static final int BLACK = 0xFF000000;
     static final String TAG = "JarvisBg";
     static final long BLACK_TIMEOUT_MS = 2500L;
+    /** {@code adb shell am start -n com.gathin.tvhome/.MainActivity --ez jarvis_replay_startup true} */
+    static final String EXTRA_REPLAY = "jarvis_replay_startup";
 
     /** First launch in this process still owes the 5s startup. Tests reset this. */
     static boolean processCold = true;
@@ -45,13 +48,20 @@ final class JarvisBackdrop {
     private boolean released = true;
     private boolean startupQueued;
     private boolean rendered;
+    private boolean blackTimeoutArmed;
 
     String lastLog = "";
     int playingRaw;
     boolean showingStill;
     boolean showingBlack = true;
+    float lastVolume;
+    float lastStartupVolume;
+    /** SCREEN_OFF while Home was up: next SCREEN_ON / onStart / onResume replays startup. */
+    boolean pendingStandbyReplay;
+    int startupPlays;
 
     private final Runnable blackTimeout = () -> {
+        blackTimeoutArmed = false;
         if (showingBlack) {
             log("timeout-fallback");
             showStill();
@@ -107,14 +117,13 @@ final class JarvisBackdrop {
         showBlack();
     }
 
-    /** Cold process: black + startup then loop. Warm: still + loop. */
+    /** Cold process: black + startup then loop. Warm: still + loop. Standby wake replays startup. */
     void onStart() {
+        if (consumeStandbyReplay()) return;
+        if (startupQueued) return;
         if (processCold) {
             processCold = false;
-            startupQueued = true;
-            showBlack();
-            play(R.raw.jarvis_startup_tv, false);
-            scheduleBlackTimeout();
+            beginStartup();
         } else {
             startupQueued = false;
             showStill();
@@ -122,7 +131,44 @@ final class JarvisBackdrop {
         }
     }
 
+    /**
+     * Replay the 5s startup + chime. Triggered by {@link #EXTRA_REPLAY}, tapping the
+     * Home icon on the left rail while already on Home, or waking from standby.
+     */
+    void replayStartup() {
+        pendingStandbyReplay = false;
+        processCold = false;
+        beginStartup();
+    }
+
+    void onScreenOff() {
+        pendingStandbyReplay = true;
+        log("screen-off");
+    }
+
+    /** {@code started} is true when Glass is already in front (SCREEN_ON without a stop). */
+    void onScreenOn(boolean started) {
+        log("screen-on");
+        if (started) consumeStandbyReplay();
+    }
+
+    boolean consumeStandbyReplay() {
+        if (!pendingStandbyReplay) return false;
+        pendingStandbyReplay = false;
+        log("standby-wake");
+        beginStartup();
+        return true;
+    }
+
+    private void beginStartup() {
+        startupQueued = true;
+        showBlack();
+        play(R.raw.jarvis_startup_tv, false);
+        scheduleBlackTimeout();
+    }
+
     void onResume() {
+        if (consumeStandbyReplay()) return;
         if (startupQueued) return;
         if (player == null || released) {
             showStill();
@@ -139,7 +185,7 @@ final class JarvisBackdrop {
     }
 
     void close() {
-        handler.removeCallbacks(blackTimeout);
+        cancelBlackTimeout();
         releasePlayer();
         releaseSurface();
     }
@@ -178,10 +224,15 @@ final class JarvisBackdrop {
         pendingRaw = raw;
         pendingLoop = loop;
         playingRaw = raw;
+        lastVolume = (!loop && raw == R.raw.jarvis_startup_tv) ? 1f : 0f;
+        if (raw == R.raw.jarvis_startup_tv) {
+            lastStartupVolume = lastVolume;
+            startupPlays++;
+        }
         if (skipCodec) {
-            log("skip " + name(raw) + (loop ? " loop" : ""));
+            log("skip " + name(raw) + (loop ? " loop" : "") + " vol=" + lastVolume);
             released = true;
-            handler.removeCallbacks(blackTimeout);
+            cancelBlackTimeout();
             if (raw == R.raw.jarvis_startup_tv) {
                 startupQueued = false;
                 play(R.raw.jarvis_bg_loop_tv, true);
@@ -207,7 +258,9 @@ final class JarvisBackdrop {
             player = mp;
             released = false;
             mp.setLooping(loop);
-            mp.setVolume(0f, 0f);
+            float vol = (!loop && raw == R.raw.jarvis_startup_tv) ? 1f : 0f;
+            lastVolume = vol;
+            mp.setVolume(vol, vol);
             try {
                 android.content.res.AssetFileDescriptor afd = ctx.getResources().openRawResourceFd(raw);
                 if (afd == null) {
@@ -232,6 +285,7 @@ final class JarvisBackdrop {
                 try {
                     if (p != player) return;
                     log("prepared");
+                    if (raw == R.raw.jarvis_startup_tv) cancelBlackTimeout();
                     p.start();
                 } catch (IllegalStateException e) {
                     fallback("start");
@@ -245,7 +299,11 @@ final class JarvisBackdrop {
             mp.setOnCompletionListener(p -> {
                 if (p != player) return;
                 log("complete");
-                if (!loop && raw == R.raw.jarvis_startup_tv) {
+                if (loop) {
+                    handleLoopComplete();
+                    return;
+                }
+                if (raw == R.raw.jarvis_startup_tv) {
                     startupQueued = false;
                     play(R.raw.jarvis_bg_loop_tv, true);
                 }
@@ -263,7 +321,7 @@ final class JarvisBackdrop {
     private void onRendered() {
         if (rendered) return;
         rendered = true;
-        handler.removeCallbacks(blackTimeout);
+        cancelBlackTimeout();
         video.setVisibility(View.VISIBLE);
         video.setAlpha(1f);
         black.setVisibility(View.GONE);
@@ -274,8 +332,39 @@ final class JarvisBackdrop {
 
     private void scheduleBlackTimeout() {
         handler.removeCallbacks(blackTimeout);
+        blackTimeoutArmed = false;
         if (skipCodec) return;
+        blackTimeoutArmed = true;
         handler.postDelayed(blackTimeout, BLACK_TIMEOUT_MS);
+    }
+
+    boolean blackTimeoutPending() {
+        return blackTimeoutArmed;
+    }
+
+    void cancelBlackTimeout() {
+        blackTimeoutArmed = false;
+        handler.removeCallbacks(blackTimeout);
+    }
+
+    /** Loop EOF fallback: seek 0 + start, or rebuild the muted loop player. */
+    boolean handleLoopComplete() {
+        MediaPlayer p = player;
+        if (p == null) {
+            play(R.raw.jarvis_bg_loop_tv, true);
+            log("loop-rebuild");
+            return false;
+        }
+        try {
+            p.seekTo(0);
+            p.start();
+            log("loop-restart");
+            return true;
+        } catch (RuntimeException e) {
+            play(R.raw.jarvis_bg_loop_tv, true);
+            log("loop-rebuild");
+            return false;
+        }
     }
 
     private void attachSurface(SurfaceTexture texture) {
@@ -339,7 +428,7 @@ final class JarvisBackdrop {
     private void fallback(String why) {
         log("fallback " + why);
         startupQueued = false;
-        handler.removeCallbacks(blackTimeout);
+        cancelBlackTimeout();
         releasePlayer();
         showStill();
     }

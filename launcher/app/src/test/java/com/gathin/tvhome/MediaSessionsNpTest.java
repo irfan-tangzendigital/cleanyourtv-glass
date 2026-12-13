@@ -48,4 +48,36 @@ public class MediaSessionsNpTest {
         AlfieHome.bindNowPlayingIdle(card);
         assertEquals("Nothing playing", String.valueOf(((TextView) card.findViewById(R.id.npTitle)).getText()));
     }
+
+    @Test
+    public void scoreKeepsSpotifyConnectRemoteAndBuffering() {
+        String spotify = "com.spotify.tv.android";
+        assertTrue(MediaSessions.isConnectPackage(spotify));
+        assertEquals(50, MediaSessions.score(android.media.session.PlaybackState.STATE_PLAYING,
+                true, true, spotify, false));
+        assertEquals(50, MediaSessions.score(android.media.session.PlaybackState.STATE_BUFFERING,
+                true, true, spotify, false));
+        assertEquals(40, MediaSessions.score(android.media.session.PlaybackState.STATE_CONNECTING,
+                true, true, spotify, false));
+        assertEquals(30, MediaSessions.score(android.media.session.PlaybackState.STATE_NONE,
+                true, true, spotify, false));
+        assertEquals(20, MediaSessions.score(android.media.session.PlaybackState.STATE_PAUSED,
+                true, false, "com.example.music", false));
+        assertEquals(0, MediaSessions.score(android.media.session.PlaybackState.STATE_STOPPED,
+                false, true, spotify, false));
+        assertEquals("remote+meta", MediaSessions.reason(
+                android.media.session.PlaybackState.STATE_NONE, true, true, spotify));
+    }
+
+    @Test
+    public void compactHudElapsedTicksLivePosition() {
+        Activity a = Robolectric.buildActivity(Activity.class).create().get();
+        View card = LayoutInflater.from(a).inflate(R.layout.now_playing_alfie_home, null, false);
+        AlfieHome.bindNowPlaying(card, "What's Up", "4 Non Blondes", null, 10_000L, 292_000L);
+        assertEquals(1000L, NowPlaying.TICK_MS);
+        NowPlaying.paintHudElapsed(card, 11_000L, 292_000L, 11_000f / 292_000f, false);
+        assertEquals("0:11 / 4:52", String.valueOf(((TextView) card.findViewById(R.id.npElapsed)).getText()));
+        NowPlaying.paintHudElapsed(card, 12_000L, 292_000L, 12_000f / 292_000f, false);
+        assertEquals("0:12 / 4:52", String.valueOf(((TextView) card.findViewById(R.id.npElapsed)).getText()));
+    }
 }

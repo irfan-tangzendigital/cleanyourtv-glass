@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import org.junit.After;
@@ -132,5 +133,101 @@ public class FanHomeTest {
         FanHome.onHomeNavKey(root, new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN));
         assertTrue(AlfieHome.inDock(root.findFocus()) || dock.getChildCount() == 0);
         c.destroy();
+    }
+
+    @Test
+    public void clockIsBorderlessAndAlignedWithRail() {
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        layout(root);
+        View clock = a.findViewById(R.id.clockStack);
+        View rail = a.findViewById(R.id.fanRail);
+        assertNotNull(clock.getBackground() == null ? clock : clock);
+        assertNull(clock.getBackground());
+        assertEquals(0, clock.getPaddingStart());
+        assertEquals(0, clock.getPaddingEnd());
+        assertEquals("clock left should match rail left", rail.getLeft(), clock.getLeft());
+        c.destroy();
+    }
+
+    @Test
+    public void railButtonsAreUniformCirclesAndDpadWalksAllFour() {
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        layout(root);
+        ViewGroup rail = a.findViewById(R.id.fanRail);
+        assertEquals(4, rail.getChildCount());
+        float dp = a.getResources().getDisplayMetrics().density;
+        int side = Math.round(FanHome.RAIL_BUTTON_DP * dp);
+        int pad = Math.round((FanHome.RAIL_BUTTON_DP - FanHome.RAIL_ICON_DP) / 2f * dp);
+        for (int iBtn = 0; iBtn < 4; iBtn++) {
+            View b = rail.getChildAt(iBtn);
+            assertTrue(b.isFocusable());
+            assertEquals(side, b.getLayoutParams().width);
+            assertEquals(side, b.getLayoutParams().height);
+            assertEquals(pad, b.getPaddingStart());
+            assertEquals(pad, b.getPaddingTop());
+            if (b instanceof ImageView) {
+                assertEquals(ImageView.ScaleType.CENTER_INSIDE, ((ImageView) b).getScaleType());
+            }
+        }
+        assertTrue(rail.getChildAt(0).requestFocus());
+        FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(R.id.btnControlCenter, root.findFocus().getId());
+        FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(R.id.fanRailApps, root.findFocus().getId());
+        FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(R.id.btnSettings, root.findFocus().getId());
+        FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_UP));
+        assertEquals(R.id.fanRailApps, root.findFocus().getId());
+        c.destroy();
+    }
+
+    @Test
+    public void fanNowPlayingStacksTransportUnderTitle() {
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View np = a.findViewById(R.id.npBlockAlfie);
+        AlfieHome.bindNowPlaying(np, "What's Up", "4 Non Blondes", null, 10_000L, 292_000L);
+        View root = a.findViewById(R.id.root);
+        layout(root);
+        View controls = np.findViewById(R.id.npControls);
+        assertEquals(np, controls.getParent());
+        View title = np.findViewById(R.id.npTitle);
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, title.getLayoutParams().width);
+        assertTrue("transport must sit under title, not beside it t=" + controls.getTop(),
+                controls.getParent() == np && controls.getTop() > 80);
+        c.destroy();
+    }
+
+    @Test
+    public void dpadDuplicateDownIsDebouncedOnce() {
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        long t = 1_000L;
+        KeyEvent first = new KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+        KeyEvent burst = new KeyEvent(t, t + 10, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+        KeyEvent up = new KeyEvent(t, t + 20, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+        assertFalse(a.duplicateDpad(first));
+        assertTrue(a.duplicateDpad(burst));
+        assertFalse(a.duplicateDpad(up));
+        assertEquals(50L, MainActivity.DPAD_DEBOUNCE_MS);
+        c.destroy();
+    }
+
+    private static KeyEvent down(int code) {
+        return new KeyEvent(KeyEvent.ACTION_DOWN, code);
+    }
+
+    private static void layout(View root) {
+        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1920, 1080);
     }
 }

@@ -8,6 +8,7 @@
     <item name="fanRailHome" type="id" />
     <item name="fanRailApps" type="id" />
     <item name="fanCoreSpacer" type="id" />
+    <item name="fanLaunchGlow" type="id" />
     <item name="jarvisBlack" type="id" />
     <item name="jarvisStill" type="id" />
     <item name="jarvisVideo" type="id" />

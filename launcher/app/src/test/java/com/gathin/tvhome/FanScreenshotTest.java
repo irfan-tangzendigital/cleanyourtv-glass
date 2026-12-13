@@ -28,6 +28,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -107,6 +108,10 @@ public class FanScreenshotTest {
         TextView uv = a.findViewById(R.id.wxUvAqi);
         assertEquals("UV 6 · AQI 42", String.valueOf(uv.getText()));
         View np = a.findViewById(R.id.npBlockAlfie);
+        View controls = np.findViewById(R.id.npControls);
+        assertEquals(np, controls.getParent());
+        assertTrue("transport under title row t=" + controls.getTop(),
+                controls.getTop() > 80);
         assertEquals("Play Date", String.valueOf(((TextView) np.findViewById(R.id.npTitle)).getText()));
         assertTrue("now playing clipped off", np.getWidth() > 80 && np.getHeight() > 24);
         View weather = a.findViewById(R.id.alfieWeather);
@@ -140,34 +145,43 @@ public class FanScreenshotTest {
     }
 
     @Test
+    public void fanRailFocus() throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stamp(root, R.id.clock, "14:45");
+        stamp(root, R.id.date, "Thu, 10 Dec 2026");
+        fill(root, a);
+        if (a.jarvis != null) a.jarvis.showStill();
+        View home = a.findViewById(R.id.fanRailHome);
+        assertTrue(home.requestFocus());
+        FanHome.topButtonFocus(home, true);
+        capture(root, "fan-rail-focus.png");
+        assertTrue(home.isFocused());
+        assertEquals(Math.round(FanHome.RAIL_BUTTON_DP * a.getResources().getDisplayMetrics().density),
+                home.getLayoutParams().width);
+        c.destroy();
+    }
+
+    @Test
     public void fanClock() throws Exception {
         writeWeather();
-        Activity seed = Robolectric.buildActivity(Activity.class).create().get();
-        GlassProfile.set(seed, GlassProfile.FAN);
-        ActivityController<ClockActivity> c = Robolectric.buildActivity(ClockActivity.class);
-        ClockActivity a = c.create().get();
-        View root = a.findViewById(android.R.id.content);
-        View content = a.findViewById(R.id.dreamContent);
-        if (content != null) {
-            content.animate().cancel();
-            content.setAlpha(1f);
-        }
-        ClockScene scene = a.scene();
-        scene.bindWeather(Weather.parse(WX, System.currentTimeMillis()).withAqi(42));
-        scene.bindNowPlaying("Play Date", "Melanie Martinez", art(), 138_000, 239_000);
-        stamp(root, R.id.dreamClockHour, "14");
-        stamp(root, R.id.dreamClockMinute, "45");
-        stamp(root, R.id.dreamDate, "THU, 10 DEC 2026");
-        shadowOf(root.getContext().getMainLooper()).idle();
-        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, W, H);
-        scene.placeAlfieClock();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stamp(root, R.id.clock, "14:45");
+        stamp(root, R.id.date, "Thu, 10 Dec 2026");
+        fill(root, a);
+        if (a.jarvis != null) a.jarvis.showStill();
+        View clock = a.findViewById(R.id.clockStack);
+        assertTrue(clock.requestFocus());
         capture(root, "fan-clock.png");
-        assertEquals(View.GONE, a.findViewById(R.id.dreamAmbient).getVisibility());
-        assertEquals(View.VISIBLE, a.findViewById(R.id.dreamWeather).getVisibility());
-        assertTrue(a.findViewById(R.id.dreamPrayer) == null
-                || a.findViewById(R.id.dreamPrayer).getVisibility() == View.GONE);
+        assertNull(clock.getBackground());
+        assertEquals(0, clock.getPaddingStart());
+        assertEquals(a.findViewById(R.id.fanRail).getLeft(), clock.getLeft());
         c.destroy();
     }
 

@@ -2,7 +2,9 @@ package com.gathin.tvhome;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -10,6 +12,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextClock;
@@ -18,6 +21,10 @@ import android.widget.TextView;
 /**
  * Fan profile ({@code glass_profile=fan}): Stark Tower cyan HUD over Jarvis video,
  * laid out for 960×540 dp (1920×1080 @ 320 dpi). Default and Alfie TVs never call this.
+ *
+ * <p>Replay Jarvis startup + boot chime: tap the Home icon on the left rail while already
+ * on Home, or {@code adb shell am start -n com.gathin.tvhome/.MainActivity --ez jarvis_replay_startup true}.
+ * Long-press Home still opens Inputs. Standby wake ({@code SCREEN_OFF} → {@code SCREEN_ON}) also replays.
  */
 final class FanHome {
 
@@ -37,9 +44,13 @@ final class FanHome {
     static final float DATE_SP = 11f;
     static final float HEADING_SP = 14f;
     static final int WEATHER_WIDTH_DP = 200;
-    static final int NP_WIDTH_DP = 210;
+    static final int NP_WIDTH_DP = 280;
     static final int RAIL_W_DP = 44;
     static final int RAIL_X_DP = 14;
+    /** Icon inside each rail button; button itself is {@link #RAIL_BUTTON_DP} square. */
+    static final int RAIL_ICON_DP = 20;
+    static final int RAIL_BUTTON_DP = 36;
+    static final int LAUNCH_MS = 220;
     static final int CONTENT_START_DP = 90;
     static final int CONTENT_END_DP = 22;
     static final int CONTENT_TOP_DP = 20;
@@ -108,6 +119,7 @@ final class FanHome {
                     }
                 }
                 if (np != null) {
+                    stackFanTransport(np, dp);
                     applyGlass(np, np.hasFocus());
                     tintSeeker(np);
                     if (nowPlaying != null && nowPlaying.isShown()) {
@@ -117,6 +129,7 @@ final class FanHome {
                     }
                     AlfieHome.wireTransport(np, nowPlaying);
                     tintSeeker(np);
+                    stackFanTransport(np, dp);
                 }
             }
             buildRail(root, activity, dp);
@@ -260,11 +273,20 @@ final class FanHome {
             if (code == KeyEvent.KEYCODE_DPAD_LEFT) return true;
             if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (down) {
-                    if (!AlfieHome.focusContinueFromDock(root)) AlfieHome.focusDockFromContinue(root);
+                    View next = railNeighbor(focus, true);
+                    if (next == null || !next.requestFocus()) {
+                        if (!AlfieHome.focusContinueFromDock(root)) AlfieHome.focusDockFromContinue(root);
+                    }
                 }
                 return true;
             }
-            if (code == KeyEvent.KEYCODE_DPAD_UP) return true;
+            if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                if (down) {
+                    View prev = railNeighbor(focus, false);
+                    if (prev != null) prev.requestFocus();
+                }
+                return true;
+            }
             return false;
         }
         if (AlfieHome.inDock(focus)) {
@@ -336,17 +358,7 @@ final class FanHome {
                 }
             }
         }
-        View clockStack = root.findViewById(R.id.clockStack);
-        if (clockStack != null) {
-            int p = Math.round(8 * dp);
-            clockStack.setPadding(p, Math.round(4 * dp), p, Math.round(4 * dp));
-            applyGlass(clockStack, false);
-            ViewGroup.LayoutParams clp = clockStack.getLayoutParams();
-            if (clp != null) {
-                clp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                clockStack.setLayoutParams(clp);
-            }
-        }
+        overlayClock(root, activity, dp);
         View column = root.findViewById(R.id.alfieColumn);
         View header = left == null ? null : (View) left.getParent();
         if (column instanceof LinearLayout && header instanceof RelativeLayout) {
@@ -406,6 +418,86 @@ final class FanHome {
         if (caption != null) caption.setVisibility(View.GONE);
     }
 
+    /**
+     * Clock + date sit at the same start as the left rail, with no pill/stroke.
+     * Reparented onto the root so homeContent's 90 dp inset does not shove them in.
+     */
+    static void overlayClock(View root, Activity activity, float dp) {
+        View clockStack = root.findViewById(R.id.clockStack);
+        if (clockStack == null || !(root instanceof FrameLayout)) return;
+        if (clockStack.getParent() != root) {
+            if (clockStack.getParent() instanceof ViewGroup) {
+                ((ViewGroup) clockStack.getParent()).removeView(clockStack);
+            }
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.START | Gravity.TOP);
+            lp.setMarginStart(Math.round(RAIL_X_DP * dp));
+            lp.topMargin = Math.round(CONTENT_TOP_DP * dp);
+            ((FrameLayout) root).addView(clockStack, lp);
+        } else if (clockStack.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) clockStack.getLayoutParams();
+            lp.gravity = Gravity.START | Gravity.TOP;
+            lp.setMarginStart(Math.round(RAIL_X_DP * dp));
+            lp.topMargin = Math.round(CONTENT_TOP_DP * dp);
+            clockStack.setLayoutParams(lp);
+        }
+        clockStack.setBackground(null);
+        clockStack.setPadding(0, 0, 0, 0);
+        clockStack.setFocusable(true);
+        clockStack.setFocusableInTouchMode(true);
+        clockStack.setVisibility(View.VISIBLE);
+    }
+
+    static void stackFanTransport(View np, float dp) {
+        if (!(np instanceof LinearLayout)) return;
+        View controls = np.findViewById(R.id.npControls);
+        if (controls == null) return;
+        LinearLayout card = (LinearLayout) np;
+        if (controls.getParent() == card) {
+            widenFanMeta(np);
+            return;
+        }
+        if (controls.getParent() instanceof ViewGroup) {
+            ((ViewGroup) controls.getParent()).removeView(controls);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Math.round(6 * dp);
+        int at = Math.min(1, card.getChildCount());
+        card.addView(controls, at, lp);
+        if (controls instanceof LinearLayout) {
+            ((LinearLayout) controls).setGravity(Gravity.CENTER);
+        }
+        widenFanMeta(np);
+    }
+
+    private static void widenFanMeta(View np) {
+        View meta = np.findViewById(R.id.npMeta);
+        View title = np.findViewById(R.id.npTitle);
+        View artist = np.findViewById(R.id.npArtist);
+        if (title != null) {
+            ViewGroup.LayoutParams tlp = title.getLayoutParams();
+            if (tlp != null) {
+                tlp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                title.setLayoutParams(tlp);
+            }
+        }
+        if (artist != null) {
+            ViewGroup.LayoutParams alp = artist.getLayoutParams();
+            if (alp != null) {
+                alp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                artist.setLayoutParams(alp);
+            }
+        }
+        if (meta != null && meta.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams mlp = (LinearLayout.LayoutParams) meta.getLayoutParams();
+            mlp.width = 0;
+            mlp.weight = 1f;
+            meta.setLayoutParams(mlp);
+        }
+    }
+
     private static void buildRail(View root, Activity activity, float dp) {
         if (!(root instanceof FrameLayout)) return;
         FrameLayout host = (FrameLayout) root;
@@ -417,19 +509,25 @@ final class FanHome {
             rail.setGravity(Gravity.CENTER_HORIZONTAL);
             int pad = Math.round(4 * dp);
             rail.setPadding(pad, pad, pad, pad);
+            rail.setClipToPadding(false);
+            rail.setClipChildren(false);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                     Math.round(RAIL_W_DP * dp), ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.START | Gravity.CENTER_VERTICAL);
             lp.setMarginStart(Math.round(RAIL_X_DP * dp));
             host.addView(rail, lp);
         }
+        host.setClipChildren(false);
         applyGlass(rail, false);
+        rail.setClipChildren(false);
+        rail.setClipToPadding(false);
         rail.setVisibility(View.VISIBLE);
         if (rail.findViewById(R.id.fanRailHome) == null) {
-            TextView home = railButton(activity, R.id.fanRailHome, R.drawable.ic_home_settings, "Home", dp);
+            ImageView home = railButton(activity, R.id.fanRailHome, R.drawable.ic_home_settings, "Home", dp);
             home.setOnClickListener(v -> {
-                View clock = root.findViewById(R.id.clockStack);
-                if (clock != null) clock.requestFocus();
+                if (activity instanceof MainActivity && ((MainActivity) activity).jarvis != null) {
+                    ((MainActivity) activity).jarvis.replayStartup();
+                }
             });
             View inputs = root.findViewById(R.id.btnInputs);
             home.setOnLongClickListener(v -> {
@@ -444,7 +542,7 @@ final class FanHome {
         adoptIntoRail(rail, root.findViewById(R.id.btnControlCenter),
                 R.drawable.ic_control_center, dp);
         if (rail.findViewById(R.id.fanRailApps) == null) {
-            TextView apps = railButton(activity, R.id.fanRailApps, R.drawable.ic_apps, "Apps", dp);
+            ImageView apps = railButton(activity, R.id.fanRailApps, R.drawable.ic_apps, "Apps", dp);
             apps.setOnClickListener(v -> {
                 ViewGroup dock = root.findViewById(R.id.alfieDock);
                 if (dock != null && dock.getChildCount() > 0) {
@@ -489,35 +587,53 @@ final class FanHome {
         rail.addView(button);
     }
 
-    private static TextView railButton(Activity activity, int id, int icon, String label, float dp) {
-        TextView tv = new TextView(activity);
-        tv.setId(id);
-        tv.setContentDescription(label);
-        styleRailButton(tv, icon, dp);
-        return tv;
+    private static ImageView railButton(Activity activity, int id, int icon, String label, float dp) {
+        ImageView iv = new ImageView(activity);
+        iv.setId(id);
+        iv.setContentDescription(label);
+        styleRailButton(iv, icon, dp);
+        return iv;
     }
 
     private static void styleRailButton(View b, int icon, float dp) {
-        int side = Math.round(36 * dp);
-        ViewGroup.LayoutParams lp = new LinearLayout.LayoutParams(side, side);
-        if (lp instanceof LinearLayout.LayoutParams) {
-            ((LinearLayout.LayoutParams) lp).topMargin = Math.round(4 * dp);
-            ((LinearLayout.LayoutParams) lp).bottomMargin = Math.round(4 * dp);
-            ((LinearLayout.LayoutParams) lp).gravity = Gravity.CENTER_HORIZONTAL;
-        }
+        int side = Math.round(RAIL_BUTTON_DP * dp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(side, side);
+        lp.topMargin = Math.round(4 * dp);
+        lp.bottomMargin = Math.round(4 * dp);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
         b.setLayoutParams(lp);
-        int p = Math.round(6 * dp);
-        b.setPadding(p, p, p, p);
+        int pad = Math.round((RAIL_BUTTON_DP - RAIL_ICON_DP) / 2f * dp);
+        b.setPadding(pad, pad, pad, pad);
         b.setFocusable(true);
         b.setFocusableInTouchMode(true);
         b.setClickable(true);
         b.setBackgroundColor(Color.TRANSPARENT);
-        if (b instanceof TextView) {
+        Drawable d = null;
+        try {
+            d = b.getContext().getDrawable(icon);
+        } catch (RuntimeException ignored) {
+        }
+        int iconPx = Math.round(RAIL_ICON_DP * dp);
+        if (d != null) {
+            d = d.mutate();
+            d.setBounds(0, 0, iconPx, iconPx);
+            d.setTint(WHITE);
+        }
+        if (b instanceof ImageView) {
+            ImageView iv = (ImageView) b;
+            if (d != null) iv.setImageDrawable(d);
+            else iv.setImageResource(icon);
+            iv.setImageTintList(ColorStateList.valueOf(WHITE));
+            iv.setAdjustViewBounds(false);
+            iv.setCropToPadding(true);
+            iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        } else if (b instanceof TextView) {
             TextView tv = (TextView) b;
             tv.setText("");
-            tv.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
-            tv.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(WHITE));
             tv.setGravity(Gravity.CENTER);
+            tv.setCompoundDrawablePadding(0);
+            tv.setCompoundDrawables(d, null, null, null);
+            tv.setCompoundDrawableTintList(ColorStateList.valueOf(WHITE));
         }
     }
 
@@ -610,10 +726,14 @@ final class FanHome {
         if (np != null && railId != View.NO_ID) np.setNextFocusLeftId(railId);
         if (rail != null) {
             int right = clock != null ? idOf(clock) : (np != null ? idOf(np) : View.NO_ID);
-            for (int i = 0; i < rail.getChildCount(); i++) {
+            int n = rail.getChildCount();
+            for (int i = 0; i < n; i++) {
                 View b = rail.getChildAt(i);
                 if (right != View.NO_ID) b.setNextFocusRightId(right);
-                if (firstContinue != null) b.setNextFocusDownId(idOf(firstContinue));
+                if (i > 0) b.setNextFocusUpId(idOf(rail.getChildAt(i - 1)));
+                else b.setNextFocusUpId(idOf(b));
+                if (i < n - 1) b.setNextFocusDownId(idOf(rail.getChildAt(i + 1)));
+                else if (firstContinue != null) b.setNextFocusDownId(idOf(firstContinue));
             }
         }
         if (np != null && firstContinue != null) {
@@ -661,6 +781,93 @@ final class FanHome {
     static void tintProgress(View bar) {
         if (bar == null) return;
         bar.setBackgroundColor(CYAN);
+    }
+
+    static void pulseThen(View root, Runnable go) {
+        if (!themed(root == null ? null : root.getContext()) || root == null) {
+            if (go != null) go.run();
+            return;
+        }
+        View glow = ensureLaunchGlow(root);
+        glow.animate().cancel();
+        glow.setAlpha(0f);
+        glow.setVisibility(View.VISIBLE);
+        glow.animate().alpha(0.4f).setDuration(LAUNCH_MS / 2)
+                .withEndAction(() -> glow.animate().alpha(0f).setDuration(LAUNCH_MS / 2).start())
+                .start();
+        root.animate().cancel();
+        root.animate().scaleX(1.03f).scaleY(1.03f).alpha(0.86f)
+                .setDuration(LAUNCH_MS)
+                .withEndAction(() -> {
+                    if (go != null) go.run();
+                })
+                .start();
+    }
+
+    static void resetLaunchPulse(View root) {
+        if (root == null) return;
+        root.animate().cancel();
+        root.setScaleX(1f);
+        root.setScaleY(1f);
+        root.setAlpha(1f);
+        View glow = root.findViewById(R.id.fanLaunchGlow);
+        if (glow != null) {
+            glow.animate().cancel();
+            glow.setAlpha(0f);
+            glow.setVisibility(View.GONE);
+        }
+    }
+
+    private static View ensureLaunchGlow(View root) {
+        View glow = root.findViewById(R.id.fanLaunchGlow);
+        if (glow != null) return glow;
+        if (!(root instanceof FrameLayout)) return root;
+        View v = new View(root.getContext());
+        v.setId(R.id.fanLaunchGlow);
+        v.setBackgroundColor(0x335CE1FF);
+        v.setAlpha(0f);
+        v.setVisibility(View.GONE);
+        v.setClickable(false);
+        v.setFocusable(false);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ((FrameLayout) root).addView(v, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return v;
+    }
+
+    private static View railNeighbor(View focus, boolean down) {
+        ViewGroup rail = null;
+        View cur = focus;
+        for (int i = 0; i < 6 && cur != null; i++) {
+            if (cur.getId() == R.id.fanRail && cur instanceof ViewGroup) {
+                rail = (ViewGroup) cur;
+                break;
+            }
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        if (rail == null) return null;
+        int at = -1;
+        for (int i = 0; i < rail.getChildCount(); i++) {
+            if (rail.getChildAt(i) == focus || isDescendant(rail.getChildAt(i), focus)) {
+                at = i;
+                break;
+            }
+        }
+        if (at < 0) return null;
+        int next = down ? at + 1 : at - 1;
+        if (next < 0 || next >= rail.getChildCount()) return null;
+        return rail.getChildAt(next);
+    }
+
+    private static boolean isDescendant(View parent, View child) {
+        View cur = child;
+        for (int i = 0; i < 6 && cur != null; i++) {
+            if (cur == parent) return true;
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        return false;
     }
 
     private static boolean focusRail(View root) {

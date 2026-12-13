@@ -90,6 +90,7 @@ final class MediaSessions {
                     MediaMetadata md = c.getMetadata();
                     String title = md == null ? "" : md.getString(MediaMetadata.METADATA_KEY_TITLE);
                     sb.append(" {").append(c.getPackageName())
+                            .append(" type=").append(isRemote(c) ? "REMOTE" : "LOCAL")
                             .append(" state=").append(stateName(st))
                             .append(" title=").append(title == null ? "" : title)
                             .append('}');
@@ -136,28 +137,111 @@ final class MediaSessions {
         }
     }
 
-    /** The session to show: the first one playing, else the first paused one with a track; null for none. */
+    static final String[] CONNECT_PACKAGES = {
+            "com.spotify.tv.android", "com.spotify.music", "com.spotify.lite"
+    };
+
+    /** The session to show: playing/buffering with metadata first, including Cast / Spotify Connect remote. */
     static MediaController choose(List<MediaController> list) {
         MediaController best = null;
+        int bestScore = 0;
+        String bestWhy = "";
         if (list == null) return null;
         for (MediaController c : list) {
             PlaybackState s = c.getPlaybackState();
-            if (s == null) continue;
-            int st = s.getState();
-            if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) return c;
-            if (best == null && st == PlaybackState.STATE_PAUSED && !pausedTooLong(s) && hasTrack(c.getMetadata())) best = c;
+            MediaMetadata md = c.getMetadata();
+            int st = s == null ? PlaybackState.STATE_NONE : s.getState();
+            boolean meta = hasTrack(md);
+            boolean remote = isRemote(c);
+            String pkg = c.getPackageName();
+            int score = score(st, meta, remote, pkg, pausedTooLong(s));
+            String why = reason(st, meta, remote, pkg);
+            logPick("candidate pkg=" + pkg + " type=" + (remote ? "REMOTE" : "LOCAL")
+                    + " state=" + stateName(s) + " meta=" + meta + " score=" + score
+                    + (why.isEmpty() ? "" : " why=" + why));
+            if (score > bestScore) {
+                best = c;
+                bestScore = score;
+                bestWhy = why;
+            }
+        }
+        if (best != null) {
+            logPick("choose pkg=" + best.getPackageName() + " reason=" + bestWhy
+                    + " score=" + bestScore);
+        } else {
+            logPick("choose none");
         }
         return best;
     }
 
-    /** Playing, paused, buffering or connecting, with a track that hasn't been paused too long. */
+    /**
+     * Higher is better. Playing/buffering with a title wins; Connect/Cast remote sessions with
+     * metadata are kept even while state is connecting or briefly empty.
+     */
+    static int score(int state, boolean hasMeta, boolean remote, String pkg, boolean pausedLong) {
+        if (pausedLong) return 0;
+        boolean live = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING;
+        boolean connect = state == PlaybackState.STATE_CONNECTING;
+        boolean paused = state == PlaybackState.STATE_PAUSED;
+        boolean spotify = isConnectPackage(pkg);
+        if (live && hasMeta) return 50;
+        if (connect && hasMeta) return 40;
+        if (live) return 35;
+        if ((remote || spotify) && hasMeta) return 30;
+        if (paused && hasMeta) return 20;
+        if (hasMeta && (remote || spotify || connect)) return 10;
+        return 0;
+    }
+
+    static String reason(int state, boolean hasMeta, boolean remote, String pkg) {
+        boolean live = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING;
+        if (live && hasMeta) return "playing+meta";
+        if (state == PlaybackState.STATE_CONNECTING && hasMeta) return "connecting+meta";
+        if (live) return "playing";
+        if ((remote || isConnectPackage(pkg)) && hasMeta) return "remote+meta";
+        if (state == PlaybackState.STATE_PAUSED && hasMeta) return "paused+meta";
+        if (hasMeta) return "meta";
+        return "";
+    }
+
+    static boolean isConnectPackage(String pkg) {
+        if (pkg == null) return false;
+        for (String p : CONNECT_PACKAGES) {
+            if (p.equals(pkg)) return true;
+        }
+        return pkg.contains("spotify") || pkg.contains("cast");
+    }
+
+    static boolean isRemote(MediaController c) {
+        if (c == null) return false;
+        try {
+            MediaController.PlaybackInfo info = c.getPlaybackInfo();
+            return info != null && info.getPlaybackType() == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Last choose/candidate line, kept separate from {@link #lastLog} (the granted/n= summary). */
+    static String lastPickLog = "";
+
+    private static void logPick(String line) {
+        lastPickLog = line;
+        try {
+            Log.i(NP_TAG, line);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /** Playing, paused, buffering, connecting, or a Connect/Cast session that still has a title. */
     static boolean showable(MediaController c) {
         if (c == null) return false;
         PlaybackState state = c.getPlaybackState();
         int st = state == null ? PlaybackState.STATE_NONE : state.getState();
-        boolean active = st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_PAUSED
-                || st == PlaybackState.STATE_BUFFERING || st == PlaybackState.STATE_CONNECTING;
-        return active && !pausedTooLong(state) && hasTrack(c.getMetadata());
+        boolean meta = hasTrack(c.getMetadata());
+        boolean remote = isRemote(c);
+        if (score(st, meta, remote, c.getPackageName(), pausedTooLong(state)) <= 0) return false;
+        return true;
     }
 
     static boolean pausedTooLong(PlaybackState s) {
@@ -195,7 +279,8 @@ final class MediaSessions {
         if (s == null) return 0;
         long pos = s.getPosition();
         if (s.getState() == PlaybackState.STATE_PLAYING && s.getLastPositionUpdateTime() > 0) {
-            pos += (long) ((SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
+            pos += (long) ((SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime())
+                    * Math.max(0f, s.getPlaybackSpeed()));
         }
         return Math.max(0, duration > 0 ? Math.min(pos, duration) : pos);
     }

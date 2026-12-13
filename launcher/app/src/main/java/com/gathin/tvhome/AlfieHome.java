@@ -441,6 +441,9 @@ final class AlfieHome {
         if (shuffle != null) shuffle.setAlpha(1f);
         View repeat = card.findViewById(R.id.npRepeat);
         if (repeat != null) repeat.setAlpha(1f);
+        if (FanHome.themed(card.getContext())) {
+            FanHome.stackFanTransport(card, card.getResources().getDisplayMetrics().density);
+        }
     }
 
     /** Playing: thumb, title, slim controls. Idle: one line of copy, no chrome. */
@@ -1722,13 +1725,29 @@ final class AlfieHome {
     }
 
     private static void open(Context ctx, WatchNext.Item item) {
-        if (WatchNext.tryOpen(ctx, item) && item.pkg != null) {
-            LastOpened.record(ctx, item.pkg);
-        }
+        Runnable go = () -> {
+            if (WatchNext.tryOpen(ctx, item) && item.pkg != null) {
+                LastOpened.record(ctx, item.pkg);
+            }
+        };
+        launchMaybePulse(ctx, go);
     }
 
     static void openPkg(Context ctx, String pkg) {
         if (pkg == null) return;
+        launchMaybePulse(ctx, () -> openPkgNow(ctx, pkg));
+    }
+
+    private static void launchMaybePulse(Context ctx, Runnable go) {
+        if (ctx instanceof Activity && GlassProfile.isFan(ctx)) {
+            View root = ((Activity) ctx).findViewById(R.id.root);
+            FanHome.pulseThen(root, go);
+            return;
+        }
+        go.run();
+    }
+
+    private static void openPkgNow(Context ctx, String pkg) {
         if (APPS_KEY.equals(pkg)) {
             try {
                 Intent i = new Intent(ctx, AlfieAppsActivity.class);

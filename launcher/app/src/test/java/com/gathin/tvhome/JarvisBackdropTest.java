@@ -89,4 +89,56 @@ public class JarvisBackdropTest {
         assertTrue(j.lastLog.contains("fallback") || j.lastLog.contains("still")
                 || j.lastLog.contains("wait-surface") || j.lastLog.contains("skip"));
     }
+
+    @Test
+    public void startupIsUnmutedAndLoopCompletionRebuildsWhenPlayerGone() {
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.onStart();
+        assertEquals(1f, j.lastStartupVolume, 0.01f);
+        assertTrue(j.startupPlays >= 1);
+        assertEquals(0f, j.lastVolume, 0.01f);
+        assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
+        assertFalse(j.handleLoopComplete());
+        assertTrue(j.lastLog.contains("loop-rebuild") || j.lastLog.contains("skip"));
+        assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
+    }
+
+    @Test
+    public void preparedCancelsBlackTimeout() {
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.onStart();
+        assertTrue(j.blackTimeoutPending());
+        j.cancelBlackTimeout();
+        assertFalse(j.blackTimeoutPending());
+    }
+
+    @Test
+    public void standbyWakeReplaysStartupOnceWarmResumeDoesNot() {
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.onStart();
+        int afterCold = j.startupPlays;
+        assertTrue(afterCold >= 1);
+        j.onPause();
+        j.onResume();
+        assertEquals(afterCold, j.startupPlays);
+        assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
+        j.onScreenOff();
+        assertTrue(j.pendingStandbyReplay);
+        j.onPause();
+        j.onStop();
+        j.onScreenOn(false);
+        assertTrue(j.pendingStandbyReplay);
+        j.onStart();
+        assertEquals(afterCold + 1, j.startupPlays);
+        assertFalse(j.pendingStandbyReplay);
+        j.onPause();
+        j.onResume();
+        assertEquals(afterCold + 1, j.startupPlays);
+        j.onScreenOff();
+        j.onScreenOn(true);
+        assertEquals(afterCold + 2, j.startupPlays);
+        assertFalse(j.pendingStandbyReplay);
+    }
 }

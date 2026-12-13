@@ -86,5 +86,8 @@ public class AlfieSeekTest {
         assertEquals(4_000L, NowPlaying.currentPosition(PlaybackState.STATE_PLAYING,
                 2_000L, last, 1f, now, 0));
         assertEquals(0L, NowPlaying.clampPosition(-12, 100));
+        assertEquals(138_000L, NowPlaying.currentPosition(PlaybackState.STATE_PLAYING,
+                138_000L, last, -1f, now, 239_000L));
+        assertEquals(1000L, NowPlaying.TICK_MS);
     }
 }
