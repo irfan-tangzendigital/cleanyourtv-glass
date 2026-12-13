@@ -66,12 +66,14 @@ final class SystemSettings {
     }
 
     /**
-     * Fire OS CTS stubs and phone Sound / Bluetooth pages on a TV are not usable.
-     * Those activities show "not available on this system" instead of a real page.
+     * Fire OS CTS stubs, phone Sound / Bluetooth pages, and Surround Sound are not
+     * usable. Those activities show "not available on this system" or the wrong page.
      */
     static boolean usableHandler(String pkg, String className) {
         if (className == null || className.isEmpty()) return false;
         if (className.contains("CTSDummy") || className.contains("DummyActivity")) return false;
+        String lower = className.toLowerCase();
+        if (lower.contains("surround") || lower.contains("advancedsound")) return false;
         if ("com.android.settings".equals(pkg)
                 && (className.contains("SoundSettings") || className.contains("$Sound")
                 || className.contains("BluetoothSettings"))) {

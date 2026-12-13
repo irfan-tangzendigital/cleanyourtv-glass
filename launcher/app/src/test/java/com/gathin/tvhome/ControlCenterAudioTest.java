@@ -21,8 +21,8 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 /**
- * Control Center Audio opens the in-app output list (TV speakers, pair more),
- * and a row that cannot switch in-app opens Bluetooth/Settings — not Sound.
+ * Control Center Audio opens the in-app output list. A tap that cannot switch
+ * media opens TV audio / Bluetooth settings — never a silent no-op, never Sound.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30, qualifiers = "w1920dp-h1080dp-mdpi")
@@ -69,12 +69,15 @@ public class ControlCenterAudioTest {
         assertNotNull(started);
         assertFalse(Settings.ACTION_SOUND_SETTINGS.equals(started.getAction()));
         assertTrue(Settings.ACTION_BLUETOOTH_SETTINGS.equals(started.getAction())
-                || Settings.ACTION_SETTINGS.equals(started.getAction()));
+                || Settings.ACTION_SETTINGS.equals(started.getAction())
+                || started.getComponent() != null);
+        assertTrue(AudioOutputs.lastLog.contains("open bluetooth"));
+        assertTrue(AudioOutputs.lastLog.contains("pair"));
         c.destroy();
     }
 
     @Test
-    public void speakersRowWithNoBluetoothStaysOnList() {
+    public void speakersRowOpensTvAudioSettingsNotSilentNoOp() {
         ActivityController<ControlCenterActivity> c =
                 Robolectric.buildActivity(ControlCenterActivity.class);
         ControlCenterActivity a = c.create().start().resume().get();
@@ -84,10 +87,9 @@ public class ControlCenterAudioTest {
         rows.getChildAt(0).performClick();
         shadowOf(a.getMainLooper()).idle();
         Intent started = shadowOf(a).getNextStartedActivity();
-        assertTrue("already on TV speakers: do not bounce to Sound settings",
-                started == null
-                        || !Settings.ACTION_SOUND_SETTINGS.equals(started.getAction()));
-        assertEquals(View.VISIBLE, a.findViewById(R.id.audioPage).getVisibility());
+        assertNotNull("TV speakers with no verified switch must open settings", started);
+        assertFalse(Settings.ACTION_SOUND_SETTINGS.equals(started.getAction()));
+        assertTrue(AudioOutputs.lastLog, AudioOutputs.lastLog.contains("open audio"));
         c.destroy();
     }
 }

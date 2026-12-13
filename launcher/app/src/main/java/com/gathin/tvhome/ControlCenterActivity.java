@@ -81,9 +81,10 @@ import java.util.Set;
  *
  * Wi-Fi switches on and off through the Radio switch helper: this launcher targets SDK 34,
  * where WifiManager.setWifiEnabled is ignored, while the helper targets 28, where it still works. Without the helper
- * the tile opens the Wi-Fi settings. The audio tile lists TV speakers and paired headphones; a tap
- * tries {@link AudioOutputs} (MediaRouter LIVE_AUDIO, then setCommunicationDevice), then the helper's
- * A2DP connect, then Bluetooth / TV Settings — never ACTION_SOUND_SETTINGS.
+ * the tile opens the Wi-Fi settings. The audio tile lists TV speakers and paired headphones. A tap
+ * tries a verified A2DP change (MediaRouter select is void and is not treated as success;
+ * setCommunicationDevice is never used for media), then the helper's hidden A2DP connect if
+ * installed, then a real TV audio / Bluetooth settings page — never ACTION_SOUND_SETTINGS.
  *
  * Now Playing shows the same session as Home's player (MediaSessions): focus goes to its previous, play and next
  * buttons, a held OK opens the app, and it reads "Not Playing" while nothing plays (or paused past
@@ -332,7 +333,7 @@ public final class ControlCenterActivity extends Activity {
         wifiTile.view.setOnClickListener(v -> toggleWifi());
         wifiTile.view.setOnLongClickListener(v -> open(SystemSettings.intent(this, Settings.ACTION_WIFI_SETTINGS)));
         audioTile.view.setOnClickListener(v -> showAudioPage(true));
-        audioTile.view.setOnLongClickListener(v -> open(AudioOutputs.fallback(this)));
+        audioTile.view.setOnLongClickListener(v -> openBluetoothSettings("long-press"));
         wallpaperTile.view.setOnClickListener(v -> sendBroadcast(
                 new Intent(MainActivity.ACTION_NEXT_WALLPAPER).setPackage(getPackageName())));
         screensaverTile.view.setOnClickListener(v -> {
@@ -985,33 +986,55 @@ public final class ControlCenterActivity extends Activity {
     }
 
     /**
-     * TV speakers or a paired set: MediaRouter (and API 31 communication device) first,
-     * then the radio helper's hidden A2DP connect, then Bluetooth / TV Settings — never
-     * the Sound stub that shows "not available on this system".
+     * TV speakers or a paired set: verified A2DP change only, then the radio helper,
+     * then a real TV settings page. A void MediaRouter select is never treated as
+     * success (that was the Round 36 silent no-op).
      */
     private void pickOutput(boolean speakers, String address, String name) {
-        boolean switched = speakers
-                ? AudioOutputs.switchToSpeakers(this)
-                : AudioOutputs.switchToBluetooth(this, address, name);
+        AudioOutputs.log("tap " + (speakers ? "speakers" : "bluetooth")
+                + " name=" + name + " addr=" + address);
+        boolean switched = AudioOutputs.tryVerifiedSwitch(this, speakers, address, name);
         if (switched) {
+            AudioOutputs.log("switched verified dest=" + (speakers ? "speakers" : address));
             connecting = null;
             updateAudio();
             return;
         }
-        if (speakers && (address == null || address.isEmpty())) return;
         if (!speakers) {
             connecting = address;
             updateAudio();
             handler.removeCallbacks(endPending);
             handler.postDelayed(endPending, PENDING_MS);
         }
+        if (speakers && (address == null || address.isEmpty())) {
+            openAudioSettings("speakers");
+            return;
+        }
         String action = speakers ? "BT_DISCONNECT" : "BT_CONNECT";
         askHelper(action, address, ok -> {
-            if (ok) return;
+            if (ok) {
+                AudioOutputs.log("helper " + action + " done addr=" + address);
+                return;
+            }
             connecting = null;
             updateAudio();
-            open(AudioOutputs.fallback(this));
+            if (speakers) openAudioSettings("helper-refused " + action);
+            else openBluetoothSettings("helper-refused " + action);
         });
+    }
+
+    private boolean openAudioSettings(String why) {
+        Intent dest = AudioOutputs.tvAudioPicker(this);
+        AudioOutputs.log("open audio why=" + why + " dest=" + AudioOutputs.describe(dest));
+        Toast.makeText(this, R.string.cc_opening_audio_settings, Toast.LENGTH_SHORT).show();
+        return open(dest);
+    }
+
+    private boolean openBluetoothSettings(String why) {
+        Intent dest = AudioOutputs.bluetoothPicker(this);
+        AudioOutputs.log("open bluetooth why=" + why + " dest=" + AudioOutputs.describe(dest));
+        Toast.makeText(this, R.string.cc_opening_bluetooth, Toast.LENGTH_SHORT).show();
+        return open(dest);
     }
 
     /** TV speakers, the paired headphones and speakers, and the way to pair more. Focus stays on its row. */
@@ -1029,7 +1052,7 @@ public final class ControlCenterActivity extends Activity {
 
         if (bluetooth != null && !bluetooth.isEnabled()) {
             Row off = new Row(R.drawable.ic_cc_bluetooth, getString(R.string.cc_bluetooth_off), null, false);
-            off.view.setOnClickListener(v -> open(AudioOutputs.fallback(this)));
+            off.view.setOnClickListener(v -> openBluetoothSettings("bluetooth-off"));
         } else {
             for (BluetoothDevice d : pairedAudio()) {
                 String address = d.getAddress();
@@ -1053,7 +1076,7 @@ public final class ControlCenterActivity extends Activity {
             }
         }
         Row pair = new Row(R.drawable.ic_cc_bluetooth, getString(R.string.cc_pair), getString(R.string.cc_pair_hint), false);
-        pair.view.setOnClickListener(v -> open(AudioOutputs.fallback(this)));
+        pair.view.setOnClickListener(v -> openBluetoothSettings("pair"));
 
         View keep = focused >= 0 && focused < audioRows.getChildCount() ? audioRows.getChildAt(focused) : null;
         if (keep != null && audioPage.getVisibility() == View.VISIBLE) keep.requestFocus();

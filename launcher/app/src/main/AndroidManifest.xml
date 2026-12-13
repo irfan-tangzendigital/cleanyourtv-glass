@@ -57,6 +57,15 @@
             <action android:name="android.settings.WIFI_SETTINGS" />
         </intent>
         <intent>
+            <action android:name="android.settings.BLUETOOTH_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.SOUND_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG" />
+        </intent>
+        <intent>
             <action android:name="android.settings.DISPLAY_SETTINGS" />
         </intent>
         <intent>
@@ -91,6 +100,7 @@
         <package android:name="com.amazon.tv.launcher" />
         <!-- Control Center: the Wi-Fi switch and headphone connect go through this helper when it is installed. -->
         <package android:name="com.gathin.tvhome.radio" />
+        <package android:name="com.android.tv.settings" />
         <!-- Coocaa OS sources for the Inputs menu (coocaa_sources); see CoocaaSources. -->
         <provider android:authorities="com.skyworth.tv.provider" />
         <provider android:authorities="com.skyworth.tv.sdk.provider" />

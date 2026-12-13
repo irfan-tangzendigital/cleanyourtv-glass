@@ -192,6 +192,8 @@
     <string name="cc_connecting" translatable="false">Connecting…</string>
     <string name="cc_pair" translatable="false">Pair headphones</string>
     <string name="cc_pair_hint" translatable="false">Bluetooth settings</string>
+    <string name="cc_opening_audio_settings" translatable="false">Opening TV audio settings…</string>
+    <string name="cc_opening_bluetooth" translatable="false">Opening Bluetooth accessories…</string>
     <string name="cc_bluetooth_off" translatable="false">Bluetooth is off</string>
     <string name="cc_wallpaper" translatable="false">Wallpaper</string>
     <string name="cc_wallpaper_none" translatable="false">None</string>

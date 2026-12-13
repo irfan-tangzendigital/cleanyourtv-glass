@@ -41,6 +41,16 @@ public class SystemSettingsTest {
     }
 
     @Test
+    public void usableHandlerRejectsSurroundSound() {
+        assertFalse(SystemSettings.usableHandler(
+                "com.android.tv.settings",
+                "com.android.tv.settings.device.displaysound.SurroundSoundActivity"));
+        assertFalse(SystemSettings.usableHandler(
+                "com.android.tv.settings",
+                "com.android.tv.settings.device.displaysound.AdvancedSoundActivity"));
+    }
+
+    @Test
     public void usableHandlerRejectsPhoneSoundStub() {
         assertFalse(SystemSettings.usableHandler(
                 "com.android.settings",
