@@ -98,6 +98,10 @@ public class AlfieScreenshotTest {
         assertEquals(View.VISIBLE, dock0.getVisibility());
         assertEquals(Gravity.CENTER_HORIZONTAL,
                 dock0.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK);
+        assertDockLabelDrawn(dock0);
+        assertDockLabelDrawn(dock.getChildAt(1).findViewById(R.id.alfieDockLabel));
+        assertDockLabelDrawn(dock.getChildAt(5).findViewById(R.id.alfieDockLabel));
+        assertDockLabelDrawn(dock.getChildAt(6).findViewById(R.id.alfieDockLabel));
         assertEquals(View.GONE, dock.getChildAt(2).findViewById(R.id.alfieDockLabel).getVisibility());
         assertEquals(View.GONE, dock.getChildAt(3).findViewById(R.id.alfieDockLabel).getVisibility());
         assertEquals(View.GONE, dock.getChildAt(4).findViewById(R.id.alfieDockLabel).getVisibility());
@@ -182,6 +186,7 @@ public class AlfieScreenshotTest {
         assertNotNull(a.findViewById(R.id.btnSettings));
         assertTrue(npBlock.requestFocus());
         capture(root, "alfie-np-focus.png");
+        assertTrue("home NP focus must paint a white ring", brightGlassEdge(npBlock));
         c.destroy();
     }
 
@@ -391,6 +396,10 @@ public class AlfieScreenshotTest {
         assertEquals(5, hours.getChildCount());
         assertEquals(View.VISIBLE, a.findViewById(R.id.dreamNowPlayingSlot).getVisibility());
         View np = a.findViewById(R.id.dreamNowPlayingSlot);
+        View clockNp = ((ViewGroup) np).getChildCount() > 0 ? ((ViewGroup) np).getChildAt(0) : np;
+        assertFalse("lock NP must not take D-pad focus", clockNp.isFocusable());
+        assertFalse("lock NP must keep the 1dp glass edge, not a white focus ring",
+                brightGlassEdge(clockNp));
         assertEquals("Play Date", String.valueOf(((TextView) np.findViewById(R.id.npTitle)).getText()));
         assertEquals("2:18", String.valueOf(((TextView) np.findViewById(R.id.npElapsed)).getText()));
         assertEquals("3:59", String.valueOf(((TextView) np.findViewById(R.id.npRemaining)).getText()));
@@ -441,6 +450,10 @@ public class AlfieScreenshotTest {
         captureClock(scene, root, "alfie-clock-idle.png");
         assertAlfieClockBalanced(a);
         View np = a.findViewById(R.id.dreamNowPlayingSlot);
+        View clockNp = ((ViewGroup) np).getChildCount() > 0 ? ((ViewGroup) np).getChildAt(0) : np;
+        assertFalse("idle lock NP must not take D-pad focus", clockNp.isFocusable());
+        assertFalse("idle lock NP must keep the 1dp glass edge, not a white focus ring",
+                brightGlassEdge(clockNp));
         assertEquals(View.VISIBLE, np.getVisibility());
         assertEquals("Nothing playing", String.valueOf(((TextView) np.findViewById(R.id.npTitle)).getText()));
         assertTrue("idle times hidden",
@@ -587,6 +600,53 @@ public class AlfieScreenshotTest {
                     GlassProfile.DOCK_SLOTS[i][0], 0, 0, true));
         }
         return out;
+    }
+
+    private static void assertDockLabelDrawn(TextView label) {
+        assertNotNull(label);
+        assertEquals(View.VISIBLE, label.getVisibility());
+        int w = label.getWidth();
+        int h = label.getHeight();
+        assertTrue("dock label size " + w + "x" + h + " text=" + label.getText(), w > 8 && h > 8);
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        label.draw(new Canvas(bmp));
+        int white = 0;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int p = bmp.getPixel(x, y);
+                if (Color.alpha(p) > 80
+                        && Color.red(p) + Color.green(p) + Color.blue(p) > 500) {
+                    white++;
+                }
+            }
+        }
+        assertTrue("dock label must draw white pixels: " + label.getText() + " hits=" + white,
+                white > 8);
+    }
+
+    /** True when the glass stroke is the 3dp dock-matching white focus ring. */
+    private static boolean brightGlassEdge(View v) {
+        if (v == null || v.getBackground() == null) return false;
+        int w = Math.max(1, v.getWidth());
+        int h = Math.max(1, v.getHeight());
+        android.graphics.drawable.Drawable bg = v.getBackground();
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        bg.setBounds(0, 0, w, h);
+        bg.draw(new Canvas(bmp));
+        int hits = 0;
+        int band = Math.min(4, Math.min(w, h) / 4);
+        for (int x = 0; x < w; x += 2) {
+            for (int t = 0; t < band; t++) {
+                if (brightPixel(bmp.getPixel(x, t))) hits++;
+                if (brightPixel(bmp.getPixel(x, h - 1 - t))) hits++;
+            }
+        }
+        return hits > 12;
+    }
+
+    private static boolean brightPixel(int p) {
+        return Color.alpha(p) > 160
+                && Color.red(p) + Color.green(p) + Color.blue(p) > 600;
     }
 
     private static void assertWhiteGlyph(android.widget.ImageView icon) {

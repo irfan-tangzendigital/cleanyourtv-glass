@@ -196,9 +196,14 @@ final class AlfieHome {
         paintGlass(card, false);
     }
 
-    /** Dock-matching white ring while the compact NP card itself is focused. */
+    /** Dock-matching white ring while the compact Home NP card itself is focused. */
     static void paintNpCard(View card, boolean focused) {
-        paintGlass(card, focused);
+        paintGlass(card, focused && homeCompactNp(card));
+    }
+
+    /** Home compact Now Playing (`now_playing_alfie_home`). Clock lock NP is `npBlock`. */
+    static boolean homeCompactNp(View card) {
+        return card != null && card.getId() == R.id.npBlockAlfie;
     }
 
     private static void paintGlass(View card, boolean focused) {
@@ -347,9 +352,14 @@ final class AlfieHome {
     private static void bindNowPlayingMessage(View card, int stringId, String fallback) {
         if (card == null) return;
         card.setVisibility(View.VISIBLE);
-        exitNpControl(card);
-        paintNpCard(card, card.hasFocus() && !npInControl(card));
-        styleNpControls(card, false);
+        if (homeCompactNp(card)) {
+            exitNpControl(card);
+            paintNpCard(card, card.hasFocus() && !npInControl(card));
+            styleNpControls(card, false);
+        } else {
+            WeatherCard.lockFocus(card);
+            frost(card);
+        }
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
         strip.show();
         String idle;
@@ -387,8 +397,13 @@ final class AlfieHome {
             return;
         }
         card.setVisibility(View.VISIBLE);
-        paintNpCard(card, card.hasFocus() && !npInControl(card));
-        styleNpControls(card, playing);
+        if (homeCompactNp(card)) {
+            paintNpCard(card, card.hasFocus() && !npInControl(card));
+            styleNpControls(card, playing);
+        } else {
+            WeatherCard.lockFocus(card);
+            frost(card);
+        }
         setNowPlayingChrome(card, true);
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
         strip.show();
@@ -479,7 +494,8 @@ final class AlfieHome {
 
     private static void styleNpControls(View card, boolean playing) {
         if (card == null) return;
-        prepareNpFocus(card);
+        if (homeCompactNp(card)) prepareNpFocus(card);
+        else WeatherCard.lockFocus(card);
         float dp = card.getResources().getDisplayMetrics().density;
         int[] thin = {R.id.npShuffle, R.id.npPrevious, R.id.npNext, R.id.npRepeat, R.id.npHeart};
         for (int id : thin) {
@@ -581,6 +597,11 @@ final class AlfieHome {
      */
     static void prepareNpFocus(View card) {
         if (card == null) return;
+        if (!homeCompactNp(card)) {
+            WeatherCard.lockFocus(card);
+            frost(card);
+            return;
+        }
         card.setFocusable(true);
         card.setFocusableInTouchMode(true);
         card.setClickable(true);
@@ -628,7 +649,7 @@ final class AlfieHome {
         if (card == null) return false;
         boolean was = npInControl(card);
         applyNpControlMode(card, false);
-        card.requestFocus();
+        if (homeCompactNp(card)) card.requestFocus();
         if (was) npLog("control=exit");
         return was;
     }
@@ -912,9 +933,14 @@ final class AlfieHome {
             if (label != null) {
                 label.setText(AlfieIcons.label(ctx, pkg));
                 label.setGravity(Gravity.CENTER_HORIZONTAL);
-                label.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+                label.setTextAlignment(View.TEXT_ALIGNMENT_GRAVITY);
+                label.setSingleLine(false);
+                label.setMaxLines(1);
+                label.setHorizontallyScrolling(false);
+                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                label.setIncludeFontPadding(false);
                 label.setVisibility(wordmark ? View.GONE : View.VISIBLE);
-                label.setTextColor(0xCCFFFFFF);
+                label.setTextColor(0xE6FFFFFF);
                 label.setTypeface(font(ctx, R.font.alfie_light));
             }
             if (icon != null) {
