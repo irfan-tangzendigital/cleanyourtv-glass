@@ -10,12 +10,14 @@
     android:clickable="true"
     android:descendantFocusability="blocksDescendants">
 
-    <ImageView
+    <com.gathin.tvhome.RoundImageView
         android:id="@+id/alfieItemPoster"
         android:layout_width="match_parent"
         android:layout_height="90dp"
         android:scaleType="centerCrop"
         android:background="#FF1C1C1C"
+        android:outlineProvider="background"
+        android:clipToOutline="true"
         android:importantForAccessibility="no" />
 
     <TextView

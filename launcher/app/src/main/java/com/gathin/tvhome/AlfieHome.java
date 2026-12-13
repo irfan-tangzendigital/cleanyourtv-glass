@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -20,6 +21,7 @@ import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -58,6 +60,10 @@ final class AlfieHome {
     static final int GLASS_FILL = 0xCC0E1116;
     static final int GLASS_STROKE = 0x1FFFFFFF;
     static final int GLASS_STROKE_FOCUS = 0xE6FFFFFF;
+    /** Continue Watching card outline. Inner poster radius is this minus {@link #CONTINUE_PAD_DP}. */
+    static final float CARD_RADIUS_DP = 20f;
+    static final float CONTINUE_PAD_DP = 8f;
+    static final float POSTER_RADIUS_DP = CARD_RADIUS_DP - CONTINUE_PAD_DP;
 
     private static ReorderModel dockMove;
     private static ViewGroup dockRow;
@@ -175,7 +181,7 @@ final class AlfieHome {
         try {
             float dp = card.getResources().getDisplayMetrics().density;
             GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(20 * dp);
+            bg.setCornerRadius(CARD_RADIUS_DP * dp);
             bg.setColor(GLASS_FILL);
             bg.setStroke(Math.max(1, Math.round(dp)), GLASS_STROKE);
             card.setBackground(bg);
@@ -1100,6 +1106,7 @@ final class AlfieHome {
                 }
                 if (poster != null) WatchNextArt.bind(poster, ctx, item);
                 frost(card);
+                clipContinue(card, poster, dp);
                 prepareContinueCard(card, item, track, dp);
                 if (bar != null) {
                     float p = item.progress();
@@ -1147,11 +1154,35 @@ final class AlfieHome {
     private static void glowContinue(View card, boolean on, float dp) {
         if (card == null) return;
         GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(20 * dp);
+        g.setCornerRadius(CARD_RADIUS_DP * dp);
         g.setColor(GLASS_FILL);
         int stroke = on ? Math.max(3, Math.round(3 * dp)) : Math.max(1, Math.round(dp));
         g.setStroke(stroke, on ? GLASS_STROKE_FOCUS : GLASS_STROKE);
         card.setBackground(g);
+        clipRound(card, CARD_RADIUS_DP * dp);
+    }
+
+    /** Clip the card to its 20dp outline and the poster to the inner radius so art cannot poke square. */
+    static void clipContinue(View card, ImageView poster, float dp) {
+        clipRound(card, CARD_RADIUS_DP * dp);
+        float inner = Math.max(0f, POSTER_RADIUS_DP * dp);
+        if (poster instanceof RoundImageView) {
+            ((RoundImageView) poster).setCornerRadius(inner);
+        } else {
+            clipRound(poster, inner);
+        }
+    }
+
+    static void clipRound(View view, float radiusPx) {
+        if (view == null) return;
+        final float r = Math.max(0f, radiusPx);
+        view.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                outline.setRoundRect(0, 0, Math.max(0, v.getWidth()), Math.max(0, v.getHeight()), r);
+            }
+        });
+        view.setClipToOutline(true);
     }
 
     private static void scrollContinueTo(View card, ViewGroup track, float dp) {

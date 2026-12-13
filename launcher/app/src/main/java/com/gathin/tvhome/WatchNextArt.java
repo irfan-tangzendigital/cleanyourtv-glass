@@ -107,8 +107,10 @@ final class WatchNextArt {
         if (view == null) return;
         view.setScaleType(ImageView.ScaleType.CENTER_CROP);
         view.setImageDrawable(null);
-        view.setBackground(new ColorDrawable(FALLBACK));
-        view.setBackgroundColor(FALLBACK);
+        // Keep a rounded XML/RoundImageView background; a square ColorDrawable would poke corners.
+        if (view.getBackground() == null) {
+            view.setBackground(new ColorDrawable(FALLBACK));
+        }
     }
 
     static void bind(ImageView view, Context ctx, WatchNext.Item item) {

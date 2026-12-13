@@ -119,7 +119,7 @@ final class ClockScene {
                                 (ViewGroup) nowPlayingSlot, true);
                 View inner = ((ViewGroup) nowPlayingSlot).getChildAt(0);
                 strip = new NowPlayingStrip(inner, handler);
-                if (!alfie) strip.hideControls();
+                strip.hideControls();
                 strip.roundArt(12f * root.getResources().getDisplayMetrics().density);
                 WeatherCard.lockFocus(inner);
                 if (alfie) {
@@ -198,6 +198,7 @@ final class ClockScene {
         if (nowPlaying == null || nowPlayingSlot == null) return;
         if (alfie) {
             AlfieHome.bindNowPlaying(nowPlaying.root, title, artist, art, pos, dur);
+            nowPlaying.hideControls();
             nowPlayingSlot.setVisibility(View.VISIBLE);
             nowPlaying.setMarqueeEnabled(live && title != null && !title.isEmpty());
             if (content != null) content.post(this::placeClock);

@@ -104,6 +104,12 @@ public class AlfieScreenshotTest {
         android.widget.ImageView poster0 = continueTrack.getChildAt(0).findViewById(R.id.alfieItemPoster);
         assertTrue("Continue Watching missing poster art",
                 poster0.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+        assertTrue("poster must clip to rounded corners", poster0.getClipToOutline());
+        assertTrue(poster0 instanceof RoundImageView);
+        assertEquals(AlfieHome.POSTER_RADIUS_DP * a.getResources().getDisplayMetrics().density,
+                ((RoundImageView) poster0).cornerRadius(), 0.5f);
+        assertTrue("card must clip to rounded outline",
+                continueTrack.getChildAt(0).getClipToOutline());
         TextView temp = a.findViewById(R.id.alfieWeather).findViewById(R.id.wxTemp);
         assertTrue(String.valueOf(temp.getText()).contains("31"));
         TextView hl = a.findViewById(R.id.alfieWeather).findViewById(R.id.wxHighLow);
@@ -141,6 +147,7 @@ public class AlfieScreenshotTest {
         assertEquals("HBO Max", AlfieIcons.wordmark("com.wbd.stream"));
         android.widget.ImageView hboIcon = dock.getChildAt(3).findViewById(R.id.alfieDockIcon);
         assertTrue(hboIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+        assertEquals(View.VISIBLE, npBlock.findViewById(R.id.npControls).getVisibility());
         assertDarkGlyphOnWhite(npBlock.findViewById(R.id.npPlay));
         assertNotNull(a.findViewById(R.id.btnSettings));
         c.destroy();
@@ -357,7 +364,19 @@ public class AlfieScreenshotTest {
         assertTrue("clock column " + colW, colW <= Math.round(W * 0.45f) && colW >= Math.round(W * 0.40f));
         TextView clockHl = a.findViewById(R.id.dreamWeather).findViewById(R.id.wxHighLow);
         assertTrue(String.valueOf(clockHl.getText()), String.valueOf(clockHl.getText()).contains("H: 34°C"));
-        assertDarkGlyphOnWhite(np.findViewById(R.id.npPlay));
+        View clockControls = np.findViewById(R.id.npControls);
+        assertTrue("clock lock screen must not show transport",
+                clockControls == null || clockControls.getVisibility() == View.GONE);
+        assertTrue(np.findViewById(R.id.npPlay) == null
+                || np.findViewById(R.id.npPlay).getVisibility() != View.VISIBLE);
+        assertTrue(np.findViewById(R.id.npPrevious) == null
+                || np.findViewById(R.id.npPrevious).getVisibility() != View.VISIBLE);
+        assertTrue(np.findViewById(R.id.npNext) == null
+                || np.findViewById(R.id.npNext).getVisibility() != View.VISIBLE);
+        assertEquals(View.VISIBLE, np.findViewById(R.id.npArt).getVisibility());
+        assertEquals(View.VISIBLE, np.findViewById(R.id.npRibbon).getVisibility());
+        assertEquals("Melanie Martinez",
+                String.valueOf(((TextView) np.findViewById(R.id.npArtist)).getText()));
         c.destroy();
     }
 
