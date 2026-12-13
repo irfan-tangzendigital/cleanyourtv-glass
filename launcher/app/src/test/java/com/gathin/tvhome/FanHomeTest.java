@@ -70,6 +70,7 @@ public class FanHomeTest {
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieContinue).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.fanRail).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailHome).getVisibility());
+        assertEquals(View.GONE, a.findViewById(R.id.topButtonCaption).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.btnControlCenter).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailApps).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.btnSettings).getVisibility());

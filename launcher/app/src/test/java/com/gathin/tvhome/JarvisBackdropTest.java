@@ -115,6 +115,35 @@ public class JarvisBackdropTest {
     }
 
     @Test
+    public void midWakeReleaseReplaysStartupInsteadOfLoop() {
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.onStart();
+        assertTrue(j.startupPending);
+        assertTrue(j.startupStillOwed());
+        assertEquals(R.raw.jarvis_startup_tv, j.playingRaw);
+        int plays = j.startupPlays;
+        j.onPause();
+        assertTrue(j.startupPending);
+        assertTrue(j.startupStillOwed());
+        assertTrue(j.playerReleased());
+        j.onResume();
+        assertEquals(plays + 1, j.startupPlays);
+        assertEquals(R.raw.jarvis_startup_tv, j.playingRaw);
+        assertTrue(j.startupPending);
+        j.onStop();
+        assertTrue(j.startupStillOwed());
+        j.completeStartup();
+        assertFalse(j.startupStillOwed());
+        j.onPause();
+        j.onResume();
+        assertEquals(plays + 1, j.startupPlays);
+        assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
+        assertTrue(j.showingStill);
+    }
+
+    @Test
     public void standbyWakeReplaysStartupOnceWarmResumeDoesNot() {
         JarvisBackdrop j = new JarvisBackdrop(root);
         j.onStart();

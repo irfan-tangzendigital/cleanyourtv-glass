@@ -957,7 +957,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             button.setOnFocusChangeListener((view, focused) -> {
                 if (GlassProfile.isFan(MainActivity.this)) {
                     FanHome.topButtonFocus(view, focused);
-                    onTopButtonFocus(view, focused);
+                    if (topButtonCaption != null) {
+                        topButtonCaption.setVisibility(View.GONE);
+                        topButtonCaption.setTag(null);
+                    }
                     return;
                 }
                 if (GlassProfile.hudHome(MainActivity.this)) {
@@ -3068,6 +3071,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Caption under an icon-only top-bar button while it has focus. */
     private void onTopButtonFocus(View view, boolean focused) {
         if (topButtonCaption == null) return;
+        if (GlassProfile.isFan(this)) {
+            topButtonCaption.setVisibility(View.GONE);
+            topButtonCaption.setTag(null);
+            return;
+        }
         if (focused) {
             CharSequence label = view.getContentDescription();
             if ((label == null || label.length() == 0) && view instanceof TextView) {

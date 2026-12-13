@@ -6,7 +6,6 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -87,6 +86,8 @@ final class NowPlaying {
     private static final long SEEK_NEAR_MS = 2_000;
     /** Live elapsed on the compact HUD and Home strip: once a second while playing. */
     static final long TICK_MS = 1000;
+    /** Re-query active sessions while Home is up: Android TV can miss Connect callbacks. */
+    static final long SESSION_REFRESH_MS = 1500;
     static final long PLAYBACK_POLL_MS_1 = 150;
     static final long PLAYBACK_POLL_MS_2 = 400;
     private static final float HOME_ART_RADIUS_DP = 14f;
@@ -195,6 +196,15 @@ final class NowPlaying {
     };
 
     private final Runnable pollPlayback = this::pollPlaybackState;
+
+    private final Runnable sessionRefresh = new Runnable() {
+        @Override
+        public void run() {
+            if (!started) return;
+            recapture();
+            handler.postDelayed(this, SESSION_REFRESH_MS);
+        }
+    };
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -325,6 +335,8 @@ final class NowPlaying {
         choose(activeSessions());
         if (!shown) bindAlfieFallback();
         scheduleTick();
+        handler.removeCallbacks(sessionRefresh);
+        handler.postDelayed(sessionRefresh, SESSION_REFRESH_MS);
         if (shown) ribbon.setRunning(!inListening);
         syncMarquee();
     }
@@ -350,6 +362,7 @@ final class NowPlaying {
         started = false;
         handler.removeCallbacks(retryAccess);
         handler.removeCallbacks(pollPlayback);
+        handler.removeCallbacks(sessionRefresh);
         if (sessions != null) {
             try {
                 sessions.removeOnActiveSessionsChangedListener(sessionsChanged);
@@ -424,10 +437,11 @@ final class NowPlaying {
     }
 
     private void bindMetadata(MediaMetadata meta) {
-        if (meta == null) return;
-        String t = meta.getString(MediaMetadata.METADATA_KEY_TITLE);
+        String pkg = controller == null ? null : controller.getPackageName();
+        String t = MediaSessions.displayTitle(activity, meta, pkg);
         String a = MediaSessions.artist(meta);
-        String album = meta.getString(MediaMetadata.METADATA_KEY_ALBUM);
+        if (a == null) a = "";
+        String album = meta == null ? null : meta.getString(MediaMetadata.METADATA_KEY_ALBUM);
         strip.setText(t, a);
         if (GlassProfile.hudHome(activity)) {
             View np = activity.findViewById(R.id.npBlockAlfie);
@@ -439,9 +453,9 @@ final class NowPlaying {
         }
         listenTitle.setText(t);
         listenArtist.setText(a);
-        listenArtist.setVisibility(a == null ? View.GONE : View.VISIBLE);
+        listenArtist.setVisibility(a.isEmpty() ? View.GONE : View.VISIBLE);
         listenAlbum.setText(album);
-        listenAlbum.setVisibility(album == null ? View.GONE : View.VISIBLE);
+        listenAlbum.setVisibility(album == null || album.isEmpty() ? View.GONE : View.VISIBLE);
         String app = appLabel();
         listenSource.setText(activity.getString(R.string.now_playing_source, app));
         open.setText(app);
@@ -716,13 +730,7 @@ final class NowPlaying {
 
     private String appLabel() {
         if (controller == null) return "";
-        PackageManager pm = activity.getPackageManager();
-        try {
-            ApplicationInfo info = pm.getApplicationInfo(controller.getPackageName(), 0);
-            return pm.getApplicationLabel(info).toString();
-        } catch (PackageManager.NameNotFoundException e) {
-            return controller.getPackageName();
-        }
+        return MediaSessions.appLabel(activity, controller.getPackageName());
     }
 
     // ---- showing and hiding ----------------------------------------------------------------------

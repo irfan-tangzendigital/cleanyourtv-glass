@@ -5,8 +5,10 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.TextClock;
 import android.widget.TextView;
 
@@ -62,6 +64,7 @@ public class FanScreenshotTest {
         WatchNextArt.clearCache();
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = true;
+        FanHome.launching = false;
     }
 
     @After
@@ -74,6 +77,7 @@ public class FanScreenshotTest {
         WatchNextArt.clearCache();
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = false;
+        FanHome.launching = false;
     }
 
     @Test
@@ -160,8 +164,71 @@ public class FanScreenshotTest {
         FanHome.topButtonFocus(home, true);
         capture(root, "fan-rail-focus.png");
         assertTrue(home.isFocused());
+        View caption = a.findViewById(R.id.topButtonCaption);
+        assertNotNull(caption);
+        assertEquals(View.GONE, caption.getVisibility());
         assertEquals(Math.round(FanHome.RAIL_BUTTON_DP * a.getResources().getDisplayMetrics().density),
                 home.getLayoutParams().width);
+        c.destroy();
+    }
+
+    @Test
+    public void fanControlCenter() throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stamp(root, R.id.clock, "14:45");
+        stamp(root, R.id.date, "Thu, 10 Dec 2026");
+        fill(root, a);
+        if (a.jarvis != null) a.jarvis.showStill();
+        layout(root);
+        View np = root.findViewById(R.id.npBlockAlfie);
+        int npLeft = offsetIn(root, np);
+
+        ActivityController<ControlCenterActivity> cc =
+                Robolectric.buildActivity(ControlCenterActivity.class);
+        ControlCenterActivity panel = cc.create().start().resume().get();
+        shadowOf(panel.getMainLooper()).idle();
+        View cluster = panel.findViewById(R.id.panel);
+        View scrim = panel.findViewById(R.id.scrim);
+        cluster.setAlpha(1f);
+        cluster.setScaleX(1f);
+        cluster.setScaleY(1f);
+        cluster.setTranslationX(0f);
+        cluster.setTranslationY(0f);
+        scrim.setAlpha(1f);
+        View ccRoot = (View) scrim.getParent();
+        ccRoot.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        ccRoot.layout(0, 0, W, H);
+        shadowOf(panel.getMainLooper()).idle();
+        ccRoot.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        ccRoot.layout(0, 0, W, H);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) cluster.getLayoutParams();
+        assertEquals(Gravity.START | Gravity.CENTER_VERTICAL, lp.gravity);
+        assertTrue("cluster should sit beside the rail", lp.getMarginStart() > 0);
+        assertTrue("cluster laid out", cluster.getWidth() > 0 && cluster.getHeight() > 0);
+        assertTrue("cluster is on the left half, not covering top-right Now Playing",
+                cluster.getRight() < W / 2 && cluster.getRight() < npLeft);
+
+        Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+        root.draw(canvas);
+        ccRoot.draw(canvas);
+        java.io.File dir = new java.io.File("/opt/cursor/artifacts");
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            dir = new java.io.File("build/reports/alfie");
+            dir.mkdirs();
+        }
+        java.io.File out = new java.io.File(dir, "fan-control-center.png");
+        java.io.FileOutputStream os = new java.io.FileOutputStream(out);
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, os);
+        os.close();
+        assertTrue("fan-control-center.png empty", out.length() > 0);
+        cc.destroy();
         c.destroy();
     }
 
@@ -270,15 +337,30 @@ public class FanScreenshotTest {
         else if (v instanceof TextView) ((TextView) v).setText(text);
     }
 
+    private static int offsetIn(View root, View child) {
+        int x = 0;
+        View cur = child;
+        for (int i = 0; i < 12 && cur != null && cur != root; i++) {
+            x += cur.getLeft();
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        return x;
+    }
+
+    private static void layout(View root) {
+        shadowOf(root.getContext().getMainLooper()).idle();
+        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, W, H);
+        shadowOf(root.getContext().getMainLooper()).idle();
+        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, W, H);
+    }
+
     private static void capture(View root, String name) throws Exception {
-        shadowOf(root.getContext().getMainLooper()).idle();
-        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, W, H);
-        shadowOf(root.getContext().getMainLooper()).idle();
-        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, W, H);
+        layout(root);
         root.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         Bitmap bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bmp);

@@ -50,7 +50,9 @@ final class FanHome {
     /** Icon inside each rail button; button itself is {@link #RAIL_BUTTON_DP} square. */
     static final int RAIL_ICON_DP = 20;
     static final int RAIL_BUTTON_DP = 36;
-    static final int LAUNCH_MS = 220;
+    static final int LAUNCH_MS = 200;
+    /** True while the HUD launch pulse is in flight: ignore double-taps. */
+    static boolean launching;
     static final int CONTENT_START_DP = 90;
     static final int CONTENT_END_DP = 22;
     static final int CONTENT_TOP_DP = 20;
@@ -788,6 +790,8 @@ final class FanHome {
             if (go != null) go.run();
             return;
         }
+        if (launching) return;
+        launching = true;
         View glow = ensureLaunchGlow(root);
         glow.animate().cancel();
         glow.setAlpha(0f);
@@ -795,16 +799,34 @@ final class FanHome {
         glow.animate().alpha(0.4f).setDuration(LAUNCH_MS / 2)
                 .withEndAction(() -> glow.animate().alpha(0f).setDuration(LAUNCH_MS / 2).start())
                 .start();
+        final boolean[] fired = {false};
+        Runnable done = () -> {
+            if (fired[0]) return;
+            fired[0] = true;
+            launching = false;
+            if (go != null) go.run();
+            Context ctx = root.getContext();
+            if (ctx instanceof Activity) {
+                try {
+                    ((Activity) ctx).overridePendingTransition(
+                            android.R.anim.fade_in, android.R.anim.fade_out);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        };
         root.animate().cancel();
-        root.animate().scaleX(1.03f).scaleY(1.03f).alpha(0.86f)
-                .setDuration(LAUNCH_MS)
-                .withEndAction(() -> {
-                    if (go != null) go.run();
-                })
-                .start();
+        root.postOnAnimation(() -> {
+            if (fired[0]) return;
+            root.animate().scaleX(1.04f).scaleY(1.04f).alpha(0.82f)
+                    .setDuration(LAUNCH_MS)
+                    .withEndAction(done)
+                    .start();
+        });
+        root.postDelayed(done, LAUNCH_MS + 16);
     }
 
     static void resetLaunchPulse(View root) {
+        launching = false;
         if (root == null) return;
         root.animate().cancel();
         root.setScaleX(1f);

@@ -3,6 +3,7 @@ package com.gathin.tvhome;
 import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadata;
@@ -19,6 +20,7 @@ import android.util.Log;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -250,7 +252,46 @@ final class MediaSessions {
     }
 
     static boolean hasTrack(MediaMetadata m) {
-        return m != null && m.getString(MediaMetadata.METADATA_KEY_TITLE) != null;
+        if (m == null) return false;
+        String t = m.getString(MediaMetadata.METADATA_KEY_TITLE);
+        return t != null && !t.trim().isEmpty();
+    }
+
+    /**
+     * Title to show on Now Playing. Playing/buffering with no metadata (Spotify Connect
+     * often has {@code state=3} and no {@code metadata=}) still gets a clean app label.
+     */
+    static String displayTitle(Context ctx, MediaMetadata md, String pkg) {
+        if (hasTrack(md)) return md.getString(MediaMetadata.METADATA_KEY_TITLE).trim();
+        return appLabel(ctx, pkg);
+    }
+
+    /** PackageManager application label, or a friendly name for known Connect packages. */
+    static String appLabel(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "Now playing";
+        if (ctx != null) {
+            try {
+                PackageManager pm = ctx.getPackageManager();
+                CharSequence label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+                if (label != null) {
+                    String s = label.toString().trim();
+                    if (!s.isEmpty() && !s.equals(pkg)) return s;
+                }
+            } catch (RuntimeException | PackageManager.NameNotFoundException ignored) {
+            }
+        }
+        return friendlyPackage(pkg);
+    }
+
+    static String friendlyPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "Now playing";
+        String p = pkg.toLowerCase(Locale.US);
+        if (p.contains("spotify")) return "Spotify";
+        if (p.contains("youtube")) return "YouTube";
+        int dot = pkg.lastIndexOf('.');
+        String last = dot >= 0 && dot < pkg.length() - 1 ? pkg.substring(dot + 1) : pkg;
+        if (last.isEmpty()) return pkg;
+        return Character.toUpperCase(last.charAt(0)) + last.substring(1);
     }
 
     static boolean isPlaying(PlaybackState s) {
@@ -258,6 +299,7 @@ final class MediaSessions {
     }
 
     static String firstOf(MediaMetadata meta, String... keys) {
+        if (meta == null) return null;
         for (String k : keys) {
             String v = meta.getString(k);
             if (v != null && !v.isEmpty()) return v;

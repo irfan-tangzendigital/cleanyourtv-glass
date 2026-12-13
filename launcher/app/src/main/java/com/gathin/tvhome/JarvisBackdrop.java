@@ -5,6 +5,7 @@ import android.graphics.SurfaceTexture;
 import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Surface;
 import android.view.TextureView;
@@ -27,6 +28,8 @@ final class JarvisBackdrop {
     static final int BLACK = 0xFF000000;
     static final String TAG = "JarvisBg";
     static final long BLACK_TIMEOUT_MS = 2500L;
+    /** Startup counts as seen once this much of {@code jarvis_startup_tv} has actually rendered. */
+    static final long MIN_STARTUP_RENDER_MS = 3000L;
     /** {@code adb shell am start -n com.gathin.tvhome/.MainActivity --ez jarvis_replay_startup true} */
     static final String EXTRA_REPLAY = "jarvis_replay_startup";
 
@@ -49,6 +52,10 @@ final class JarvisBackdrop {
     private boolean startupQueued;
     private boolean rendered;
     private boolean blackTimeoutArmed;
+    /** True until startup has completed, or has rendered for {@link #MIN_STARTUP_RENDER_MS}. */
+    boolean startupPending;
+    boolean startupCompleted;
+    long startupRenderedAt;
 
     String lastLog = "";
     int playingRaw;
@@ -120,6 +127,10 @@ final class JarvisBackdrop {
     /** Cold process: black + startup then loop. Warm: still + loop. Standby wake replays startup. */
     void onStart() {
         if (consumeStandbyReplay()) return;
+        if (startupStillOwed()) {
+            beginStartup();
+            return;
+        }
         if (startupQueued) return;
         if (processCold) {
             processCold = false;
@@ -162,6 +173,9 @@ final class JarvisBackdrop {
 
     private void beginStartup() {
         startupQueued = true;
+        startupPending = true;
+        startupCompleted = false;
+        startupRenderedAt = 0;
         showBlack();
         play(R.raw.jarvis_startup_tv, false);
         scheduleBlackTimeout();
@@ -169,6 +183,10 @@ final class JarvisBackdrop {
 
     void onResume() {
         if (consumeStandbyReplay()) return;
+        if (startupStillOwed()) {
+            beginStartup();
+            return;
+        }
         if (startupQueued) return;
         if (player == null || released) {
             showStill();
@@ -234,7 +252,7 @@ final class JarvisBackdrop {
             released = true;
             cancelBlackTimeout();
             if (raw == R.raw.jarvis_startup_tv) {
-                startupQueued = false;
+                completeStartup();
                 play(R.raw.jarvis_bg_loop_tv, true);
             } else if (loop) {
                 showStill();
@@ -304,7 +322,7 @@ final class JarvisBackdrop {
                     return;
                 }
                 if (raw == R.raw.jarvis_startup_tv) {
-                    startupQueued = false;
+                    completeStartup();
                     play(R.raw.jarvis_bg_loop_tv, true);
                 }
             });
@@ -328,6 +346,9 @@ final class JarvisBackdrop {
         showingBlack = false;
         showingStill = false;
         log("rendering-start");
+        if (playingRaw == R.raw.jarvis_startup_tv && startupRenderedAt == 0) {
+            startupRenderedAt = SystemClock.elapsedRealtime();
+        }
     }
 
     private void scheduleBlackTimeout() {
@@ -383,12 +404,16 @@ final class JarvisBackdrop {
     }
 
     private void releasePlayer() {
+        boolean keepStartup = startupStillOwed();
         rendered = false;
         video.setAlpha(0f);
         MediaPlayer mp = player;
         player = null;
         released = true;
-        if (mp == null) return;
+        if (mp == null) {
+            if (keepStartup) keepStartupAcrossRelease();
+            return;
+        }
         try {
             mp.setOnPreparedListener(null);
             mp.setOnCompletionListener(null);
@@ -413,6 +438,33 @@ final class JarvisBackdrop {
         } catch (RuntimeException ignored) {
         }
         log("release");
+        if (keepStartup) keepStartupAcrossRelease();
+    }
+
+    /**
+     * PRISM+ standby wake fires {@code onPause}/{@code onStop} 12–550ms into startup. Keep the
+     * debt so the next {@code onResume} replays {@code jarvis_startup_tv} from the start instead
+     * of jumping to the muted loop.
+     */
+    private void keepStartupAcrossRelease() {
+        startupPending = true;
+        startupCompleted = false;
+        startupQueued = false;
+        log("release-keep-startup");
+    }
+
+    /** True while the 5s boot clip still has not finished or rendered for 3s. */
+    boolean startupStillOwed() {
+        if (startupCompleted) return false;
+        if (!startupPending) return false;
+        if (startupRenderedAt == 0) return true;
+        return SystemClock.elapsedRealtime() - startupRenderedAt < MIN_STARTUP_RENDER_MS;
+    }
+
+    void completeStartup() {
+        startupPending = false;
+        startupCompleted = true;
+        startupQueued = false;
     }
 
     private void releaseSurface() {
@@ -427,7 +479,7 @@ final class JarvisBackdrop {
 
     private void fallback(String why) {
         log("fallback " + why);
-        startupQueued = false;
+        completeStartup();
         cancelBlackTimeout();
         releasePlayer();
         showStill();
