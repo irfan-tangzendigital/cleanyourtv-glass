@@ -15,6 +15,7 @@ import android.graphics.Outline;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -717,15 +718,34 @@ final class NowPlaying {
     }
 
     void stripPrevious() {
-        if (controller != null) controller.getTransportControls().skipToPrevious();
+        command(MediaTransport.Button.PREV);
     }
 
     void stripNext() {
-        if (controller != null) controller.getTransportControls().skipToNext();
+        command(MediaTransport.Button.NEXT);
     }
 
     void stripTogglePlay() {
-        togglePlay();
+        command(MediaTransport.Button.PLAY_PAUSE);
+    }
+
+    /**
+     * Alfie home compact card: transport when the session advertises the action,
+     * else media-key DOWN+UP. Default Home still uses {@link #togglePlay()}.
+     */
+    private void command(MediaTransport.Button button) {
+        MediaTransport.fire(button, MediaTransport.from(controller), audioKeys());
+    }
+
+    private MediaTransport.MediaKeys audioKeys() {
+        final AudioManager am = activity.getSystemService(AudioManager.class);
+        return event -> {
+            if (am == null || event == null) return;
+            try {
+                am.dispatchMediaKeyEvent(event);
+            } catch (RuntimeException ignored) {
+            }
+        };
     }
 
     /** Inner seek: ±5 s, clamped to 0..duration, through the session's transport. */
@@ -748,10 +768,11 @@ final class NowPlaying {
         PlaybackState s = controller == null ? null : controller.getPlaybackState();
         long actions = s == null ? 0 : s.getActions();
         return AlfieSeek.onKey(code, action, focused, position(), duration(), actions, pos -> {
+            MediaTransport.fire(MediaTransport.Button.SEEK, MediaTransport.from(controller),
+                    audioKeys(), pos);
             if (controller == null) return;
             seekTarget = pos;
             seekAt = SystemClock.elapsedRealtime();
-            controller.getTransportControls().seekTo(pos);
             updateProgress();
         });
     }

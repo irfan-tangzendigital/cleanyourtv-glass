@@ -88,7 +88,9 @@
                 android:layout_height="24dp"
                 android:padding="2dp"
                 android:focusable="true"
+                android:focusableInTouchMode="true"
                 android:clickable="true"
+                android:defaultFocusHighlightEnabled="false"
                 android:contentDescription="@string/now_playing_previous"
                 android:src="@drawable/ic_np_previous" />
 
@@ -99,7 +101,9 @@
                 android:layout_marginStart="6dp"
                 android:layout_marginEnd="6dp"
                 android:focusable="true"
+                android:focusableInTouchMode="true"
                 android:clickable="true"
+                android:defaultFocusHighlightEnabled="false"
                 android:gravity="center"
                 android:contentDescription="@string/now_playing_pause" />
 
@@ -109,7 +113,9 @@
                 android:layout_height="24dp"
                 android:padding="2dp"
                 android:focusable="true"
+                android:focusableInTouchMode="true"
                 android:clickable="true"
+                android:defaultFocusHighlightEnabled="false"
                 android:contentDescription="@string/now_playing_next"
                 android:src="@drawable/ic_np_next" />
 

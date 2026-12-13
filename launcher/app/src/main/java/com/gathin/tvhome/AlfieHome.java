@@ -433,6 +433,7 @@ final class AlfieHome {
 
     private static void styleNpControls(View card, boolean playing) {
         if (card == null) return;
+        prepareNpFocus(card);
         float dp = card.getResources().getDisplayMetrics().density;
         int[] thin = {R.id.npShuffle, R.id.npPrevious, R.id.npNext, R.id.npRepeat, R.id.npHeart};
         for (int id : thin) {
@@ -495,6 +496,7 @@ final class AlfieHome {
 
     private static void wireTransport(View card, NowPlaying nowPlaying) {
         if (card == null || nowPlaying == null) return;
+        prepareNpFocus(card);
         View prev = card.findViewById(R.id.npPrevious);
         View play = card.findViewById(R.id.npPlay);
         View next = card.findViewById(R.id.npNext);
@@ -502,6 +504,35 @@ final class AlfieHome {
         if (play != null) play.setOnClickListener(v -> nowPlaying.stripTogglePlay());
         if (next != null) next.setOnClickListener(v -> nowPlaying.stripNext());
         wireRibbonSeek(card, nowPlaying);
+    }
+
+    /**
+     * Compact NP prev / play / next / seeker take D-pad focus even after the dock's
+     * {@code focusableInTouchMode} tiles put the window in touch mode (Round 26).
+     */
+    static void prepareNpFocus(View card) {
+        if (card == null) return;
+        View prev = card.findViewById(R.id.npPrevious);
+        View play = card.findViewById(R.id.npPlay);
+        View next = card.findViewById(R.id.npNext);
+        View ribbon = card.findViewById(R.id.npRibbon);
+        View[] row = {prev, play, next, ribbon};
+        for (View v : row) {
+            if (v == null) continue;
+            v.setFocusable(true);
+            v.setFocusableInTouchMode(true);
+            if (v != ribbon) v.setClickable(true);
+            v.setDefaultFocusHighlightEnabled(false);
+            if (v.getId() == View.NO_ID) v.setId(View.generateViewId());
+        }
+        if (prev != null && play != null) {
+            prev.setNextFocusRightId(idOf(play));
+            play.setNextFocusLeftId(idOf(prev));
+        }
+        if (play != null && next != null) {
+            play.setNextFocusRightId(idOf(next));
+            next.setNextFocusLeftId(idOf(play));
+        }
     }
 
     /** Focused LEFT/RIGHT on the home seeker seek ±10 s; UP/DOWN stay between controls, bar and dock. */
@@ -1328,6 +1359,39 @@ final class AlfieHome {
                 || ancestorId(v, R.id.alfieContinue);
     }
 
+    /** Compact home Now Playing card (prev / play / next / seeker), not the default strip. */
+    static boolean inNowPlaying(View v) {
+        return ancestorId(v, R.id.npBlockAlfie);
+    }
+
+    static int npFocusDir(int keyCode) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return View.FOCUS_LEFT;
+        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return View.FOCUS_RIGHT;
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return View.FOCUS_UP;
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return View.FOCUS_DOWN;
+        return 0;
+    }
+
+    static boolean focusNpNeighbor(View focus, int dir) {
+        if (focus == null || dir == 0) return false;
+        int id = npNextFocusId(focus, dir);
+        View root = findRoot(focus);
+        View t = null;
+        if (root != null && id != View.NO_ID) t = root.findViewById(id);
+        if (t == null || t.getVisibility() != View.VISIBLE) {
+            t = focus.focusSearch(dir);
+        }
+        return t != null && t.requestFocus();
+    }
+
+    private static int npNextFocusId(View v, int dir) {
+        if (dir == View.FOCUS_LEFT) return v.getNextFocusLeftId();
+        if (dir == View.FOCUS_RIGHT) return v.getNextFocusRightId();
+        if (dir == View.FOCUS_UP) return v.getNextFocusUpId();
+        if (dir == View.FOCUS_DOWN) return v.getNextFocusDownId();
+        return View.NO_ID;
+    }
+
     private static boolean ancestorId(View v, int id) {
         View cur = v;
         for (int i = 0; i < 12 && cur != null; i++) {
@@ -1341,6 +1405,8 @@ final class AlfieHome {
     /**
      * Dock DOWN always lands on Continue Watching; Continue Watching UP returns to the
      * dock. LEFT/RIGHT stay on cards and scroll the row. OK is left to the clickable card.
+     * Compact Now Playing: arrows fall through so next-focus works; OK/ENTER clicks
+     * the focused prev / play / next / seeker (nothing else intercepts them).
      */
     static boolean onHomeNavKey(View root, KeyEvent event) {
         if (root == null || event == null) return false;
@@ -1350,6 +1416,19 @@ final class AlfieHome {
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         boolean up = event.getAction() == KeyEvent.ACTION_UP;
         if (!down && !up) return false;
+        if (inNowPlaying(focus)) {
+            if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+                    || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                if (up && !event.isCanceled()) focus.performClick();
+                return true;
+            }
+            int dir = npFocusDir(code);
+            if (dir != 0) {
+                if (down) focusNpNeighbor(focus, dir);
+                return true;
+            }
+            return false;
+        }
         if (inDock(focus)) {
             if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (down) focusContinueFromDock(root);
