@@ -2,6 +2,12 @@ package com.gathin.tvhome;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
@@ -15,6 +21,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.LooperMode;
 
 import static org.junit.Assert.assertEquals;
@@ -28,6 +35,7 @@ import static org.robolectric.Shadows.shadowOf;
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30, qualifiers = "w1920dp-h1080dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class AlfieNowPlayingFocusTest {
 
@@ -87,6 +95,59 @@ public class AlfieNowPlayingFocusTest {
         assertTrue(play.isFocusable());
         assertTrue(play.isFocusableInTouchMode());
         assertTrue(AlfieHome.lastNpLog, AlfieHome.lastNpLog.contains("control=enter"));
+    }
+
+    @Test
+    public void cardFocusPaintsDockMatchingWhiteOutline() {
+        card.clearFocus();
+        layout();
+        assertTrue(card.requestFocus());
+        layout();
+        assertTrue(card.hasFocus());
+        assertTrue(card.getBackground() instanceof GradientDrawable);
+        int focusedHits = edgeHits(card);
+        assertTrue("focused NP card needs a bright white edge, hits=" + focusedHits, focusedHits > 12);
+        assertTrue(AlfieHome.enterNpControl(card));
+        layout();
+        assertTrue(play.hasFocus());
+        int controlHits = edgeHits(card);
+        assertTrue("control mode must drop the card ring so play's ring reads, hits=" + controlHits,
+                controlHits <= 12);
+        press(KeyEvent.KEYCODE_BACK);
+        layout();
+        assertTrue(card.hasFocus());
+        int backHits = edgeHits(card);
+        assertTrue("Back to the card must restore the white outline, hits=" + backHits, backHits > 12);
+    }
+
+    @Test
+    public void playPauseDiscIsGreySoWhiteFocusRingReads() {
+        assertTrue(AlfieHome.enterNpControl(card));
+        layout();
+        assertTrue(play.requestFocus());
+        layout();
+        GradientDrawable disc = discOf(play);
+        assertTrue("play background should be a grey disc", disc != null);
+        assertEquals(AlfieHome.NP_PLAY_DISC, fillOf(disc));
+        int w = play.getWidth();
+        int h = play.getHeight();
+        assertTrue("play size " + w + "x" + h, w > 16 && h > 16);
+        play.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        play.draw(new Canvas(bmp));
+        boolean grey = false;
+        boolean white = false;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int p = bmp.getPixel(x, y);
+                if (Color.alpha(p) < 80) continue;
+                int sum = Color.red(p) + Color.green(p) + Color.blue(p);
+                if (sum > 200 && sum < 420) grey = true;
+                if (sum > 600) white = true;
+            }
+        }
+        assertTrue("play disc should be medium grey, not white", grey);
+        assertTrue("focused play needs a white glyph or ring", white);
     }
 
     @Test
@@ -215,5 +276,51 @@ public class AlfieNowPlayingFocusTest {
                 View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, W, H);
         shadowOf(activity.getMainLooper()).idle();
+    }
+
+    private static int edgeHits(View v) {
+        int w = Math.max(1, v.getWidth());
+        int h = Math.max(1, v.getHeight());
+        Drawable bg = v.getBackground();
+        if (bg == null) return 0;
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        bg.setBounds(0, 0, w, h);
+        bg.draw(c);
+        int hits = 0;
+        int band = Math.min(4, Math.min(w, h) / 4);
+        for (int x = 0; x < w; x += 2) {
+            for (int t = 0; t < band; t++) {
+                if (bright(bmp.getPixel(x, t))) hits++;
+                if (bright(bmp.getPixel(x, h - 1 - t))) hits++;
+            }
+        }
+        for (int y = 0; y < h; y += 2) {
+            for (int t = 0; t < band; t++) {
+                if (bright(bmp.getPixel(t, y))) hits++;
+                if (bright(bmp.getPixel(w - 1 - t, y))) hits++;
+            }
+        }
+        return hits;
+    }
+
+    private static boolean bright(int p) {
+        return Color.alpha(p) > 160
+                && Color.red(p) + Color.green(p) + Color.blue(p) > 600;
+    }
+
+    private static GradientDrawable discOf(View play) {
+        Drawable bg = play.getBackground();
+        if (bg instanceof GradientDrawable) return (GradientDrawable) bg;
+        if (bg instanceof LayerDrawable) {
+            Drawable inner = ((LayerDrawable) bg).getDrawable(0);
+            if (inner instanceof GradientDrawable) return (GradientDrawable) inner;
+        }
+        return null;
+    }
+
+    private static int fillOf(GradientDrawable g) {
+        android.content.res.ColorStateList c = g.getColor();
+        return c == null ? 0 : c.getDefaultColor();
     }
 }

@@ -5,8 +5,8 @@ for this TV profile and are not official brand assets.
 
 Simple Icons does not currently ship Disney+, Amazon Prime Video, Viu or
 meWATCH, so those four use homemade flat white vectors in ic_alfie_*.xml
-(plus with arc, play with smile arrow, geometric viu, play-window). HBO Max
-uses the Simple Icons HBO MAX lettering cropped to glyph height
-(ic_alfie_hbomax), never the plated Max mark. Remaining apps use a
+(Disney+ script with arc, stacked prime/video with smile, geometric viu,
+play-window). HBO Max stacks Simple Icons HBO (CC0) over homemade "max"
+lettering (ic_alfie_hbomax), never the plated Max mark. Remaining apps use a
 Material-style category symbol or a first-letter mark; the document glyph
 is gone.

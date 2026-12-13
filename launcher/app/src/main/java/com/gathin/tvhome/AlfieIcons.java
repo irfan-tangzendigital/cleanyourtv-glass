@@ -15,9 +15,9 @@ import java.util.Locale;
 /**
  * White brand glyphs for the alfie dock and All apps. Path data from Simple Icons (CC0);
  * see {@code launcher/SIMPLE-ICONS-CC0.txt}. Disney+, Prime Video, Viu and meWATCH use
- * homemade flat white vectors (Simple Icons does not ship them). HBO Max uses the
- * Simple Icons HBO MAX lettering, never the plated Max mark. Remaining unmapped apps
- * get a thin white wordmark, a category symbol or a first-letter mark — never a
+ * homemade flat white vectors (Simple Icons does not ship them). HBO Max stacks Simple
+ * Icons HBO over homemade "max" lettering, never the plated Max mark. Remaining unmapped
+ * apps get a thin white wordmark, a category symbol or a first-letter mark — never a
  * coloured launcher icon or the old document glyph.
  */
 final class AlfieIcons {
@@ -72,6 +72,14 @@ final class AlfieIcons {
         String slug = slugFor(pkg);
         if (slug != null && resForSlug(slug) != 0) return true;
         return brandRes(pkg, null) != 0;
+    }
+
+    /** Dock tiles that are only the brand vector — hide the redundant caption. */
+    static boolean hideDockLabel(String pkg) {
+        int res = resFor(pkg);
+        return res == R.drawable.ic_alfie_disneyplus
+                || res == R.drawable.ic_alfie_hbomax
+                || res == R.drawable.ic_alfie_primevideo;
     }
 
     /**

@@ -19,6 +19,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.format.DateFormat;
 import android.util.DisplayMetrics;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -280,7 +281,7 @@ final class ClockScene {
         }
     }
 
-    /** Pull date (and stacked minutes) into leftover ExtraLight leading so the gap is even. */
+    /** Crop ExtraLight leading, then keep a tight hour/minute gap and ~20dp to the date. */
     static void tightenAlfieTime(View root) {
         if (root == null) return;
         TextView hour = root.findViewById(R.id.dreamClockHour);
@@ -289,23 +290,32 @@ final class ClockScene {
         hugFont(hour);
         hugFont(minute);
         hugFont(date);
+        if (hour != null) hour.setGravity(Gravity.CENTER_HORIZONTAL);
+        if (minute != null) minute.setGravity(Gravity.CENTER_HORIZONTAL);
+        if (date != null) date.setGravity(Gravity.CENTER_HORIZONTAL);
+        float density = root.getResources().getDisplayMetrics().density;
         if (hour != null) {
             Paint.FontMetricsInt fm = hour.getPaint().getFontMetricsInt();
-            int cap = Math.round(hour.getTextSize() * 0.70f);
+            int cap = Math.round(hour.getTextSize() * 0.72f);
             int extraAscent = Math.max(0, -fm.ascent - cap);
-            int extraDescent = Math.max(0, fm.descent);
             setTopMargin(hour, -extraAscent);
-            if (minute != null) {
-                setTopMargin(minute, -(extraDescent + extraAscent) / 2);
-            }
+        }
+        if (hour != null && minute != null) {
+            Paint.FontMetricsInt hfm = hour.getPaint().getFontMetricsInt();
+            Paint.FontMetricsInt mfm = minute.getPaint().getFontMetricsInt();
+            int cap = Math.round(hour.getTextSize() * 0.72f);
+            int extraBelow = Math.max(0, hfm.descent);
+            int extraAbove = Math.max(0, -mfm.ascent - cap);
+            int want = Math.round(hour.getTextSize() * AlfieHome.CLOCK_DIGIT_GAP);
+            setTopMargin(minute, want - extraBelow - extraAbove);
         }
         if (minute != null && date != null) {
             Paint.FontMetricsInt mfm = minute.getPaint().getFontMetricsInt();
             Paint.FontMetricsInt dfm = date.getPaint().getFontMetricsInt();
-            int below = Math.max(0, mfm.descent);
-            int above = Math.max(0, -dfm.ascent);
-            int gap = Math.round(14f * date.getResources().getDisplayMetrics().density);
-            setTopMargin(date, gap - below - above / 2);
+            int extraBelow = Math.max(0, mfm.descent);
+            int extraAbove = Math.max(0, -dfm.ascent - Math.round(date.getTextSize() * 0.80f));
+            int want = Math.round(AlfieHome.CLOCK_DATE_GAP_DP * density);
+            setTopMargin(date, want - extraBelow - extraAbove);
         }
     }
 

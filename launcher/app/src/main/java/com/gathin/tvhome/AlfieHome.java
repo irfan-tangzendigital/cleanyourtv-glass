@@ -46,6 +46,14 @@ final class AlfieHome {
     static final float CLOCK_SP = 42f;
     /** Lock-screen stacked hour/minute; 136sp crowded the weather/Now Playing stack. */
     static final float CLOCK_LOCK_SP = 102f;
+    /** Visual gap between hour and minute, as a fraction of digit size (~12–16%). */
+    static final float CLOCK_DIGIT_GAP = 0.14f;
+    /** Visual gap between the minute row and the tracked date line. */
+    static final float CLOCK_DATE_GAP_DP = 20f;
+    static final int DOCK_TILE_MIN_DP = 76;
+    static final int DOCK_ICON_DP = 32;
+    /** Wordmark tiles fill ~55–65% of the 76dp dock card. */
+    static final int DOCK_WORDMARK_DP = 46;
     static final float DATE_SP = 12f;
     static final String NP_TAG = "GlassNP";
     /** Last compact-NP GlassNP line (control mode / playback icon), for tests. */
@@ -66,6 +74,8 @@ final class AlfieHome {
     static final int GLASS_FILL = 0xCC0E1116;
     static final int GLASS_STROKE = 0x1FFFFFFF;
     static final int GLASS_STROKE_FOCUS = 0xE6FFFFFF;
+    /** Medium grey Play/Pause disc so the white focus ring reads against it. */
+    static final int NP_PLAY_DISC = 0xFF555B66;
     /** Continue Watching card outline. Inner poster radius is this minus {@link #CONTINUE_PAD_DP}. */
     static final float CARD_RADIUS_DP = 20f;
     static final float CONTINUE_PAD_DP = 8f;
@@ -183,13 +193,23 @@ final class AlfieHome {
     }
 
     static void frost(View card) {
+        paintGlass(card, false);
+    }
+
+    /** Dock-matching white ring while the compact NP card itself is focused. */
+    static void paintNpCard(View card, boolean focused) {
+        paintGlass(card, focused);
+    }
+
+    private static void paintGlass(View card, boolean focused) {
         if (card == null) return;
         try {
             float dp = card.getResources().getDisplayMetrics().density;
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(CARD_RADIUS_DP * dp);
             bg.setColor(GLASS_FILL);
-            bg.setStroke(Math.max(1, Math.round(dp)), GLASS_STROKE);
+            int stroke = focused ? Math.max(3, Math.round(3 * dp)) : Math.max(1, Math.round(dp));
+            bg.setStroke(stroke, focused ? GLASS_STROKE_FOCUS : GLASS_STROKE);
             card.setBackground(bg);
         } catch (RuntimeException ignored) {
         }
@@ -326,9 +346,9 @@ final class AlfieHome {
 
     private static void bindNowPlayingMessage(View card, int stringId, String fallback) {
         if (card == null) return;
-        frost(card);
         card.setVisibility(View.VISIBLE);
         exitNpControl(card);
+        paintNpCard(card, card.hasFocus() && !npInControl(card));
         styleNpControls(card, false);
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
         strip.show();
@@ -367,7 +387,7 @@ final class AlfieHome {
             return;
         }
         card.setVisibility(View.VISIBLE);
-        frost(card);
+        paintNpCard(card, card.hasFocus() && !npInControl(card));
         styleNpControls(card, playing);
         setNowPlayingChrome(card, true);
         NowPlayingStrip strip = new NowPlayingStrip(card, new Handler(Looper.getMainLooper()));
@@ -452,7 +472,7 @@ final class AlfieHome {
         bindNowPlaying(card, title, artist, bmp, 0, 0);
     }
 
-    /** Thin white transport; round white play/pause with a dark glyph. No filled glass pills. */
+    /** Thin white prev/next; grey Play/Pause disc with a white glyph so the focus ring reads. */
     private static void styleNpControls(View card) {
         styleNpControls(card, true);
     }
@@ -499,16 +519,16 @@ final class AlfieHome {
         npLog("state=" + MediaTransport.stateLabel(state) + " icon=" + (playing ? "pause" : "play"));
     }
 
-    /** White circle with a centred dark pause (playing) or play (idle) glyph. Not a tinted compound drawable. */
+    /** Grey disc with a centred white pause (playing) or play (idle) glyph. Not a tinted compound drawable. */
     private static void paintPlayButton(View play, boolean playing, boolean focused) {
         if (play == null) return;
         float dp = play.getResources().getDisplayMetrics().density;
         int s = Math.round(26 * dp);
         GradientDrawable oval = new GradientDrawable();
         oval.setShape(GradientDrawable.OVAL);
-        oval.setColor(0xFFFFFFFF);
+        oval.setColor(NP_PLAY_DISC);
         oval.setSize(s, s);
-        if (focused) oval.setStroke(Math.max(2, Math.round(2 * dp)), 0xCCFFFFFF);
+        if (focused) oval.setStroke(Math.max(3, Math.round(3 * dp)), GLASS_STROKE_FOCUS);
         Drawable glyph = null;
         try {
             glyph = play.getContext().getDrawable(
@@ -521,7 +541,10 @@ final class AlfieHome {
         } catch (RuntimeException e) {
             play.setContentDescription(playing ? "Pause" : "Play");
         }
-        if (glyph != null) glyph = glyph.mutate();
+        if (glyph != null) {
+            glyph = glyph.mutate();
+            glyph.setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
+        }
         Drawable bg;
         if (glyph == null) {
             bg = oval;
@@ -561,7 +584,9 @@ final class AlfieHome {
         card.setFocusable(true);
         card.setFocusableInTouchMode(true);
         card.setClickable(true);
-        card.setDefaultFocusHighlightEnabled(true);
+        card.setDefaultFocusHighlightEnabled(false);
+        card.setOnFocusChangeListener((v, has) -> paintNpCard(v, has && !npInControl(v)));
+        paintNpCard(card, card.hasFocus() && !npInControl(card));
         View prev = card.findViewById(R.id.npPrevious);
         View play = card.findViewById(R.id.npPlay);
         View next = card.findViewById(R.id.npNext);
@@ -626,6 +651,7 @@ final class AlfieHome {
         }
         card.setFocusable(true);
         card.setFocusableInTouchMode(true);
+        paintNpCard(card, !on && card.hasFocus());
     }
 
     private static void npLog(String line) {
@@ -876,11 +902,18 @@ final class AlfieHome {
             }
             tile.setLayoutParams(tlp);
             tile.setTag(pkg);
+            tile.setMinimumHeight(Math.round(DOCK_TILE_MIN_DP * dp));
+            if (tile instanceof LinearLayout) {
+                ((LinearLayout) tile).setGravity(Gravity.CENTER);
+            }
             TextView label = tile.findViewById(R.id.alfieDockLabel);
             ImageView icon = tile.findViewById(R.id.alfieDockIcon);
+            boolean wordmark = AlfieIcons.hideDockLabel(pkg);
             if (label != null) {
                 label.setText(AlfieIcons.label(ctx, pkg));
-                label.setVisibility(View.VISIBLE);
+                label.setGravity(Gravity.CENTER_HORIZONTAL);
+                label.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+                label.setVisibility(wordmark ? View.GONE : View.VISIBLE);
                 label.setTextColor(0xCCFFFFFF);
                 label.setTypeface(font(ctx, R.font.alfie_light));
             }
@@ -888,6 +921,21 @@ final class AlfieHome {
                 icon.setImageDrawable(AlfieIcons.glyph(ctx, pkg));
                 icon.setBackground(null);
                 icon.setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
+                int iconDp = wordmark ? DOCK_WORDMARK_DP : DOCK_ICON_DP;
+                int iconPx = Math.round(iconDp * dp);
+                ViewGroup.LayoutParams ilp = icon.getLayoutParams();
+                if (ilp != null) {
+                    ilp.height = iconPx;
+                    icon.setLayoutParams(ilp);
+                }
+                View frame = tile.findViewById(R.id.alfieDockIconFrame);
+                if (frame != null) {
+                    ViewGroup.LayoutParams flp = frame.getLayoutParams();
+                    if (flp != null) {
+                        flp.height = iconPx;
+                        frame.setLayoutParams(flp);
+                    }
+                }
             }
             View pin = tile.findViewById(R.id.alfieDockPin);
             if (pin != null) pin.setVisibility(View.GONE);

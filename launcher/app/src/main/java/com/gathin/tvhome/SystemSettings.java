@@ -14,14 +14,49 @@ final class SystemSettings {
     private SystemSettings() {}
 
     static Intent intent(Context context, String action) {
-        PackageManager pm = context.getPackageManager();
         Intent standard = new Intent(action);
-        ResolveInfo resolved = pm.resolveActivity(standard, PackageManager.MATCH_DEFAULT_ONLY);
-        // Fire OS resolves the standard actions to a CTS compliance stub that opens nothing;
-        // treat it as missing so the vendor fallback runs.
-        if (resolved != null && !resolved.activityInfo.name.contains("CTSDummy")) return standard;
+        if (usable(context, standard)) return standard;
         Intent vendor = vendorIntent(context);
         return vendor != null ? vendor : standard;
+    }
+
+    /**
+     * TV Sound settings. ACTION_SOUND_SETTINGS on a phone-settings stub shows
+     * "not available on this system", so that handler is skipped and the TV's
+     * main Settings page is opened instead.
+     */
+    static Intent soundIntent(Context context) {
+        return pickSound(usable(context, new Intent(Settings.ACTION_SOUND_SETTINGS)), context);
+    }
+
+    /** Test seam: sound settings when {@code soundUsable}, else ACTION_SETTINGS (or vendor). */
+    static Intent pickSound(boolean soundUsable, Context context) {
+        if (soundUsable) return new Intent(Settings.ACTION_SOUND_SETTINGS);
+        if (context == null) return new Intent(Settings.ACTION_SETTINGS);
+        return intent(context, Settings.ACTION_SETTINGS);
+    }
+
+    static boolean usable(Context context, Intent target) {
+        if (context == null || target == null) return false;
+        ResolveInfo resolved = context.getPackageManager()
+                .resolveActivity(target, PackageManager.MATCH_DEFAULT_ONLY);
+        return usableHandler(resolved);
+    }
+
+    static boolean usableHandler(ResolveInfo resolved) {
+        if (resolved == null || resolved.activityInfo == null) return false;
+        return usableHandler(resolved.activityInfo.packageName, resolved.activityInfo.name);
+    }
+
+    /** Fire OS CTS stubs and the phone Sound page on a TV are not usable handlers. */
+    static boolean usableHandler(String pkg, String className) {
+        if (className == null || className.isEmpty()) return false;
+        if (className.contains("CTSDummy")) return false;
+        if ("com.android.settings".equals(pkg)
+                && (className.contains("SoundSettings") || className.contains("$Sound"))) {
+            return false;
+        }
+        return true;
     }
 
     /** The first vendor settings entry from settings_fallback_components that is installed, or null

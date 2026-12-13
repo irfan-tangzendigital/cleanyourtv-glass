@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -95,6 +96,20 @@ public class AlfieScreenshotTest {
         assertEquals("Netflix", String.valueOf(dock0.getText()));
         assertTrue("dock label has no height", dock0.getHeight() > 0);
         assertEquals(View.VISIBLE, dock0.getVisibility());
+        assertEquals(Gravity.CENTER_HORIZONTAL,
+                dock0.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK);
+        assertEquals(View.GONE, dock.getChildAt(2).findViewById(R.id.alfieDockLabel).getVisibility());
+        assertEquals(View.GONE, dock.getChildAt(3).findViewById(R.id.alfieDockLabel).getVisibility());
+        assertEquals(View.GONE, dock.getChildAt(4).findViewById(R.id.alfieDockLabel).getVisibility());
+        assertEquals(View.VISIBLE, dock.getChildAt(1).findViewById(R.id.alfieDockLabel).getVisibility());
+        assertEquals(View.VISIBLE, dock.getChildAt(5).findViewById(R.id.alfieDockLabel).getVisibility());
+        assertEquals(View.VISIBLE, dock.getChildAt(6).findViewById(R.id.alfieDockLabel).getVisibility());
+        assertTrue(AlfieIcons.hideDockLabel("com.disney.disneyplus"));
+        assertTrue(AlfieIcons.hideDockLabel("com.wbd.stream"));
+        assertTrue(AlfieIcons.hideDockLabel("com.amazon.amazonvideo.livingroom"));
+        assertFalse(AlfieIcons.hideDockLabel("com.netflix.ninja"));
+        assertFalse(AlfieIcons.hideDockLabel("com.google.android.youtube.tv"));
+        assertFalse(AlfieIcons.hideDockLabel(AlfieHome.APPS_KEY));
         View continueRow = a.findViewById(R.id.alfieContinue);
         assertEquals(View.VISIBLE, continueRow.getVisibility());
         ViewGroup continueTrack = (ViewGroup) a.findViewById(R.id.alfieContinueTrack);
@@ -141,7 +156,7 @@ public class AlfieScreenshotTest {
         assertNotNull(dockIcon.getDrawable());
         assertFalse(dockIcon.getDrawable() instanceof android.graphics.drawable.GradientDrawable);
         float dp = a.getResources().getDisplayMetrics().density;
-        assertEquals(32f * dp, dockIcon.getHeight(), 1f);
+        assertEquals(AlfieHome.DOCK_ICON_DP * dp, dockIcon.getHeight(), 1f);
         assertEquals(R.drawable.ic_si_netflix, AlfieIcons.resFor("com.netflix.ninja"));
         assertNull(AlfieIcons.wordmark("com.disney.disneyplus"));
         assertNull(AlfieIcons.wordmark("com.amazon.amazonvideo.livingroom"));
@@ -153,6 +168,9 @@ public class AlfieScreenshotTest {
         assertFalse(hboIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
         android.widget.ImageView primeIcon = dock.getChildAt(4).findViewById(R.id.alfieDockIcon);
         assertFalse(primeIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+        assertEquals(AlfieHome.DOCK_WORDMARK_DP * dp, disneyIcon.getHeight(), 1f);
+        assertEquals(AlfieHome.DOCK_WORDMARK_DP * dp, hboIcon.getHeight(), 1f);
+        assertEquals(AlfieHome.DOCK_WORDMARK_DP * dp, primeIcon.getHeight(), 1f);
         assertWhiteGlyph(dock.getChildAt(0).findViewById(R.id.alfieDockIcon));
         assertWhiteGlyph(disneyIcon);
         assertWhiteGlyph(hboIcon);
@@ -160,8 +178,10 @@ public class AlfieScreenshotTest {
         assertWhiteGlyph(dock.getChildAt(1).findViewById(R.id.alfieDockIcon));
         assertWhiteGlyph(dock.getChildAt(5).findViewById(R.id.alfieDockIcon));
         assertEquals(View.VISIBLE, npBlock.findViewById(R.id.npControls).getVisibility());
-        assertDarkGlyphOnWhite(npBlock.findViewById(R.id.npPlay));
+        assertWhiteGlyphOnGreyDisc(npBlock.findViewById(R.id.npPlay));
         assertNotNull(a.findViewById(R.id.btnSettings));
+        assertTrue(npBlock.requestFocus());
+        capture(root, "alfie-np-focus.png");
         c.destroy();
     }
 
@@ -589,25 +609,30 @@ public class AlfieScreenshotTest {
         assertTrue("dock glyph missing white pixels", white > 8);
     }
 
-    private static void assertDarkGlyphOnWhite(View play) {
+    private static void assertWhiteGlyphOnGreyDisc(View play) {
         assertNotNull(play);
         int w = Math.max(1, play.getWidth());
         int h = Math.max(1, play.getHeight());
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         play.draw(c);
+        boolean grey = false;
         boolean white = false;
-        boolean dark = false;
+        boolean solidWhiteDisc = true;
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 int p = bmp.getPixel(x, y);
+                int a = Color.alpha(p);
+                if (a < 80) continue;
                 int sum = Color.red(p) + Color.green(p) + Color.blue(p);
-                if (Color.alpha(p) > 80 && sum > 600) white = true;
-                if (Color.alpha(p) > 80 && sum < 120) dark = true;
+                if (sum > 200 && sum < 420) grey = true;
+                if (sum > 600) white = true;
+                if (sum < 600) solidWhiteDisc = false;
             }
         }
-        assertTrue("play button missing white disc", white);
-        assertTrue("play button missing dark glyph", dark);
+        assertTrue("play button missing grey disc", grey);
+        assertTrue("play button missing white glyph", white);
+        assertFalse("play disc must not be solid white", solidWhiteDisc);
     }
 
     private static void stamp(View root, int id, String text) {
@@ -625,6 +650,15 @@ public class AlfieScreenshotTest {
         shadowOf(root.getContext().getMainLooper()).idle();
         capture(root, name);
         scene.placeAlfieClock();
+    }
+
+    /** Distance from the lower glyph's baseline to the upper glyph's cap of {@code below}. */
+    private static int visualGap(TextView above, TextView below, float belowCap) {
+        android.graphics.Paint.FontMetricsInt afm = above.getPaint().getFontMetricsInt();
+        android.graphics.Paint.FontMetricsInt bfm = below.getPaint().getFontMetricsInt();
+        int aboveBaseline = above.getTop() - afm.ascent;
+        int belowTop = below.getTop() - bfm.ascent - Math.round(below.getTextSize() * belowCap);
+        return belowTop - aboveBaseline;
     }
 
     /** Time+date, divider and cards share a vertical centre near the middle of 1080p. */
@@ -647,8 +681,18 @@ public class AlfieScreenshotTest {
         float timeMid = content.getY() + time.getTop() + time.getHeight() / 2f;
         float cardsMid = content.getY() + cards.getTop() + cards.getHeight() / 2f;
         assertTrue("time vs cards " + timeMid + " / " + cardsMid, Math.abs(timeMid - cardsMid) < 36);
-        int dateGap = date.getTop() - (minute.getTop() + minute.getHeight());
-        assertTrue("date gap " + dateGap, dateGap < 20 && dateGap > -48);
+        View hour = a.findViewById(R.id.dreamClockHour);
+        int dateGap = visualGap((TextView) minute, (TextView) date, 0.80f);
+        assertTrue("date gap " + dateGap, dateGap >= 14 && dateGap <= 28);
+        int digitGap = visualGap((TextView) hour, (TextView) minute, 0.72f);
+        assertTrue("digit gap " + digitGap, digitGap >= 8 && digitGap <= 20);
+        float hx = hour.getLeft() + hour.getWidth() / 2f;
+        float mx = minute.getLeft() + minute.getWidth() / 2f;
+        float dx = date.getLeft() + date.getWidth() / 2f;
+        assertTrue("hour vs date x " + hx + "/" + dx, Math.abs(hx - dx) < 8);
+        assertTrue("minute vs date x " + mx + "/" + dx, Math.abs(mx - dx) < 8);
+        assertEquals(Gravity.CENTER_HORIZONTAL,
+                ((TextView) hour).getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK);
         int colH = Math.max(time.getHeight(), cards.getHeight());
         assertTrue("divider " + divider.getHeight() + " vs " + colH,
                 divider.getHeight() >= colH - 12);

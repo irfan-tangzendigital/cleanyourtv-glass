@@ -169,6 +169,10 @@ public class AlfiePinsTest {
         assertEquals(R.drawable.ic_si_plex, AlfieIcons.resFor("com.plexapp.android"));
         assertEquals(R.drawable.ic_si_twitch, AlfieIcons.resFor("tv.twitch.android.app"));
         assertNull(AlfieIcons.wordmark("com.disney.disneyplus"));
+        assertTrue(AlfieIcons.hideDockLabel("com.disney.disneyplus"));
+        assertTrue(AlfieIcons.hideDockLabel("com.amazon.amazonvideo.livingroom"));
+        assertTrue(AlfieIcons.hideDockLabel("com.wbd.stream"));
+        assertFalse(AlfieIcons.hideDockLabel("com.netflix.ninja"));
         assertNull(AlfieIcons.wordmark("com.amazon.amazonvideo.livingroom"));
         assertNull(AlfieIcons.wordmark("com.wbd.stream"));
         assertNull(AlfieIcons.wordmark("com.viu.tv"));

@@ -330,8 +330,8 @@ public final class ControlCenterActivity extends Activity {
         airconTile = new Tile(findViewById(R.id.tileAircon), getString(R.string.cc_aircon));
         wifiTile.view.setOnClickListener(v -> toggleWifi());
         wifiTile.view.setOnLongClickListener(v -> open(SystemSettings.intent(this, Settings.ACTION_WIFI_SETTINGS)));
-        audioTile.view.setOnClickListener(v -> showAudioPage(true));
-        audioTile.view.setOnLongClickListener(v -> open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        audioTile.view.setOnClickListener(v -> open(SystemSettings.soundIntent(this)));
+        audioTile.view.setOnLongClickListener(v -> open(SystemSettings.soundIntent(this)));
         wallpaperTile.view.setOnClickListener(v -> sendBroadcast(
                 new Intent(MainActivity.ACTION_NEXT_WALLPAPER).setPackage(getPackageName())));
         screensaverTile.view.setOnClickListener(v -> {
@@ -348,7 +348,7 @@ public final class ControlCenterActivity extends Activity {
 
         circleSearch(R.id.btnSearch);
         circle(R.id.btnAccessibility, SystemSettings.intent(this, Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        circle(R.id.btnDisplay, SystemSettings.intent(this, Settings.ACTION_SOUND_SETTINGS));
+        circle(R.id.btnDisplay, SystemSettings.soundIntent(this));
         circle(R.id.btnSettings, SystemSettings.intent(this, Settings.ACTION_SETTINGS));
         status = findViewById(R.id.status);
         status.setBackground(glass(11));   // its own small capsule: it can land on a bright dock tile

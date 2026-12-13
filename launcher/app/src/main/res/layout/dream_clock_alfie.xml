@@ -28,14 +28,15 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:gravity="left"
+            android:gravity="center_horizontal"
             android:clipChildren="false"
             android:clipToPadding="false">
 
             <TextClock
                 android:id="@+id/dreamClockHour"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
                 android:format12Hour="h"
                 android:format24Hour="HH"
                 android:textColor="#CCFFFFFF"
@@ -46,8 +47,10 @@
 
             <TextClock
                 android:id="@+id/dreamClockMinute"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:layout_marginTop="8dp"
                 android:format12Hour="mm"
                 android:format24Hour="mm"
                 android:textColor="#CCFFFFFF"
@@ -69,7 +72,9 @@
                 android:id="@+id/dreamDate"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="0dp"
+                android:layout_gravity="center_horizontal"
+                android:gravity="center_horizontal"
+                android:layout_marginTop="20dp"
                 android:format12Hour="@string/date_format_alfie"
                 android:format24Hour="@string/date_format_alfie"
                 android:textColor="#99FFFFFF"
