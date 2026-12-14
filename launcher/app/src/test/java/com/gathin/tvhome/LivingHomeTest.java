@@ -160,14 +160,14 @@ public class LivingHomeTest {
         assertTrue("6 rail buttons must fit the screen",
                 rail.getHeight() <= h || rail.getMeasuredHeight() <= h);
         View content = a.findViewById(R.id.homeContent);
-        assertEquals(Math.round(FanHome.CONTENT_BOTTOM_DP * dm.density), content.getPaddingBottom());
+        assertEquals(Math.round(FanHome.LIVING_CONTENT_BOTTOM_DP * dm.density), content.getPaddingBottom());
         TextView apps = a.findViewById(R.id.fanAppsTitle);
         assertEquals("Apps", String.valueOf(apps.getText()));
         java.util.List<WatchNext.Item> items = new java.util.ArrayList<>();
-        items.add(new WatchNext.Item("Show", "S1 E1", "https://cdn/show.jpg", null,
-                "com.gathin.tvhome", 10, 100, false));
-        items.add(new WatchNext.Item("Film", " ", "https://cdn/film.jpg", null,
-                "com.gathin.tvhome", 10, 100, false));
+        items.add(new WatchNext.Item("Show", "S1 E1", "https://cdn/show.jpg", null, null,
+                "com.netflix.ninja", 10, 100, false, WatchNext.TYPE_CONTINUE, WatchNext.SRC_WATCH_NEXT));
+        items.add(new WatchNext.Item("Film", " ", "https://cdn/film.jpg", null, null,
+                "com.netflix.ninja", 10, 100, false, WatchNext.TYPE_CONTINUE, WatchNext.SRC_WATCH_NEXT));
         ViewGroup continueRow = a.findViewById(R.id.alfieContinue);
         AlfieHome.bindContinue(continueRow, a, items);
         layout(root, w, h);
@@ -192,6 +192,14 @@ public class LivingHomeTest {
         if (dock.getChildCount() > 0) {
             assertEquals(Math.round(FanHome.LIVING_DOCK_TILE_W_DP * dm.density),
                     dock.getChildAt(0).getLayoutParams().width);
+        }
+        int rowMax = Math.round(FanHome.LIVING_ROWS_MAX_W_DP * dm.density);
+        assertTrue("living CW must stop before the right-hand cats",
+                continueRow.getLayoutParams().width <= rowMax);
+        View dockScroll = a.findViewById(R.id.alfieDockScroll);
+        if (dockScroll != null && dockScroll.getLayoutParams() != null) {
+            assertTrue("living dock must stop before the right-hand cats",
+                    dockScroll.getLayoutParams().width <= rowMax);
         }
         java.util.List<WatchNext.Item> launches = new java.util.ArrayList<>();
         launches.add(new WatchNext.Item("LinkedIn", "", null, null, "com.linkedin.android.tv", 0, 0, true));

@@ -2020,7 +2020,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             int start = Math.round(FanHome.CONTENT_START_DP * dp);
             int end = Math.round(FanHome.CONTENT_END_DP * dp);
             int top = Math.round(FanHome.CONTENT_TOP_DP * dp);
-            int bottom = Math.round(FanHome.CONTENT_BOTTOM_DP * dp);
+            int bottom = Math.round((GlassProfile.isLiving(this)
+                    ? FanHome.LIVING_CONTENT_BOTTOM_DP : FanHome.CONTENT_BOTTOM_DP) * dp);
             if (content.getPaddingStart() != start || content.getPaddingEnd() != end
                     || content.getPaddingTop() != top || content.getPaddingBottom() != bottom) {
                 content.setPaddingRelative(start, top, end, bottom);

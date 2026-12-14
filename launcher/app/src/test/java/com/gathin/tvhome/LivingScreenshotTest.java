@@ -29,6 +29,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -80,16 +81,28 @@ public class LivingScreenshotTest {
     @Test
     @Config(qualifiers = "w960dp-h540dp-xhdpi")
     public void livingHome960() throws Exception {
-        captureLivingHome("living-home.png");
+        captureLivingHome("living-home.png", true);
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    public void livingHome960ContinueHidden() throws Exception {
+        captureLivingHome("living-home-empty.png", false);
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    public void livingClock960() throws Exception {
+        captureLivingClock("living-clock.png");
     }
 
     @Test
     @Config(qualifiers = "w1280dp-h720dp-hdpi")
     public void livingHome1280() throws Exception {
-        captureLivingHome("living-home-720.png");
+        captureLivingHome("living-home-720.png", true);
     }
 
-    private static void captureLivingHome(String name) throws Exception {
+    private static void captureLivingHome(String name, boolean continueRow) throws Exception {
         writeWeather();
         Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.LIVING);
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
@@ -97,8 +110,11 @@ public class LivingScreenshotTest {
         View root = a.findViewById(R.id.root);
         stamp(root, R.id.clock, "01:08");
         stamp(root, R.id.date, "Thu, 10 Dec 2026");
-        fill(root, a);
-        if (a.jarvis != null) a.jarvis.showStill();
+        fill(root, a, continueRow);
+        if (a.jarvis != null) {
+            a.jarvis.showStill();
+            a.jarvis.applyLivingCrop();
+        }
         assertTrue(GlassProfile.isLiving(a));
         assertFalse(GlassProfile.isFan(a));
         assertNotNull(a.jarvis);
@@ -113,14 +129,78 @@ public class LivingScreenshotTest {
         c.destroy();
     }
 
-    private static void fill(View root, Activity a) {
+    private static void fill(View root, Activity a, boolean continueRow) {
         AlfieHome.bindWeather(root.findViewById(R.id.alfieWeather), a,
                 Weather.parse(WX, System.currentTimeMillis()).withAqi(42));
         View np = root.findViewById(R.id.npBlockAlfie);
         AlfieHome.bindNowPlaying(np, "Play Date", "Melanie Martinez", art(), 138_000, 239_000);
         FanHome.tintSeeker(np);
         AlfieHome.bindDock((ViewGroup) root.findViewById(R.id.alfieDock), a, false);
-        AlfieHome.bindContinue((ViewGroup) root.findViewById(R.id.alfieContinue), a, watchNextItems());
+        ViewGroup cw = (ViewGroup) root.findViewById(R.id.alfieContinue);
+        if (continueRow) AlfieHome.bindContinue(cw, a, watchNextItems());
+        else AlfieHome.bindContinue(cw, a, new ArrayList<>());
+        FanHome.clipLivingRows(root, a.getResources().getDisplayMetrics().density);
+    }
+
+    private static void captureLivingClock(String name) throws Exception {
+        writeWeather();
+        android.content.Context seed = org.robolectric.RuntimeEnvironment.getApplication();
+        GlassProfile.set(seed, GlassProfile.LIVING);
+        ActivityController<ClockActivity> c = Robolectric.buildActivity(ClockActivity.class);
+        ClockActivity a = c.create().start().resume().get();
+        View root = a.findViewById(android.R.id.content);
+        View content = a.findViewById(R.id.dreamContent);
+        if (content != null) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+        }
+        ClockScene scene = a.scene();
+        assertNotNull(scene);
+        Weather.Snapshot snap = Weather.parse(WX, System.currentTimeMillis()).withAqi(42);
+        scene.bindWeather(snap);
+        stamp(root, R.id.dreamClock, "19:32");
+        stamp(root, R.id.dreamDate, "Thu, 10 Dec 2026");
+        if (scene.jarvis() != null) {
+            scene.jarvis().showStill();
+            scene.jarvis().applyLivingCrop();
+        }
+        assertNotNull(root.findViewById(R.id.dreamLiving));
+        assertNull(root.findViewById(R.id.dreamAlfie));
+        assertEquals(View.GONE, root.findViewById(R.id.dreamHours).getVisibility());
+        DisplayMetrics dm = root.getResources().getDisplayMetrics();
+        layout(root, dm.widthPixels, dm.heightPixels);
+        scene.bindNowPlaying("Play Date", "Melanie Martinez", art(), 138_000, 239_000);
+        captureClock(root, name);
+        c.destroy();
+        GlassProfile.set(seed, GlassProfile.DEFAULT);
+    }
+
+    private static void captureClock(View root, String name) throws Exception {
+        DisplayMetrics dm = root.getResources().getDisplayMetrics();
+        int w = dm.widthPixels;
+        int h = dm.heightPixels;
+        View content = root.findViewById(R.id.dreamContent);
+        if (content != null) {
+            content.animate().cancel();
+            content.setAlpha(1f);
+        }
+        root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, w, h);
+        root.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+        root.draw(canvas);
+        File dir = new File("/opt/cursor/artifacts");
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            dir = new File("build/reports/alfie");
+            dir.mkdirs();
+        }
+        File out = new File(dir, name);
+        FileOutputStream os = new FileOutputStream(out);
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, os);
+        os.close();
+        assertTrue(name + " empty", out.length() > 0);
     }
 
     private static List<WatchNext.Item> watchNextItems() {
@@ -134,8 +214,8 @@ public class LivingScreenshotTest {
     }
 
     private static WatchNext.Item item(String title, String episode, int color, long pos, long dur) {
-        return new WatchNext.Item(title, episode, posterFile(title, color), null,
-                "com.gathin.tvhome", pos, dur, false);
+        return new WatchNext.Item(title, episode, posterFile(title, color), null, null,
+                "com.netflix.ninja", pos, dur, false, WatchNext.TYPE_CONTINUE, WatchNext.SRC_WATCH_NEXT);
     }
 
     private static String posterFile(String name, int color) {

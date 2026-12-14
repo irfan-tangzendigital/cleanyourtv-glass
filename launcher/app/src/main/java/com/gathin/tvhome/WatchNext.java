@@ -13,6 +13,7 @@ import android.util.Log;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -25,6 +26,14 @@ final class WatchNext {
 
     static final int WATCH_NEXT = 1, RECENT = 2, INSTALLED = 3, EMPTY = 0;
     static final String TAG = "GlassCW";
+    /** {@link TvContract.WatchNextPrograms} type column. */
+    static final int TYPE_CONTINUE = 0, TYPE_NEXT = 1, TYPE_NEW = 2, TYPE_WATCHLIST = 3,
+            TYPE_UNKNOWN = -1;
+    static final String SRC_WATCH_NEXT = "watch_next";
+    static final String SRC_PREVIEW = "preview";
+    static final String SRC_RECENT = "recent";
+    static final String SRC_INSTALLED = "installed";
+    static final Uri PREVIEW_URI = Uri.parse("content://android.media.tv/preview_program");
 
     static final String PERMISSION_EPG = "com.android.providers.tv.permission.READ_EPG_DATA";
     static final String PERMISSION_WATCHED = "com.android.providers.tv.permission.ACCESS_WATCHED_PROGRAMS";
@@ -32,6 +41,8 @@ final class WatchNext {
 
     /** Last GlassCW line, for tests. */
     static String lastLog = "";
+    /** Per-candidate GlassCW lines from the last living scan (tests + logcat). */
+    static String lastCandidates = "";
 
     static final class Item {
         final String title;
@@ -43,6 +54,8 @@ final class WatchNext {
         final long positionMs;
         final long durationMs;
         final boolean recentApp;
+        final int watchNextType;
+        final String source;
 
         Item(String title, String episode, String posterUri, String intentUri, String pkg,
              long positionMs, long durationMs, boolean recentApp) {
@@ -51,6 +64,13 @@ final class WatchNext {
 
         Item(String title, String episode, String posterUri, String thumbnailUri, String intentUri,
              String pkg, long positionMs, long durationMs, boolean recentApp) {
+            this(title, episode, posterUri, thumbnailUri, intentUri, pkg, positionMs, durationMs,
+                    recentApp, TYPE_UNKNOWN, recentApp ? SRC_RECENT : SRC_WATCH_NEXT);
+        }
+
+        Item(String title, String episode, String posterUri, String thumbnailUri, String intentUri,
+             String pkg, long positionMs, long durationMs, boolean recentApp, int watchNextType,
+             String source) {
             this.title = title == null ? "" : title;
             this.episode = episode == null ? "" : episode;
             this.posterUri = posterUri;
@@ -60,6 +80,9 @@ final class WatchNext {
             this.positionMs = positionMs;
             this.durationMs = durationMs;
             this.recentApp = recentApp;
+            this.watchNextType = watchNextType;
+            this.source = source == null || source.isEmpty()
+                    ? (recentApp ? SRC_RECENT : SRC_WATCH_NEXT) : source;
         }
 
         float progress() {
@@ -103,12 +126,89 @@ final class WatchNext {
 
     /**
      * Real Watch Next / play-next rows only: a title plus poster or thumbnail,
-     * never a LastOpened / installed app-launch tile.
+     * never a LastOpened / installed app-launch tile. Alfie/fan still use this.
      */
     static boolean isContinueMedia(Item item) {
         if (item == null || item.recentApp) return false;
         if (item.title == null || item.title.trim().isEmpty()) return false;
         return usable(item.posterUri) || usable(item.thumbnailUri);
+    }
+
+    /**
+     * Living Continue Watching: {@code WatchNextPrograms} only, type CONTINUE or NEXT,
+     * a known video app, and CONTINUE must have {@code 0 < position < duration}.
+     * Preview programs, recents, NEW/WATCHLIST and non-video packages are out.
+     */
+    static boolean isLivingContinue(Item item) {
+        return livingDropReason(item) == null;
+    }
+
+    /** {@code null} when the row should be kept. */
+    static String livingDropReason(Item item) {
+        if (item == null) return "null";
+        if (item.recentApp || SRC_RECENT.equals(item.source)) return "recent";
+        if (SRC_INSTALLED.equals(item.source)) return "installed";
+        if (SRC_PREVIEW.equals(item.source)) return "preview";
+        if (!SRC_WATCH_NEXT.equals(item.source)) return "not-watch-next";
+        if (item.title == null || item.title.trim().isEmpty()) return "no-title";
+        if (item.pkg == null || item.pkg.trim().isEmpty()) return "no-pkg";
+        if (!isVideoApp(item.pkg)) return "not-video";
+        if (item.watchNextType == TYPE_NEW) return "type-new";
+        if (item.watchNextType == TYPE_WATCHLIST) return "type-watchlist";
+        if (item.watchNextType == TYPE_UNKNOWN) return "type-unknown";
+        if (item.watchNextType != TYPE_CONTINUE && item.watchNextType != TYPE_NEXT) {
+            return "type-" + item.watchNextType;
+        }
+        if (item.watchNextType == TYPE_CONTINUE) {
+            if (item.durationMs <= 0) return "continue-no-duration";
+            if (item.positionMs <= 0) return "continue-no-position";
+            if (item.positionMs >= item.durationMs) return "continue-complete";
+        }
+        return null;
+    }
+
+    static boolean isVideoApp(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        String p = pkg.toLowerCase(Locale.ROOT);
+        if (p.contains("linkedin") || p.contains("roblox")) return false;
+        if (p.contains("youtubemusic") || p.contains("youtube.tvmusic")
+                || p.contains("youtube.music")) {
+            return false;
+        }
+        if (p.equals("com.android.vending")) return false;
+        for (String[] slot : GlassProfile.DOCK_SLOTS) {
+            if (slot == null) continue;
+            for (String known : slot) {
+                if (known != null && p.equals(known.toLowerCase(Locale.ROOT))
+                        && !known.contains("vending")) {
+                    return true;
+                }
+            }
+        }
+        return p.contains("netflix")
+                || p.contains("youtube.tv") || p.contains("youtube.tvunplugged")
+                || p.contains("apps.youtube.kids")
+                || p.contains("disneyplus") || p.contains("disney.disney")
+                || p.contains("hotstar") || p.contains("starplus")
+                || p.contains("hbomax") || p.contains("hbo.hbo") || p.contains("wbd.stream")
+                || p.contains("wbd.beam") || p.contains("wbd.hbo") || p.contains("warnerbros.hbo")
+                || p.contains("amazonvideo") || p.contains("avod")
+                || p.contains("bilibili") || p.contains("danmaku")
+                || p.contains("plex") || p.contains("jellyfin") || p.contains("emby")
+                || p.contains("crunchyroll") || p.contains("paramount")
+                || p.contains("twitch") || p.contains("viu.") || p.contains("vuclip.viu")
+                || p.contains("mewatch") || p.contains("appletv") || p.contains("android.tvapp")
+                || p.contains("tubi") || p.contains("stremio") || p.contains("vimeo")
+                || p.contains("kodi") || p.contains("niconico") || p.contains("dailymotion")
+                || p.contains("vlc") || p.contains("googletv") || p.contains("tiktok");
+    }
+
+    static String typeName(int type) {
+        if (type == TYPE_CONTINUE) return "CONTINUE";
+        if (type == TYPE_NEXT) return "NEXT";
+        if (type == TYPE_NEW) return "NEW";
+        if (type == TYPE_WATCHLIST) return "WATCHLIST";
+        return "unknown";
     }
 
     static List<Item> mediaItems(List<Item> items) {
@@ -120,17 +220,70 @@ final class WatchNext {
         return out;
     }
 
-    /** Living: Watch Next programs with art only. Empty when none qualify. */
+    static List<Item> livingItems(List<Item> items) {
+        return livingItems(items, Integer.MAX_VALUE);
+    }
+
+    static List<Item> livingItems(List<Item> items, int max) {
+        List<Item> out = new ArrayList<>();
+        if (items == null) return out;
+        int cap = max <= 0 ? Integer.MAX_VALUE : max;
+        for (Item i : items) {
+            String reason = livingDropReason(i);
+            boolean keep = reason == null && out.size() < cap;
+            if (reason == null && out.size() >= cap) reason = "over-max";
+            logCandidate(i, keep, keep ? (i.watchNextType == TYPE_NEXT ? "next" : "continue")
+                    : reason);
+            if (keep) out.add(i);
+        }
+        return out;
+    }
+
+    static void logCandidate(Item item, boolean keep, String reason) {
+        if (item == null) return;
+        String line = "cand title=" + item.title
+                + " pkg=" + (item.pkg == null ? "" : item.pkg)
+                + " src=" + item.source
+                + " type=" + typeName(item.watchNextType)
+                + " pos=" + item.positionMs
+                + " dur=" + item.durationMs
+                + " keep=" + (keep ? 1 : 0)
+                + " reason=" + reason;
+        lastCandidates = lastCandidates.isEmpty() ? line : lastCandidates + "\n" + line;
+        try {
+            Log.i(TAG, line);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /**
+     * Living: Watch Next CONTINUE/NEXT from a video app only. Never preview, recents
+     * or installed. Empty when none qualify — the row hides.
+     */
     static List<Item> loadMedia(Context ctx, int max) {
-        Query q = queryPrograms(ctx, max);
-        List<Item> out = mediaItems(q.items);
+        lastCandidates = "";
+        Query q = queryPrograms(ctx, Math.max(max, 40));
+        List<Item> out = livingItems(q.items, max);
+        logDroppedNeighbors(ctx, max);
         lastLog = "source=" + (out.isEmpty() ? "EMPTY" : "WATCH_NEXT")
-                + " n=" + out.size() + " watchNext=" + q.status + " mediaOnly=1";
+                + " n=" + out.size() + " watchNext=" + q.status
+                + " uri=" + TvContract.WatchNextPrograms.CONTENT_URI
+                + " mediaOnly=1 livingStrict=1";
         try {
             Log.i(TAG, lastLog);
         } catch (RuntimeException ignored) {
         }
         return out;
+    }
+
+    /** Preview programs and LastOpened: log only, never shown on living. */
+    static void logDroppedNeighbors(Context ctx, int max) {
+        for (Item i : queryPreview(ctx, max)) {
+            logCandidate(i, false, "preview");
+        }
+        for (Item i : recentItems(ctx, max)) {
+            logCandidate(i, false, "recent");
+        }
     }
 
     static List<Item> load(Context ctx, int max) {
@@ -188,11 +341,14 @@ final class WatchNext {
             int colDur = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS);
             int colTitle = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_TITLE);
             int colEp = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_EPISODE_TITLE);
+            int colType = c.getColumnIndex(TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE);
             while (c.moveToNext() && q.items.size() < max) {
                 String title = str(c, colTitle);
                 if (title.isEmpty()) continue;
+                int type = typeCol(c, colType);
                 q.items.add(new Item(title, str(c, colEp), str(c, colPoster), str(c, colThumb),
-                        str(c, colIntent), str(c, colPkg), lng(c, colPos), lng(c, colDur), false));
+                        str(c, colIntent), str(c, colPkg), lng(c, colPos), lng(c, colDur), false,
+                        type, SRC_WATCH_NEXT));
             }
             q.status = "count=" + q.items.size();
         } catch (SecurityException e) {
@@ -223,7 +379,7 @@ final class WatchNext {
         if (ctx == null || max <= 0) return out;
         for (String pkg : launchablePackages(ctx)) {
             if (pkg.equals(ctx.getPackageName())) continue;
-            out.add(appItem(ctx, pkg, true));
+            out.add(appItem(ctx, pkg, true, SRC_INSTALLED));
             if (out.size() >= max) break;
         }
         return out;
@@ -252,6 +408,10 @@ final class WatchNext {
     }
 
     private static Item appItem(Context ctx, String pkg, boolean recentApp) {
+        return appItem(ctx, pkg, recentApp, recentApp ? SRC_RECENT : SRC_INSTALLED);
+    }
+
+    private static Item appItem(Context ctx, String pkg, boolean recentApp, String source) {
         String label = pkg;
         try {
             CharSequence name = ctx.getPackageManager().getApplicationLabel(
@@ -259,7 +419,7 @@ final class WatchNext {
             if (name != null && name.length() > 0) label = name.toString();
         } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
         }
-        return new Item(label, "", null, null, pkg, 0, 0, recentApp);
+        return new Item(label, "", null, null, null, pkg, 0, 0, recentApp, TYPE_UNKNOWN, source);
     }
 
     /**
@@ -356,6 +516,12 @@ final class WatchNext {
     }
 
     static Cursor queryWatchNext(Context ctx, boolean withThumb) {
+        Cursor c = queryWatchNext(ctx, withThumb, true);
+        if (c == null) c = queryWatchNext(ctx, withThumb, false);
+        return c;
+    }
+
+    static Cursor queryWatchNext(Context ctx, boolean withThumb, boolean withType) {
         if (ctx == null) return null;
         try {
             ArrayList<String> cols = new ArrayList<>();
@@ -367,6 +533,7 @@ final class WatchNext {
             cols.add(TvContract.WatchNextPrograms.COLUMN_PACKAGE_NAME);
             cols.add(TvContract.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS);
             cols.add(TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS);
+            if (withType) cols.add(TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE);
             return ctx.getContentResolver().query(
                     TvContract.WatchNextPrograms.CONTENT_URI,
                     cols.toArray(new String[0]),
@@ -374,6 +541,46 @@ final class WatchNext {
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /** Preview-channel programs: living never shows these; scanned only for GlassCW logs. */
+    static List<Item> queryPreview(Context ctx, int max) {
+        List<Item> out = new ArrayList<>();
+        if (ctx == null || max <= 0) return out;
+        Cursor c = null;
+        try {
+            c = ctx.getContentResolver().query(PREVIEW_URI,
+                    new String[]{
+                            TvContract.PreviewPrograms.COLUMN_TITLE,
+                            TvContract.PreviewPrograms.COLUMN_POSTER_ART_URI,
+                            TvContract.PreviewPrograms.COLUMN_THUMBNAIL_URI,
+                            TvContract.PreviewPrograms.COLUMN_INTENT_URI,
+                            TvContract.PreviewPrograms.COLUMN_PACKAGE_NAME
+                    },
+                    null, null, null);
+            if (c == null) return out;
+            int colTitle = c.getColumnIndex(TvContract.PreviewPrograms.COLUMN_TITLE);
+            int colPoster = c.getColumnIndex(TvContract.PreviewPrograms.COLUMN_POSTER_ART_URI);
+            int colThumb = c.getColumnIndex(TvContract.PreviewPrograms.COLUMN_THUMBNAIL_URI);
+            int colIntent = c.getColumnIndex(TvContract.PreviewPrograms.COLUMN_INTENT_URI);
+            int colPkg = c.getColumnIndex(TvContract.PreviewPrograms.COLUMN_PACKAGE_NAME);
+            while (c.moveToNext() && out.size() < max) {
+                String title = str(c, colTitle);
+                if (title.isEmpty()) continue;
+                out.add(new Item(title, "", str(c, colPoster), str(c, colThumb),
+                        str(c, colIntent), str(c, colPkg), 0, 0, false,
+                        TYPE_UNKNOWN, SRC_PREVIEW));
+            }
+        } catch (RuntimeException ignored) {
+        } finally {
+            if (c != null) {
+                try {
+                    c.close();
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+        return out;
     }
 
     /** Prefer {@code poster_art_uri}, else {@code thumbnail_uri}. */
@@ -426,6 +633,15 @@ final class WatchNext {
             return c.getLong(i);
         } catch (RuntimeException e) {
             return 0L;
+        }
+    }
+
+    private static int typeCol(Cursor c, int i) {
+        try {
+            if (i < 0 || c.isNull(i)) return TYPE_UNKNOWN;
+            return (int) c.getLong(i);
+        } catch (RuntimeException e) {
+            return TYPE_UNKNOWN;
         }
     }
 }

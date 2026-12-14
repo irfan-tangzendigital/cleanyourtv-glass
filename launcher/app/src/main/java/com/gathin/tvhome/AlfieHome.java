@@ -1332,10 +1332,7 @@ final class AlfieHome {
     }
 
     static void bindContinue(ViewGroup row, Context ctx) {
-        boolean living = GlassProfile.isLiving(ctx);
-        bindContinue(row, ctx, living
-                ? WatchNext.loadMedia(ctx, CONTINUE_MAX)
-                : WatchNext.load(ctx, CONTINUE_MAX));
+        bindContinue(row, ctx, null);
     }
 
     static void bindContinue(ViewGroup row, Context ctx, java.util.List<WatchNext.Item> items) {
@@ -1351,8 +1348,9 @@ final class AlfieHome {
             boolean living = GlassProfile.isLiving(ctx);
             java.util.List<WatchNext.Item> list = items;
             if (living) {
+                // loadMedia once so GlassCW keeps preview/recents drop lines.
                 if (list == null) list = WatchNext.loadMedia(ctx, CONTINUE_MAX);
-                else list = WatchNext.mediaItems(list);
+                else list = WatchNext.livingItems(list, CONTINUE_MAX);
             } else if (list == null || list.isEmpty()) {
                 list = WatchNext.load(ctx, CONTINUE_MAX);
             }
@@ -1405,7 +1403,7 @@ final class AlfieHome {
             row.setVisibility(View.VISIBLE);
             if (GlassProfile.isLiving(ctx)) FanHome.compactContinue(row, dp);
         } catch (RuntimeException e) {
-            row.setVisibility(View.VISIBLE);
+            row.setVisibility(GlassProfile.isLiving(ctx) ? View.GONE : View.VISIBLE);
         }
     }
 

@@ -1,6 +1,7 @@
 package com.gathin.tvhome;
 
 import android.content.Context;
+import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceCallback;
@@ -230,12 +231,35 @@ final class JarvisBackdrop {
         root.addView(still, 0, lp);
         root.addView(video, 1, lp);
         root.addView(black, 2, lp);
+        if (assets.cutToLoop) {
+            View.OnLayoutChangeListener crop = (v, l, t, r, b, ol, ot, or, ob) -> applyLivingCrop();
+            video.addOnLayoutChangeListener(crop);
+            still.addOnLayoutChangeListener(crop);
+        }
         log("init profile=" + GlassProfile.get(ctx)
                 + " still=" + assets.still
                 + " startup=" + assets.startup
                 + " loop=" + assets.loop
                 + " cut=" + (assets.cutToLoop ? 1 : 0));
         showBlack();
+    }
+
+    /**
+     * Living cats: scale from the bottom so faces sit higher and the tile band
+     * covers cropped couch, not muzzles. Fan Jarvis is untransformed.
+     */
+    static final float LIVING_VIDEO_SCALE = 1.16f;
+
+    void applyLivingCrop() {
+        if (!assets.cutToLoop) return;
+        int w = video.getWidth();
+        int h = video.getHeight();
+        if (w <= 0 || h <= 0) return;
+        Matrix m = new Matrix();
+        m.setScale(LIVING_VIDEO_SCALE, LIVING_VIDEO_SCALE, w / 2f, h);
+        video.setTransform(m);
+        still.setScaleType(ImageView.ScaleType.MATRIX);
+        still.setImageMatrix(m);
     }
 
     /** Cold process: black + startup then loop. Warm: still + loop. Standby wake replays startup. */

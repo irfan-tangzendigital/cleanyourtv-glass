@@ -110,6 +110,7 @@ final class GlassProfile {
     }
 
     static int clockLayout(Context ctx) {
+        if (isLiving(ctx)) return R.layout.dream_clock_living;
         return hudHome(ctx) ? R.layout.dream_clock_alfie : R.layout.dream_clock;
     }
 

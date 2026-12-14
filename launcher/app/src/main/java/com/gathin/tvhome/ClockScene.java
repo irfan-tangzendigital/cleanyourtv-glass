@@ -94,6 +94,7 @@ final class ClockScene {
     /** Bumped by stop(): a decode started before it finds a different number and drops its result. Main thread only. */
     private int wallpaperGeneration;
     private final boolean alfie;
+    private final boolean living;
     private JarvisBackdrop jarvis;
 
     private final Runnable tick = new Runnable() {
@@ -109,6 +110,7 @@ final class ClockScene {
     ClockScene(View root) {
         paintDigits(root);
         alfie = root.findViewById(R.id.dreamAlfie) != null;
+        living = root.findViewById(R.id.dreamLiving) != null;
         content = root.findViewById(R.id.dreamContent);
         ambient = root.findViewById(R.id.dreamAmbient);
         weatherRow = root.findViewById(R.id.dreamWeather);
@@ -119,17 +121,24 @@ final class ClockScene {
         if (nowPlayingSlot instanceof ViewGroup) {
             try {
                 LayoutInflater.from(root.getContext())
-                        .inflate(alfie ? R.layout.clock_now_playing_alfie : R.layout.clock_now_playing,
+                        .inflate((alfie || living) ? R.layout.clock_now_playing_alfie
+                                        : R.layout.clock_now_playing,
                                 (ViewGroup) nowPlayingSlot, true);
                 View inner = ((ViewGroup) nowPlayingSlot).getChildAt(0);
                 strip = new NowPlayingStrip(inner, handler);
                 strip.hideControls();
                 strip.roundArt(12f * root.getResources().getDisplayMetrics().density);
                 WeatherCard.lockFocus(inner);
-                if (alfie) {
-                    AlfieHome.frost(inner);
-                    AlfieHome.bindNowPlayingIdle(inner);
-                    nowPlayingSlot.setVisibility(View.VISIBLE);
+                if (alfie || living) {
+                    if (living) FanHome.applyGlass(inner, false);
+                    else AlfieHome.frost(inner);
+                    if (living) {
+                        AlfieHome.bindNowPlayingIdle(inner);
+                        nowPlayingSlot.setVisibility(View.GONE);
+                    } else {
+                        AlfieHome.bindNowPlayingIdle(inner);
+                        nowPlayingSlot.setVisibility(View.VISIBLE);
+                    }
                 } else {
                     WeatherCard.frost(inner);
                     strip.hide();
@@ -149,7 +158,8 @@ final class ClockScene {
         try {
             if (weatherRow != null) {
                 WeatherCard.lockFocus(weatherRow);
-                if (alfie) AlfieHome.frost(weatherRow);
+                if (living) FanHome.applyGlass(weatherRow, false);
+                else if (alfie) AlfieHome.frost(weatherRow);
                 else WeatherCard.frost(weatherRow);
             }
             if (prayerRow != null) {
@@ -160,9 +170,9 @@ final class ClockScene {
         }
         glow = new GradientDrawable();
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        if (alfie) {
+        if (living || alfie) {
             wallpaperShown = true;
-            if (GlassProfile.fanHud(root.getContext())) {
+            if (living || GlassProfile.fanHud(root.getContext())) {
                 if (ambient != null) ambient.setVisibility(View.GONE);
                 ViewGroup host = content != null && content.getParent() instanceof ViewGroup
                         ? (ViewGroup) content.getParent() : null;
@@ -177,8 +187,10 @@ final class ClockScene {
             } else if (ambient instanceof AlfieBackdrop) {
                 ((AlfieBackdrop) ambient).setClockLeaves(true);
             }
-            AlfieHome.sizeColumn(root.findViewById(R.id.dreamCards),
-                    root.getResources().getDisplayMetrics());
+            if (alfie && !living) {
+                AlfieHome.sizeColumn(root.findViewById(R.id.dreamCards),
+                        root.getResources().getDisplayMetrics());
+            }
         } else {
             // Black until useHomeWallpaper attaches Home's picture. Never the pink glow (PALETTE[4]).
             ambient.setBackground(new ColorDrawable(0xFF000000));
@@ -220,11 +232,16 @@ final class ClockScene {
     /** Test and bind path: show the shared now-playing row. Hidden when title is empty. */
     void bindNowPlaying(String title, String artist, Bitmap art, long pos, long dur) {
         if (nowPlaying == null || nowPlayingSlot == null) return;
-        if (alfie) {
+        if (alfie || living) {
+            if (living && (title == null || title.isEmpty())) {
+                hideNowPlaying();
+                return;
+            }
             AlfieHome.bindNowPlaying(nowPlaying.root, title, artist, art, pos, dur);
             nowPlaying.hideControls();
             nowPlayingSlot.setVisibility(View.VISIBLE);
             nowPlaying.setMarqueeEnabled(live && title != null && !title.isEmpty());
+            if (living) compactLivingNowPlaying();
             if (content != null) content.post(this::placeClock);
             return;
         }
@@ -243,6 +260,11 @@ final class ClockScene {
     }
 
     void hideNowPlaying() {
+        if (living && nowPlayingSlot != null) {
+            nowPlayingSlot.setVisibility(View.GONE);
+            if (content != null) content.post(this::placeClock);
+            return;
+        }
         if (alfie && nowPlaying != null) {
             Context ctx = nowPlayingSlot == null ? null : nowPlayingSlot.getContext();
             if (ctx != null && !MediaSessions.listenerGranted(ctx)) {
@@ -270,8 +292,42 @@ final class ClockScene {
 
     /** After a test lays out the scene, match the now-playing width to the cards. */
     void layoutNowPlaying() {
-        if (alfie) placeAlfieClock();
+        if (living) placeLivingClock();
+        else if (alfie) placeAlfieClock();
         else sizeNowPlayingToCards();
+    }
+
+    /** Living lock: widgets stay pinned; a 4 dp burn-in nudge only. */
+    void placeLivingClock() {
+        if (content == null) return;
+        View parent = content.getParent() instanceof View ? (View) content.getParent() : null;
+        if (parent == null) return;
+        long t = System.currentTimeMillis() / 60_000L;
+        float dp = content.getResources().getDisplayMetrics().density;
+        float n = 4f * dp;
+        content.setX(((t & 1) == 0 ? 0f : n));
+        content.setY(((t & 2) == 0 ? 0f : n));
+        compactLivingNowPlaying();
+    }
+
+    private void compactLivingNowPlaying() {
+        if (nowPlayingSlot == null) return;
+        View inner = nowPlayingSlot instanceof ViewGroup && ((ViewGroup) nowPlayingSlot).getChildCount() > 0
+                ? ((ViewGroup) nowPlayingSlot).getChildAt(0) : nowPlayingSlot;
+        float dp = nowPlayingSlot.getResources().getDisplayMetrics().density;
+        int pad = Math.round(8 * dp);
+        inner.setPadding(pad, pad, pad, pad);
+        View art = inner.findViewById(R.id.npArt);
+        if (art != null) {
+            ViewGroup.LayoutParams lp = art.getLayoutParams();
+            if (lp != null) {
+                int s = Math.round(40 * dp);
+                lp.width = s;
+                lp.height = s;
+                art.setLayoutParams(lp);
+            }
+        }
+        FanHome.applyGlass(inner, false);
     }
 
     /**
@@ -471,10 +527,10 @@ final class ClockScene {
      * a picture exists. Call before start().
      */
     void useHomeWallpaper(Context ctx) {
-        if (alfie) {
+        if (alfie || living) {
             wallpaperShown = true;
             wallpaperFile = null;
-            if (!GlassProfile.fanHud(ctx) && ambient instanceof AlfieBackdrop) {
+            if (!living && !GlassProfile.fanHud(ctx) && ambient instanceof AlfieBackdrop) {
                 ((AlfieBackdrop) ambient).setClockLeaves(true);
             }
             return;
@@ -505,7 +561,12 @@ final class ClockScene {
     void bindWeather(Weather.Snapshot snap) {
         if (weatherRow == null) return;
         try {
-            if (alfie) {
+            if (living) {
+                AlfieHome.bindClockWeather(weatherRow, snap, weatherPlace);
+                FanHome.applyGlass(weatherRow, false);
+                android.widget.LinearLayout hours = content.findViewById(R.id.dreamHours);
+                if (hours != null) hours.setVisibility(View.GONE);
+            } else if (alfie) {
                 AlfieHome.bindClockWeather(weatherRow, snap, weatherPlace);
                 android.widget.LinearLayout hours = content.findViewById(R.id.dreamHours);
                 AlfieHome.bindClockHours(hours, snap);
@@ -603,6 +664,10 @@ final class ClockScene {
 
     /** The clock block sits in the middle of the screen; time and date are centred in it. */
     private void placeClock() {
+        if (living) {
+            placeLivingClock();
+            return;
+        }
         if (alfie) {
             placeAlfieClock();
             return;
@@ -668,12 +733,13 @@ final class ClockScene {
     static void paintDigits(View root) {
         if (root == null) return;
         boolean alfieDigits = root.findViewById(R.id.dreamAlfie) != null;
+        boolean livingDigits = root.findViewById(R.id.dreamLiving) != null;
         boolean fanDigits = GlassProfile.fanHud(root.getContext());
         if (fanDigits) FanHome.padLockClock(root);
-        int digitFill = fanDigits ? 0xFFFFFFFF : DIGIT_FILL;
+        int digitFill = (fanDigits || livingDigits) ? 0xFFFFFFFF : DIGIT_FILL;
         android.graphics.Typeface thin = null;
         android.graphics.Typeface light = null;
-        if (alfieDigits) {
+        if (alfieDigits || livingDigits) {
             try {
                 thin = root.getResources().getFont(R.font.alfie_thin);
                 light = root.getResources().getFont(R.font.alfie_light);
@@ -684,6 +750,12 @@ final class ClockScene {
         if (clock != null) {
             clock.setTextColor(digitFill);
             clock.setShadowLayer(0f, 0f, 0f, 0);
+            if (livingDigits) {
+                clock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, FanHome.CLOCK_SP);
+                if (clock instanceof android.widget.TextClock) {
+                    FanHome.padHomeClock((android.widget.TextClock) clock);
+                }
+            }
             if (thin != null) clock.setTypeface(thin);
         }
         TextView shadow = root.findViewById(R.id.dreamClockShadow);
@@ -696,7 +768,7 @@ final class ClockScene {
             hour.setTextColor(digitFill);
             hour.setShadowLayer(0f, 0f, 0f, 0);
             hour.setIncludeFontPadding(false);
-            if (alfieDigits) {
+            if (alfieDigits && !livingDigits) {
                 hour.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, AlfieHome.CLOCK_LOCK_SP);
             }
             if (thin != null) hour.setTypeface(thin);
@@ -706,7 +778,7 @@ final class ClockScene {
             minute.setTextColor(digitFill);
             minute.setShadowLayer(0f, 0f, 0f, 0);
             minute.setIncludeFontPadding(false);
-            if (alfieDigits) {
+            if (alfieDigits && !livingDigits) {
                 minute.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, AlfieHome.CLOCK_LOCK_SP);
             }
             if (thin != null) minute.setTypeface(thin);
@@ -714,8 +786,11 @@ final class ClockScene {
         TextView date = root.findViewById(R.id.dreamDate);
         if (date != null) {
             date.setIncludeFontPadding(false);
+            if (livingDigits) {
+                date.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, FanHome.DATE_SP);
+            }
             if (light != null) date.setTypeface(light);
         }
-        if (alfieDigits) tightenAlfieTime(root);
+        if (alfieDigits && !livingDigits) tightenAlfieTime(root);
     }
 }

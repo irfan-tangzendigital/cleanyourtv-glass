@@ -109,7 +109,7 @@ public class ClockDreamTest {
         GlassProfile.set(activity, GlassProfile.LIVING);
         JarvisBackdrop.skipCodec = true;
         FrameLayout host = new FrameLayout(activity);
-        View root = LayoutInflater.from(activity).inflate(R.layout.dream_clock_alfie, host, true);
+        View root = LayoutInflater.from(activity).inflate(R.layout.dream_clock_living, host, true);
         ClockScene scene = new ClockScene(root);
         JarvisBackdrop j = scene.jarvis();
         assertNotNull("living clock must own a video bed", j);
@@ -118,6 +118,14 @@ public class ClockDreamTest {
         assertEquals(R.raw.cats_bg_loop_tv, j.assets.loop);
         assertTrue(j.assets.cutToLoop);
         assertEquals(0, j.startupPlays);
+
+        assertNotNull(root.findViewById(R.id.dreamLiving));
+        assertNull(root.findViewById(R.id.dreamAlfie));
+        android.widget.TextView clock = root.findViewById(R.id.dreamClock);
+        assertNotNull(clock);
+        assertEquals(FanHome.CLOCK_SP * activity.getResources().getDisplayMetrics().scaledDensity,
+                clock.getTextSize(), 1f);
+        assertEquals(android.view.View.GONE, root.findViewById(R.id.dreamHours).getVisibility());
 
         scene.start();
         assertEquals(R.raw.cats_bg_loop_tv, j.playingRaw);

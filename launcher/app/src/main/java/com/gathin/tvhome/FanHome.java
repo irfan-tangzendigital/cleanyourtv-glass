@@ -82,6 +82,13 @@ final class FanHome {
     static final int CONTENT_TOP_DP = 20;
     /** Lifts Continue Watching + Apps off the bottom bezel on 960×540 dp. */
     static final int CONTENT_BOTTOM_DP = 24;
+    /** Living: hug the bezel so the cats sit above the tiles. */
+    static final int LIVING_CONTENT_BOTTOM_DP = 8;
+    /**
+     * Living CW + Apps stop before the right-hand cats (960 dp screen; rail already
+     * ate {@link #CONTENT_START_DP}).
+     */
+    static final int LIVING_ROWS_MAX_W_DP = 500;
     /** Open Arc Reactor band ends here; Continue Watching starts below. */
     static final int CORE_TOP_DP = 256;
     static final int CONTINUE_POSTER_H_DP = 72;
@@ -108,10 +115,12 @@ final class FanHome {
             View content = root.findViewById(R.id.homeContent);
             if (content != null) {
                 content.setBackgroundColor(Color.TRANSPARENT);
+                int bottom = GlassProfile.isLiving(activity)
+                        ? LIVING_CONTENT_BOTTOM_DP : CONTENT_BOTTOM_DP;
                 content.setPaddingRelative(Math.round(CONTENT_START_DP * dp),
                         Math.round(CONTENT_TOP_DP * dp),
                         Math.round(CONTENT_END_DP * dp),
-                        Math.round(CONTENT_BOTTOM_DP * dp));
+                        Math.round(bottom * dp));
             }
             layoutTopRow(root, activity, dp);
             TextClock clock = root.findViewById(R.id.clock);
@@ -172,6 +181,7 @@ final class FanHome {
             }
             buildRail(root, activity, dp);
             reorderRows(root, activity, dp);
+            clipLivingRows(root, dp);
             View dock = root.findViewById(R.id.alfieDock);
             if (dock instanceof ViewGroup) AlfieHome.bindDock((ViewGroup) dock, activity, true);
             View continueRow = root.findViewById(R.id.alfieContinue);
@@ -803,6 +813,44 @@ final class FanHome {
         continueRow.setVisibility(View.VISIBLE);
         if (continueRow.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
             ((ViewGroup.MarginLayoutParams) continueRow.getLayoutParams()).topMargin = 0;
+        }
+    }
+
+    /** Living: keep CW + Apps in the left band so they do not run under the cats. */
+    static void clipLivingRows(View root, float dp) {
+        if (root == null || !GlassProfile.isLiving(root.getContext())) return;
+        int max = Math.round(LIVING_ROWS_MAX_W_DP * dp);
+        clipGroup(root.findViewById(R.id.homeContent));
+        clipLivingRow(root.findViewById(R.id.alfieContinue), max);
+        clipLivingRow(root.findViewById(R.id.alfieDockScroll), max);
+        clipGroup(root.findViewById(R.id.alfieContinueScroll));
+        clipGroup(root.findViewById(R.id.alfieDockScroll));
+        View apps = root.findViewById(R.id.fanAppsTitle);
+        if (apps != null && apps.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ((ViewGroup.MarginLayoutParams) apps.getLayoutParams()).topMargin = Math.round(4 * dp);
+            apps.setLayoutParams(apps.getLayoutParams());
+        }
+    }
+
+    private static void clipGroup(View v) {
+        if (v instanceof ViewGroup) {
+            ((ViewGroup) v).setClipChildren(true);
+            ((ViewGroup) v).setClipToPadding(true);
+        }
+    }
+
+    private static void clipLivingRow(View v, int max) {
+        if (v == null) return;
+        clipGroup(v);
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams ll = (LinearLayout.LayoutParams) lp;
+            ll.width = max;
+            ll.gravity = Gravity.START;
+            v.setLayoutParams(ll);
+        } else if (lp != null) {
+            lp.width = max;
+            v.setLayoutParams(lp);
         }
     }
 
