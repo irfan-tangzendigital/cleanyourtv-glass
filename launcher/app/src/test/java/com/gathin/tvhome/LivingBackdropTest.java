@@ -125,6 +125,28 @@ public class LivingBackdropTest {
     }
 
     @Test
+    public void livingAlreadyRunningOnStartDoesNotRebuildOrDoubleRebind() {
+        GlassProfile.set(activity, GlassProfile.LIVING);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = false;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.attachLivePlayerForTest();
+        j.setSurfaceReadyForTest(true);
+        int before = j.surfaceRebindCount;
+        j.onStart();
+        assertEquals("am start on a living Home that is already looping must not rebind",
+                before, j.surfaceRebindCount);
+        assertEquals("loop-inflight", j.lastLog);
+        j.onResume();
+        assertEquals("onResume while the loop player is live must not rebuild",
+                before, j.surfaceRebindCount);
+        assertEquals("loop-inflight", j.lastLog);
+        assertEquals(R.raw.cats_bg_loop_tv, j.playingRaw);
+        assertFalse(j.playerReleased());
+        j.close();
+    }
+
+    @Test
     public void livingStartupRequestsMediaFocusAtFullVolume() {
         GlassProfile.set(activity, GlassProfile.LIVING);
         JarvisBackdrop.skipCodec = false;
