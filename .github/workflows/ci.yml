@@ -97,7 +97,7 @@ jobs:
           test -f "$APK" || { echo "release APK missing"; exit 1; }
           size=$(stat -c %s "$APK")
           echo "release APK: $((size / 1024)) KB ($size bytes)"
-          test "$size" -lt 8388608 || { echo "APK is over 8 MB; Glass ships Inter Display and Jarvis HUD videos, keep it under 8192 KB"; exit 1; }
+          test "$size" -lt 9437184 || { echo "APK is over 9 MB; Glass ships Inter Display, Jarvis HUD videos and the 1080p living cats loop, keep it under 9216 KB"; exit 1; }
           APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
           if [ ! -x "$APKSIGNER" ]; then
             APKSIGNER=$(ls -1d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort | tail -1)

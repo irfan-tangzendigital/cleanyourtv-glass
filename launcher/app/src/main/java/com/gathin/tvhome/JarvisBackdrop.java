@@ -246,7 +246,8 @@ final class JarvisBackdrop {
 
     /**
      * Living cats: scale from the bottom so faces sit higher and the tile band
-     * covers cropped couch, not muzzles. Fan Jarvis is untransformed.
+     * covers cropped couch, not muzzles. The matrix is in view pixels after the
+     * clip is fitted, so 720p and 1080p loops crop the same. Fan Jarvis is untransformed.
      */
     static final float LIVING_VIDEO_SCALE = 1.16f;
 
