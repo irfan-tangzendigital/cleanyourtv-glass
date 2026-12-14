@@ -86,9 +86,12 @@ final class FanHome {
     static final int CORE_TOP_DP = 256;
     static final int CONTINUE_POSTER_H_DP = 72;
     static final int CONTINUE_CARD_W_DP = 128;
-    /** Living: match the Apps-row dock tile (~120×76 dp) so more of the cats bed shows. */
-    static final int LIVING_CONTINUE_CARD_W_DP = 120;
-    static final int LIVING_CONTINUE_POSTER_H_DP = 44;
+    /** Living dock / Continue Watching share this cell so more of the cats bed shows. */
+    static final int LIVING_DOCK_TILE_W_DP = 96;
+    static final int LIVING_DOCK_ICON_DP = 24;
+    static final int LIVING_DOCK_MIN_H_DP = 56;
+    static final int LIVING_CONTINUE_CARD_W_DP = LIVING_DOCK_TILE_W_DP;
+    static final int LIVING_CONTINUE_POSTER_H_DP = 54;
 
     private FanHome() {
     }

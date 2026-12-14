@@ -157,8 +157,28 @@ public class LivingBackdropTest {
         assertEquals(R.raw.cats_startup_tv, j.playingRaw);
         assertEquals(1f, j.lastVolume, 0.01f);
         assertEquals(1f, j.lastStartupVolume, 0.01f);
-        assertFalse("living startup must request AUDIOFOCUS_GAIN_TRANSIENT on STREAM_MUSIC",
+        assertFalse("living startup must request AUDIOFOCUS_GAIN on STREAM_MUSIC",
                 "none".equals(j.lastFocusResult));
+        assertEquals(android.media.AudioAttributes.USAGE_MEDIA, j.lastAudioUsage);
+        assertEquals(android.media.AudioAttributes.CONTENT_TYPE_MOVIE, j.lastAudioContent);
+        assertEquals("none", j.lastPreferredDevice);
+        assertFalse("must not call setPreferredDevice", j.lastSetPreferredDevice);
+        assertEquals(1f, j.lastVolume, 0.01f);
+        j.close();
+    }
+
+    @Test
+    public void livingStartupPreparesDuringBlackBeforeSurface() {
+        GlassProfile.set(activity, GlassProfile.LIVING);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.setSurfaceReadyForTest(false);
+        j.onStart();
+        assertEquals(R.raw.cats_startup_tv, j.playingRaw);
+        assertTrue("must prepare during black log=" + j.lastLog, j.preparedDuringBlack);
+        assertTrue("black log=" + j.lastLog + " still=" + j.showingStill, j.showingBlack);
+        j.offerSurfaceForTest();
         j.close();
     }
 
@@ -168,6 +188,7 @@ public class LivingBackdropTest {
         JarvisBackdrop.skipCodec = false;
         JarvisBackdrop.processCold = true;
         JarvisBackdrop j = new JarvisBackdrop(root);
+        j.setSurfaceReadyForTest(false);
         assertTrue(j.showingBlack);
         ImageView still = root.findViewById(R.id.jarvisStill);
         View black = root.findViewById(R.id.jarvisBlack);
@@ -177,7 +198,7 @@ public class LivingBackdropTest {
         assertEquals(R.raw.cats_startup_tv, j.playingRaw);
         assertEquals(1f, j.lastVolume, 0.01f);
         assertEquals(1f, j.lastStartupVolume, 0.01f);
-        assertEquals(View.INVISIBLE, still.getVisibility());
+        assertEquals("still vis log=" + j.lastLog, View.INVISIBLE, still.getVisibility());
         assertTrue(j.showingBlack);
         org.robolectric.Shadows.shadowOf(activity.getMainLooper())
                 .idleFor(java.time.Duration.ofMillis(JarvisBackdrop.BLACK_TIMEOUT_MS + 40));

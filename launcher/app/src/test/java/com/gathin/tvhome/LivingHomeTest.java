@@ -164,8 +164,10 @@ public class LivingHomeTest {
         TextView apps = a.findViewById(R.id.fanAppsTitle);
         assertEquals("Apps", String.valueOf(apps.getText()));
         java.util.List<WatchNext.Item> items = new java.util.ArrayList<>();
-        items.add(new WatchNext.Item("Show", "S1 E1", null, null, "com.gathin.tvhome", 10, 100, false));
-        items.add(new WatchNext.Item("Film", " ", null, null, "com.gathin.tvhome", 10, 100, false));
+        items.add(new WatchNext.Item("Show", "S1 E1", "https://cdn/show.jpg", null,
+                "com.gathin.tvhome", 10, 100, false));
+        items.add(new WatchNext.Item("Film", " ", "https://cdn/film.jpg", null,
+                "com.gathin.tvhome", 10, 100, false));
         ViewGroup continueRow = a.findViewById(R.id.alfieContinue);
         AlfieHome.bindContinue(continueRow, a, items);
         layout(root, w, h);
@@ -179,11 +181,24 @@ public class LivingHomeTest {
         int expectH = Math.round(FanHome.LIVING_CONTINUE_POSTER_H_DP * dm.density);
         assertEquals("living continue width", expectW, cardW);
         assertEquals("living continue poster", expectH, posterH);
+        assertEquals("CW must match living dock cell",
+                Math.round(FanHome.LIVING_DOCK_TILE_W_DP * dm.density), cardW);
         assertTrue("living continue must be smaller than fan's 128×72",
                 cardW <= Math.round(FanHome.CONTINUE_CARD_W_DP * dm.density)
                         && posterH < Math.round(FanHome.CONTINUE_POSTER_H_DP * dm.density));
         View episode = card.findViewById(R.id.alfieItemEpisode);
         assertEquals(View.GONE, episode.getVisibility());
+        ViewGroup dock = a.findViewById(R.id.alfieDock);
+        if (dock.getChildCount() > 0) {
+            assertEquals(Math.round(FanHome.LIVING_DOCK_TILE_W_DP * dm.density),
+                    dock.getChildAt(0).getLayoutParams().width);
+        }
+        java.util.List<WatchNext.Item> launches = new java.util.ArrayList<>();
+        launches.add(new WatchNext.Item("LinkedIn", "", null, null, "com.linkedin.android.tv", 0, 0, true));
+        launches.add(new WatchNext.Item("Roblox", "", null, null, "com.roblox.client", 0, 0, true));
+        AlfieHome.bindContinue(continueRow, a, launches);
+        assertEquals("living hides app-launch Continue Watching",
+                View.GONE, continueRow.getVisibility());
         c.destroy();
     }
 

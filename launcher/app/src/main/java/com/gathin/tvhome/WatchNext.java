@@ -101,6 +101,38 @@ final class WatchNext {
         }
     }
 
+    /**
+     * Real Watch Next / play-next rows only: a title plus poster or thumbnail,
+     * never a LastOpened / installed app-launch tile.
+     */
+    static boolean isContinueMedia(Item item) {
+        if (item == null || item.recentApp) return false;
+        if (item.title == null || item.title.trim().isEmpty()) return false;
+        return usable(item.posterUri) || usable(item.thumbnailUri);
+    }
+
+    static List<Item> mediaItems(List<Item> items) {
+        List<Item> out = new ArrayList<>();
+        if (items == null) return out;
+        for (Item i : items) {
+            if (isContinueMedia(i)) out.add(i);
+        }
+        return out;
+    }
+
+    /** Living: Watch Next programs with art only. Empty when none qualify. */
+    static List<Item> loadMedia(Context ctx, int max) {
+        Query q = queryPrograms(ctx, max);
+        List<Item> out = mediaItems(q.items);
+        lastLog = "source=" + (out.isEmpty() ? "EMPTY" : "WATCH_NEXT")
+                + " n=" + out.size() + " watchNext=" + q.status + " mediaOnly=1";
+        try {
+            Log.i(TAG, lastLog);
+        } catch (RuntimeException ignored) {
+        }
+        return out;
+    }
+
     static List<Item> load(Context ctx, int max) {
         Query q = queryPrograms(ctx, max);
         List<Item> recent = recentItems(ctx, max);

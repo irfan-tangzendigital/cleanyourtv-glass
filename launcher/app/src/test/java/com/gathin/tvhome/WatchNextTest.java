@@ -50,6 +50,39 @@ public class WatchNextTest {
     }
 
     @Test
+    public void livingFilterKeepsWatchNextWithArtAndDropsAppLaunches() {
+        WatchNext.Item show = new WatchNext.Item("Stranger Things", "S4 E3",
+                "https://cdn/st.jpg", null, "com.netflix.ninja", 10, 100, false);
+        WatchNext.Item thumb = new WatchNext.Item("Bluey", "", null, "https://cdn/b.jpg",
+                null, "com.disney.disneyplus", 0, 0, false);
+        WatchNext.Item linkedin = new WatchNext.Item("LinkedIn", "", null, null,
+                "com.linkedin.android.tv", 0, 0, true);
+        WatchNext.Item roblox = new WatchNext.Item("Roblox", "", "https://cdn/icon.png",
+                null, "com.roblox.client", 0, 0, true);
+        WatchNext.Item noArt = new WatchNext.Item("Orphan", "S1", null, null,
+                "com.netflix.ninja", 1, 2, false);
+        WatchNext.Item blank = new WatchNext.Item("  ", "", "https://cdn/x.jpg", null,
+                "com.netflix.ninja", 1, 2, false);
+        assertTrue(WatchNext.isContinueMedia(show));
+        assertTrue(WatchNext.isContinueMedia(thumb));
+        assertFalse(WatchNext.isContinueMedia(linkedin));
+        assertFalse(WatchNext.isContinueMedia(roblox));
+        assertFalse(WatchNext.isContinueMedia(noArt));
+        assertFalse(WatchNext.isContinueMedia(blank));
+        java.util.List<WatchNext.Item> mixed = java.util.Arrays.asList(
+                linkedin, show, roblox, noArt, thumb, blank);
+        java.util.List<WatchNext.Item> kept = WatchNext.mediaItems(mixed);
+        assertEquals(2, kept.size());
+        assertEquals("Stranger Things", kept.get(0).title);
+        assertEquals("Bluey", kept.get(1).title);
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        GlassProfile.set(ctx, GlassProfile.LIVING);
+        WatchNext.loadMedia(ctx, 6);
+        assertTrue(WatchNext.lastLog, WatchNext.lastLog.contains("mediaOnly=1"));
+        GlassProfile.set(ctx, GlassProfile.DEFAULT);
+    }
+
+    @Test
     public void progressFromPlaybackPosition() {
         WatchNext.Item half = new WatchNext.Item("Show", "S1 E2", null, null, "pkg", 30_000, 60_000, false);
         assertEquals(0.5f, half.progress(), 0.01f);

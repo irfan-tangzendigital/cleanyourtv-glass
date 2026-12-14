@@ -125,6 +125,18 @@ final class JarvisBackdrop {
     long lastLoopDurationMs;
     int lastErrorWhat;
     int lastErrorExtra;
+    /** Tests: {@link AudioAttributes#USAGE_MEDIA} on the last player. */
+    int lastAudioUsage;
+    int lastAudioContent;
+    /** Always {@code none}: never {@code setPreferredDevice}. */
+    String lastPreferredDevice = "none";
+    boolean lastSetPreferredDevice;
+    boolean preparedReady;
+    boolean playbackStarted;
+    /** Tests: living startup called prepareAsync before a Surface existed. */
+    boolean preparedDuringBlack;
+    /** Tests: {@link #rebindCurrentSurface} must not invent a Surface. */
+    boolean blockSurfaceForTest;
 
     private AudioManager audio;
     private AudioFocusRequest focusRequest;
@@ -327,6 +339,10 @@ final class JarvisBackdrop {
      */
     boolean rebindCurrentSurface() {
         surfaceRebindCount++;
+        if (blockSurfaceForTest) {
+            surfaceReady = false;
+            return false;
+        }
         SurfaceTexture st = null;
         try {
             st = video.getSurfaceTexture();
@@ -405,6 +421,7 @@ final class JarvisBackdrop {
     /** Tests: pretend TextureView kept its SurfaceTexture across pause/stop. */
     void setSurfaceReadyForTest(boolean ready) {
         surfaceReady = ready;
+        blockSurfaceForTest = !ready;
     }
 
     boolean surfaceIsReady() {
@@ -431,9 +448,12 @@ final class JarvisBackdrop {
 
     /** Tests: SurfaceTexture became available after a wait-surface. */
     void offerSurfaceForTest() {
+        blockSurfaceForTest = false;
         surfaceReady = true;
         log("surface-ready");
-        if (pendingRaw != 0 && (player == null || released)) {
+        if (player != null && !released && preparedReady) {
+            maybeStartPrepared();
+        } else if (pendingRaw != 0 && (player == null || released)) {
             play(pendingRaw, pendingLoop);
         }
     }
@@ -465,10 +485,17 @@ final class JarvisBackdrop {
             return;
         }
         rebindCurrentSurface();
-        if (!surfaceReady) {
+        // Living startup: prepare during black even before TextureView has a Surface, so
+        // MStar is not still configuring when the first frame should show.
+        boolean prepareInBlack = assets.cutToLoop && !loop && raw == assets.startup;
+        if (!surfaceReady && !prepareInBlack) {
             log("wait-surface " + name(raw));
-            if (loop) showStill();
+            if (loop && !showingBlack) showStill();
             return;
+        }
+        if (!surfaceReady) {
+            preparedDuringBlack = true;
+            log("prepare-during-black " + name(raw));
         }
         startPlayer(raw, loop);
     }
@@ -479,6 +506,8 @@ final class JarvisBackdrop {
         lastKeptFrame = keepFrame;
         releasePlayerKeepingFrame(keepFrame);
         rendered = false;
+        preparedReady = false;
+        playbackStarted = false;
         if (!keepFrame) video.setAlpha(0f);
         try {
             MediaPlayer mp = new MediaPlayer();
@@ -511,13 +540,15 @@ final class JarvisBackdrop {
             mp.setOnPreparedListener(p -> {
                 try {
                     if (p != player) return;
+                    preparedReady = true;
                     lastAudioTrack = hasAudioTrack(p);
                     log("prepared " + name(raw)
                             + (loop ? " loop" : "")
                             + " vol=" + lastVolume
                             + " focus=" + lastFocusResult
                             + " track=" + (lastAudioTrack ? 1 : 0)
-                            + " setLooping=" + (lastSetLooping ? 1 : 0));
+                            + " setLooping=" + (lastSetLooping ? 1 : 0)
+                            + " preferred=" + lastPreferredDevice);
                     if (raw == assets.startup) cancelBlackTimeout();
                     if (loop) {
                         try {
@@ -527,12 +558,7 @@ final class JarvisBackdrop {
                         }
                         log("loop-prepare dur=" + lastLoopDurationMs);
                     }
-                    p.start();
-                    log(loop ? "loop-start" : "startup-playing");
-                    if (loop && assets.cutToLoop) {
-                        scheduleLoopWatchdog(p);
-                        scheduleLoopStall();
-                    }
+                    maybeStartPrepared();
                 } catch (IllegalStateException e) {
                     fallback("start");
                 }
@@ -550,6 +576,10 @@ final class JarvisBackdrop {
                     return;
                 }
                 if (raw == assets.startup) {
+                    if (assets.cutToLoop && !rendered && !surfaceReady) {
+                        log("complete-wait-surface");
+                        return;
+                    }
                     completeStartup();
                     play(assets.loop, true);
                 }
@@ -557,11 +587,20 @@ final class JarvisBackdrop {
             mp.setOnErrorListener((p, what, extra) -> {
                 lastErrorWhat = what;
                 lastErrorExtra = extra;
+                if (assets.cutToLoop && raw == assets.startup && !surfaceReady) {
+                    log("prepare-retry-surface " + what + "/" + extra);
+                    return true;
+                }
                 fallback("error " + what + "/" + extra);
                 return true;
             });
+            log("prepare-async " + name(raw) + (surfaceReady ? "" : " nosurface"));
             mp.prepareAsync();
         } catch (RuntimeException e) {
+            if (assets.cutToLoop && raw == assets.startup && !surfaceReady) {
+                log("prepare-retry-surface create");
+                return;
+            }
             fallback("create " + e.getClass().getSimpleName());
         }
     }
@@ -652,13 +691,41 @@ final class JarvisBackdrop {
         }
     }
 
+    /**
+     * Start only when both prepared and a live Surface exist, so living startup can
+     * decode during black and show the first frame without a stall.
+     */
+    private void maybeStartPrepared() {
+        MediaPlayer p = player;
+        if (p == null || released || !preparedReady || playbackStarted) return;
+        if (!surfaceReady || surface == null) {
+            log("prepared-wait-surface " + name(playingRaw));
+            return;
+        }
+        try {
+            p.setSurface(surface);
+            p.start();
+            playbackStarted = true;
+            log(pendingLoop ? "loop-start" : "startup-playing");
+            if (pendingLoop && assets.cutToLoop) {
+                scheduleLoopWatchdog(p);
+                scheduleLoopStall();
+            }
+        } catch (IllegalStateException e) {
+            fallback("start");
+        }
+    }
+
     private void attachSurface(SurfaceTexture texture) {
+        if (blockSurfaceForTest) return;
         releaseSurface();
         try {
             surface = new Surface(texture);
             surfaceReady = true;
             log("surface-ready");
-            if (pendingRaw != 0 && (player == null || released) && !skipCodec) {
+            if (player != null && !released && preparedReady) {
+                maybeStartPrepared();
+            } else if (pendingRaw != 0 && (player == null || released) && !skipCodec) {
                 startPlayer(pendingRaw, pendingLoop);
             }
         } catch (RuntimeException e) {
@@ -688,6 +755,8 @@ final class JarvisBackdrop {
     private void releasePlayerKeepingFrame(boolean keepFrame) {
         boolean keepStartup = startupStillOwed();
         cancelLoopWatchdogs();
+        preparedReady = false;
+        playbackStarted = false;
         if (!keepFrame) {
             rendered = false;
             video.setAlpha(0f);
@@ -793,6 +862,10 @@ final class JarvisBackdrop {
 
     private void fallback(String why) {
         log("fallback " + why);
+        if (assets.cutToLoop && showingBlack && startupPending && !rendered) {
+            log("fallback-keep-black " + why);
+            return;
+        }
         completeStartup();
         cancelBlackTimeout();
         cancelLoopWatchdogs();
@@ -803,10 +876,16 @@ final class JarvisBackdrop {
 
     private void applyAudio(MediaPlayer mp, int raw, boolean loop) {
         AudioAttributes attrs = mediaAttrs();
+        lastAudioUsage = AudioAttributes.USAGE_MEDIA;
+        lastAudioContent = AudioAttributes.CONTENT_TYPE_MOVIE;
+        lastPreferredDevice = "none";
+        lastSetPreferredDevice = false;
         try {
             mp.setAudioAttributes(attrs);
         } catch (RuntimeException ignored) {
         }
+        // Never setPreferredDevice / setCommunicationDevice: HDMI-ARC / the soundbar
+        // is the system default output and must stay that way.
         float vol = (!loop && raw == assets.startup) ? 1f : 0f;
         lastVolume = vol;
         try {
@@ -820,13 +899,15 @@ final class JarvisBackdrop {
             if (loop) lastFocusResult = "none";
         }
         log("audio vol=" + lastVolume + " focus=" + lastFocusResult
-                + " stream=music clip=" + name(raw));
+                + " stream=music preferred=" + lastPreferredDevice
+                + " clip=" + name(raw));
     }
 
     private static AudioAttributes mediaAttrs() {
         return new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                .setLegacyStreamType(AudioManager.STREAM_MUSIC)
                 .build();
     }
 
@@ -837,7 +918,7 @@ final class JarvisBackdrop {
         }
         abandonStartupFocus();
         try {
-            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(attrs)
                     .setOnAudioFocusChangeListener(i -> { })
                     .build();

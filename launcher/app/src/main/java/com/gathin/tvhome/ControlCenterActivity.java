@@ -118,6 +118,9 @@ public final class ControlCenterActivity extends Activity {
     private static final int FAN_PLATE = 0x99000000, FAN_PLATE_STROKE = 0x4400E5FF;
     static final int FAN_COL_DP = 140;
     static final int FAN_COL_GAP_DP = 8;
+    /** Sound list: full device names, opaque plate, not the 256dp tile column. */
+    static final int AUDIO_PAGE_MIN_DP = 400;
+    static final int AUDIO_PAGE_FILL = 0xF20A121C;
     /** Over the Liquid Glass: a light veil of black, so white type reads over a bright picture. */
     private static final int GLASS_TINT = 0x2E000000;
     /** The soft shadow under white type on the glass; none on the white focus. */
@@ -331,13 +334,7 @@ public final class ControlCenterActivity extends Activity {
         // No panel behind the controls (tvOS 26): each one is its own glass. A light scrim towards them keeps the
         // white type readable where the glass shows something bright. Fan: scrim on the left so Now Playing
         // on the top-right stays clear.
-        if (fanHud()) {
-            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[] {0x66000000, 0x1A000000, 0x00000000}));
-        } else {
-            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[] {0x00000000, 0x1F000000, 0x80000000}));
-        }
+        paintScrim(false);
         scrim.setOnClickListener(v -> close());
         place();
 
@@ -1145,12 +1142,63 @@ public final class ControlCenterActivity extends Activity {
     private void showAudioPage(boolean show) {
         audioPage.setVisibility(show ? View.VISIBLE : View.GONE);
         tilesPage.setVisibility(show ? View.GONE : View.VISIBLE);
+        layoutAudioOverlay(show);
         if (show) {
+            // Reflect the current system route only. Never selectRoute / setPreferredDevice
+            // just because the list opened.
             buildAudioRows();
             if (audioRows.getChildCount() > 0) audioRows.getChildAt(0).requestFocus();
         } else {
             audioTile.view.requestFocus();
         }
+    }
+
+    private void paintScrim(boolean dimHome) {
+        if (scrim == null) return;
+        if (dimHome) {
+            scrim.setBackgroundColor(0xCC000000);
+            return;
+        }
+        if (fanHud()) {
+            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[] {0x66000000, 0x1A000000, 0x00000000}));
+        } else {
+            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[] {0x00000000, 0x1F000000, 0x80000000}));
+        }
+    }
+
+    /**
+     * Sound list is a wide opaque card. Fan's main plate is left-centre over Continue
+     * Watching; while this list is open it sits top-left under the clock and Home is dimmed.
+     */
+    private void layoutAudioOverlay(boolean show) {
+        if (panel == null) return;
+        android.widget.FrameLayout.LayoutParams lp =
+                (android.widget.FrameLayout.LayoutParams) panel.getLayoutParams();
+        if (show) {
+            lp.width = Math.round(AUDIO_PAGE_MIN_DP * density);
+            if (fanHud()) {
+                lp.gravity = Gravity.START | Gravity.TOP;
+                lp.topMargin = Math.round(18 * density);
+                lp.bottomMargin = 0;
+                lp.setMarginStart(Math.round((FanHome.RAIL_X_DP + FanHome.RAIL_W_DP + 8) * density));
+                lp.setMarginEnd(Math.round(22 * density));
+            }
+            GradientDrawable plate = new GradientDrawable();
+            plate.setColor(AUDIO_PAGE_FILL);
+            plate.setCornerRadius(22 * density);
+            plate.setStroke(Math.max(1, Math.round(density)),
+                    fanHud() ? FAN_PLATE_STROKE : 0x33FFFFFF);
+            panel.setBackground(plate);
+            audioPage.setMinimumWidth(Math.round(AUDIO_PAGE_MIN_DP * density));
+            paintScrim(true);
+        } else {
+            paintScrim(false);
+            place();
+            return;
+        }
+        panel.setLayoutParams(lp);
     }
 
     /**
@@ -1492,8 +1540,16 @@ public final class ControlCenterActivity extends Activity {
             ImageView check = view.findViewById(R.id.check);
             chip.setImageResource(icon);
             title.setText(name);
+            title.setSingleLine(false);
+            title.setMaxLines(2);
+            title.setEllipsize(null);
             if (state == null) subtitle.setVisibility(View.GONE);
-            else subtitle.setText(state);
+            else {
+                subtitle.setText(state);
+                subtitle.setSingleLine(false);
+                subtitle.setMaxLines(2);
+                subtitle.setEllipsize(null);
+            }
             check.setVisibility(current ? View.VISIBLE : View.INVISIBLE);
             FrostDrawable glass = glass(28);
             view.setBackground(glass);

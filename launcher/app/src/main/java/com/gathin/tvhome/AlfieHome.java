@@ -914,8 +914,13 @@ final class AlfieHome {
         float screen = ctx.getResources().getDisplayMetrics().widthPixels;
         int gap = Math.round(10 * dp);
         int side = Math.round(PAD_DP * dp);
-        int tw = Math.max(Math.round(120 * dp),
+        boolean living = GlassProfile.isLiving(ctx);
+        int tw = living
+                ? Math.round(FanHome.LIVING_DOCK_TILE_W_DP * dp)
+                : Math.max(Math.round(120 * dp),
                 (int) ((screen - side * 2 - gap * 6) / 7f));
+        int minH = Math.round((living ? FanHome.LIVING_DOCK_MIN_H_DP : DOCK_TILE_MIN_DP) * dp);
+        int iconDp = living ? FanHome.LIVING_DOCK_ICON_DP : DOCK_ICON_DP;
         View first = null;
         for (int i = 0; i < keys.size(); i++) {
             String pkg = keys.get(i);
@@ -928,7 +933,7 @@ final class AlfieHome {
             }
             tile.setLayoutParams(tlp);
             tile.setTag(pkg);
-            tile.setMinimumHeight(Math.round(DOCK_TILE_MIN_DP * dp));
+            tile.setMinimumHeight(minH);
             if (tile instanceof LinearLayout) {
                 ((LinearLayout) tile).setGravity(Gravity.CENTER);
             }
@@ -951,7 +956,7 @@ final class AlfieHome {
                 icon.setImageDrawable(AlfieIcons.glyph(ctx, pkg));
                 icon.setBackground(null);
                 icon.setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
-                int iconPx = Math.round(DOCK_ICON_DP * dp);
+                int iconPx = Math.round(iconDp * dp);
                 ViewGroup.LayoutParams ilp = icon.getLayoutParams();
                 if (ilp != null) {
                     ilp.height = iconPx;
@@ -1327,7 +1332,10 @@ final class AlfieHome {
     }
 
     static void bindContinue(ViewGroup row, Context ctx) {
-        bindContinue(row, ctx, WatchNext.load(ctx, CONTINUE_MAX));
+        boolean living = GlassProfile.isLiving(ctx);
+        bindContinue(row, ctx, living
+                ? WatchNext.loadMedia(ctx, CONTINUE_MAX)
+                : WatchNext.load(ctx, CONTINUE_MAX));
     }
 
     static void bindContinue(ViewGroup row, Context ctx, java.util.List<WatchNext.Item> items) {
@@ -1340,11 +1348,19 @@ final class AlfieHome {
                 return;
             }
             track.removeAllViews();
+            boolean living = GlassProfile.isLiving(ctx);
             java.util.List<WatchNext.Item> list = items;
-            if (list == null || list.isEmpty()) {
+            if (living) {
+                if (list == null) list = WatchNext.loadMedia(ctx, CONTINUE_MAX);
+                else list = WatchNext.mediaItems(list);
+            } else if (list == null || list.isEmpty()) {
                 list = WatchNext.load(ctx, CONTINUE_MAX);
             }
             if (list == null) list = new java.util.ArrayList<>();
+            if (living && list.isEmpty()) {
+                row.setVisibility(View.GONE);
+                return;
+            }
             int path = continuePath(list);
             if (title != null) {
                 title.setText(path == WatchNext.WATCH_NEXT ? R.string.alfie_continue : R.string.alfie_recent);
