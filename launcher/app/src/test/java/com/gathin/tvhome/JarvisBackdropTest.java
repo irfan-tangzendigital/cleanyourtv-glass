@@ -72,6 +72,54 @@ public class JarvisBackdropTest {
     }
 
     @Test
+    public void daydreamReturnResumesLoopWithRetainedSurfaceAndReleasedPlayer() {
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.onStart();
+        int plays = j.startupPlays;
+        assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
+        assertFalse(j.pendingStandbyReplay);
+
+        // Daydream: onPause/onStop release the decoder; TextureView often keeps its ST.
+        j.setSurfaceReadyForTest(true);
+        j.onPause();
+        j.onStop();
+        assertTrue(j.playerReleased());
+        assertTrue(j.surfaceIsReady());
+        assertFalse(j.pendingStandbyReplay);
+
+        j.onStart();
+        j.onResume();
+        assertEquals("loop must play again after screensaver return",
+                R.raw.jarvis_bg_loop_tv, j.playingRaw);
+        assertEquals("screensaver return must not replay startup", plays, j.startupPlays);
+        assertTrue("log=" + j.lastLog, j.lastLog.contains("loop-rebuild")
+                || j.lastLog.contains("skip") || j.lastLog.contains("still")
+                || j.lastLog.contains("loop-resume"));
+        assertTrue(j.showingStill || j.lastLog.contains("loop-resume"));
+
+        // Same return with a live player still bound to a retained surface: start() again.
+        j.attachLivePlayerForTest();
+        j.setSurfaceReadyForTest(true);
+        j.ensureLoopPlaying();
+        assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
+        assertEquals("loop-resume", j.lastLog);
+        assertEquals(plays, j.startupPlays);
+        assertFalse(j.playerReleased());
+
+        // Released player, ST gone, then TextureView offers a new surface.
+        j.onPause();
+        assertTrue(j.playerReleased());
+        j.setSurfaceReadyForTest(false);
+        j.onStart();
+        j.onResume();
+        assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
+        j.offerSurfaceForTest();
+        assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
+        assertEquals(plays, j.startupPlays);
+        assertFalse(j.pendingStandbyReplay);
+    }
+
+    @Test
     public void pauseReleasesAndWarmResumeDoesNotReplayStartup() {
         JarvisBackdrop j = new JarvisBackdrop(root);
         j.onStart();

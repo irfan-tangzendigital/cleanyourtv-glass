@@ -17,8 +17,10 @@ import android.widget.ImageView;
 /**
  * Fan-only Jarvis video wallpaper. Cold start / standby wake / Home-rail replay: pure black,
  * play {@code jarvis_startup_tv} unmuted (boot chime), then muted looping ambient bed.
- * Warm app-switch: static frame immediately, then the muted loop. Pause/stop always
- * release the decoder. Default and Alfie never construct this.
+ * Warm app-switch / screensaver return: static frame immediately, then the muted loop.
+ * Pause/stop always release the decoder. A daydream does not fire SCREEN_OFF, so return
+ * rebinds a fresh Surface to the current TextureView and rebuilds the loop — it does
+ * not replay startup. Default and Alfie never construct this.
  *
  * TextureView stays {@link View#VISIBLE} (alpha 0 until the first decoded frame) so Android
  * attaches a SurfaceTexture. The still PNG is always underneath as the fallback.
@@ -141,15 +143,12 @@ final class JarvisBackdrop {
             beginStartup();
             return;
         }
-        if (startupQueued) return;
+        if (startupQueued && player != null && !released) return;
         if (processCold) {
             processCold = false;
             beginStartup();
         } else {
-            startupQueued = false;
-            revealHud(true);
-            showStill();
-            play(R.raw.jarvis_bg_loop_tv, true);
+            ensureLoopPlaying();
         }
     }
 
@@ -200,11 +199,69 @@ final class JarvisBackdrop {
             beginStartup();
             return;
         }
-        if (startupQueued) return;
+        if (startupQueued && player != null && !released) return;
+        ensureLoopPlaying();
+    }
+
+    /**
+     * Screensaver / app-switch return: if the loop player and the live SurfaceTexture are
+     * still valid, {@code start()} again. Otherwise wrap a fresh Surface around the current
+     * TextureView and rebuild the muted loop. Never replays startup.
+     */
+    void ensureLoopPlaying() {
+        startupQueued = false;
         revealHud(true);
-        if (player == null || released) {
-            showStill();
-            play(R.raw.jarvis_bg_loop_tv, true);
+        boolean bound = rebindCurrentSurface();
+        if (bound && player != null && !released) {
+            try {
+                if (!skipCodec && !player.isPlaying()) player.start();
+                playingRaw = R.raw.jarvis_bg_loop_tv;
+                pendingRaw = playingRaw;
+                pendingLoop = true;
+                log("loop-resume");
+                return;
+            } catch (RuntimeException e) {
+                log("loop-resume-fail");
+            }
+        }
+        log("loop-rebuild");
+        showStill();
+        play(R.raw.jarvis_bg_loop_tv, true);
+    }
+
+    /**
+     * MediaPlayer bound to a Surface whose producer was paused (player released, TextureView
+     * kept) will start without ever rendering. Always wrap a new Surface around the live ST.
+     */
+    boolean rebindCurrentSurface() {
+        SurfaceTexture st = null;
+        try {
+            st = video.getSurfaceTexture();
+        } catch (RuntimeException ignored) {
+        }
+        if (st == null) {
+            if (skipCodec) return surfaceReady;
+            surfaceReady = false;
+            return false;
+        }
+        if (player != null && !released) {
+            try {
+                player.setSurface(null);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        releaseSurface();
+        try {
+            surface = new Surface(st);
+            surfaceReady = true;
+            log("surface-rebind");
+            if (player != null && !released) {
+                player.setSurface(surface);
+            }
+            return true;
+        } catch (RuntimeException e) {
+            surfaceReady = false;
+            return false;
         }
     }
 
@@ -250,6 +307,42 @@ final class JarvisBackdrop {
         return released || player == null;
     }
 
+    /** Tests: pretend TextureView kept its SurfaceTexture across pause/stop. */
+    void setSurfaceReadyForTest(boolean ready) {
+        surfaceReady = ready;
+    }
+
+    boolean surfaceIsReady() {
+        return surfaceReady;
+    }
+
+    /**
+     * Tests: a live (unprepared) player so {@link #ensureLoopPlaying} can take the resume
+     * branch without a real decoder.
+     */
+    void attachLivePlayerForTest() {
+        if (player != null && !released) {
+            try {
+                player.release();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        player = new MediaPlayer();
+        released = false;
+        playingRaw = R.raw.jarvis_bg_loop_tv;
+        pendingRaw = playingRaw;
+        pendingLoop = true;
+    }
+
+    /** Tests: SurfaceTexture became available after a wait-surface. */
+    void offerSurfaceForTest() {
+        surfaceReady = true;
+        log("surface-ready");
+        if (pendingRaw != 0 && (player == null || released)) {
+            play(pendingRaw, pendingLoop);
+        }
+    }
+
     float videoAlpha() {
         return video.getAlpha();
     }
@@ -275,6 +368,7 @@ final class JarvisBackdrop {
             }
             return;
         }
+        rebindCurrentSurface();
         if (!surfaceReady) {
             log("wait-surface " + name(raw));
             if (loop) showStill();
