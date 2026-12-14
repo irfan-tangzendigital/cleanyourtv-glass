@@ -1387,6 +1387,7 @@ final class AlfieHome {
             }
             wireContinueNav(row);
             row.setVisibility(View.VISIBLE);
+            if (GlassProfile.isLiving(ctx)) FanHome.compactContinue(row, dp);
         } catch (RuntimeException e) {
             row.setVisibility(View.VISIBLE);
         }

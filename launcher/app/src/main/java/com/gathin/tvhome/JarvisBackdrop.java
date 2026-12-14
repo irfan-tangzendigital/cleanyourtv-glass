@@ -2,6 +2,9 @@ package com.gathin.tvhome;
 
 import android.content.Context;
 import android.graphics.SurfaceTexture;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
@@ -37,6 +40,12 @@ final class JarvisBackdrop {
     /** Reveal the home HUD around this far into startup, as the clip settles into the loop. */
     static final long HUD_REVEAL_MS = 3800L;
     static final long HUD_FADE_MS = 450L;
+    /** Living: stay black this long before treating a missing first frame as failure. */
+    static final long STARTUP_FAIL_MS = 12_000L;
+    /** Living: if setLooping never wraps, restart this long after duration. */
+    static final long LOOP_END_SLACK_MS = 400L;
+    /** Living: rebuild the loop if the playhead does not move for this long. */
+    static final long LOOP_STALL_MS = 2500L;
     /** {@code adb shell am start -n com.gathin.tvhome/.MainActivity --ez jarvis_replay_startup true} */
     static final String EXTRA_REPLAY = "jarvis_replay_startup";
 
@@ -108,15 +117,24 @@ final class JarvisBackdrop {
     boolean hudRevealArmed;
     /** Tests: {@link #startPlayer} kept TextureView alpha across the startup→loop cut. */
     boolean lastKeptFrame;
+    /** Tests / logcat: last {@code setLooping} passed to MediaPlayer. */
+    boolean lastSetLooping;
+    int surfaceRebindCount;
+    String lastFocusResult = "none";
+    boolean lastAudioTrack;
+    long lastLoopDurationMs;
+    int lastErrorWhat;
+    int lastErrorExtra;
 
-    private final Runnable blackTimeout = () -> {
-        blackTimeoutArmed = false;
-        if (showingBlack) {
-            log("timeout-fallback");
-            showStill();
-            revealHud(true);
-        }
-    };
+    private AudioManager audio;
+    private AudioFocusRequest focusRequest;
+    private boolean focusHeld;
+    private int loopPos;
+    private long loopPosAt;
+
+    private final Runnable blackTimeout = this::onBlackTimeout;
+    private final Runnable loopWatchdog = this::onLoopWatchdog;
+    private final Runnable loopStall = this::onLoopStall;
 
     private final Runnable hudReveal = () -> revealHud(false);
 
@@ -128,6 +146,11 @@ final class JarvisBackdrop {
         ctx = root.getContext();
         host = root;
         this.assets = assets;
+        try {
+            audio = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        } catch (RuntimeException ignored) {
+            audio = null;
+        }
         still = new ImageView(ctx);
         still.setId(R.id.jarvisStill);
         still.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -172,6 +195,11 @@ final class JarvisBackdrop {
         root.addView(still, 0, lp);
         root.addView(video, 1, lp);
         root.addView(black, 2, lp);
+        log("init profile=" + GlassProfile.get(ctx)
+                + " still=" + assets.still
+                + " startup=" + assets.startup
+                + " loop=" + assets.loop
+                + " cut=" + (assets.cutToLoop ? 1 : 0));
         showBlack();
     }
 
@@ -183,6 +211,10 @@ final class JarvisBackdrop {
             return;
         }
         if (startupQueued && player != null && !released) return;
+        if (loopInFlight()) {
+            log("loop-inflight");
+            return;
+        }
         if (processCold) {
             processCold = false;
             beginStartup();
@@ -227,6 +259,7 @@ final class JarvisBackdrop {
         startupRenderedAt = 0;
         hideHud();
         showBlack();
+        log("startup-start raw=" + assets.startup);
         play(assets.startup, false);
         scheduleBlackTimeout();
         scheduleHudReveal();
@@ -239,6 +272,10 @@ final class JarvisBackdrop {
             return;
         }
         if (startupQueued && player != null && !released) return;
+        if (loopInFlight()) {
+            log("loop-inflight");
+            return;
+        }
         ensureLoopPlaying();
     }
 
@@ -250,22 +287,28 @@ final class JarvisBackdrop {
     void ensureLoopPlaying() {
         startupQueued = false;
         revealHud(true);
-        boolean bound = rebindCurrentSurface();
-        if (bound && player != null && !released) {
-            try {
-                if (!skipCodec && !player.isPlaying()) player.start();
-                playingRaw = assets.loop;
-                pendingRaw = playingRaw;
-                pendingLoop = true;
-                log("loop-resume");
-                return;
-            } catch (RuntimeException e) {
-                log("loop-resume-fail");
+        if (player != null && !released) {
+            boolean bound = rebindCurrentSurface();
+            if (bound) {
+                try {
+                    if (!skipCodec && !player.isPlaying()) player.start();
+                    playingRaw = assets.loop;
+                    pendingRaw = playingRaw;
+                    pendingLoop = true;
+                    log("loop-resume");
+                    return;
+                } catch (RuntimeException e) {
+                    log("loop-resume-fail");
+                }
             }
         }
         log("loop-rebuild");
         showStill();
         play(assets.loop, true);
+    }
+
+    boolean loopInFlight() {
+        return player != null && !released && pendingRaw == assets.loop;
     }
 
     /**
@@ -283,15 +326,14 @@ final class JarvisBackdrop {
      * kept) will start without ever rendering. Always wrap a new Surface around the live ST.
      */
     boolean rebindCurrentSurface() {
+        surfaceRebindCount++;
         SurfaceTexture st = null;
         try {
             st = video.getSurfaceTexture();
         } catch (RuntimeException ignored) {
         }
         if (st == null) {
-            if (skipCodec) return surfaceReady;
-            surfaceReady = false;
-            return false;
+            return surfaceReady;
         }
         if (player != null && !released) {
             try {
@@ -303,7 +345,7 @@ final class JarvisBackdrop {
         try {
             surface = new Surface(st);
             surfaceReady = true;
-            log("surface-rebind");
+            log("surface-rebind n=" + surfaceRebindCount);
             if (player != null && !released) {
                 player.setSurface(surface);
             }
@@ -324,8 +366,10 @@ final class JarvisBackdrop {
 
     void close() {
         cancelBlackTimeout();
+        cancelLoopWatchdogs();
         handler.removeCallbacks(hudReveal);
         revealHud(true);
+        abandonStartupFocus();
         releasePlayer();
         releaseSurface();
     }
@@ -344,7 +388,9 @@ final class JarvisBackdrop {
         showingStill = false;
         showingBlack = true;
         rendered = false;
-        still.setVisibility(View.VISIBLE);
+        // Living: never flash the cats poster before the startup clip. Fan keeps the
+        // Jarvis still under the black overlay as before.
+        still.setVisibility(assets.cutToLoop ? View.INVISIBLE : View.VISIBLE);
         black.setVisibility(View.VISIBLE);
         black.setBackgroundColor(BLACK);
         video.setVisibility(View.VISIBLE);
@@ -406,6 +452,7 @@ final class JarvisBackdrop {
             startupPlays++;
         }
         if (skipCodec) {
+            lastSetLooping = loop && !assets.cutToLoop;
             log("skip " + name(raw) + (loop ? " loop" : "") + " vol=" + lastVolume);
             released = true;
             cancelBlackTimeout();
@@ -437,10 +484,10 @@ final class JarvisBackdrop {
             MediaPlayer mp = new MediaPlayer();
             player = mp;
             released = false;
-            mp.setLooping(loop);
-            float vol = (!loop && raw == assets.startup) ? 1f : 0f;
-            lastVolume = vol;
-            mp.setVolume(vol, vol);
+            boolean nativeLoop = loop && !assets.cutToLoop;
+            lastSetLooping = nativeLoop;
+            mp.setLooping(nativeLoop);
+            applyAudio(mp, raw, loop);
             try {
                 android.content.res.AssetFileDescriptor afd = ctx.getResources().openRawResourceFd(raw);
                 if (afd == null) {
@@ -464,9 +511,28 @@ final class JarvisBackdrop {
             mp.setOnPreparedListener(p -> {
                 try {
                     if (p != player) return;
-                    log("prepared");
+                    lastAudioTrack = hasAudioTrack(p);
+                    log("prepared " + name(raw)
+                            + (loop ? " loop" : "")
+                            + " vol=" + lastVolume
+                            + " focus=" + lastFocusResult
+                            + " track=" + (lastAudioTrack ? 1 : 0)
+                            + " setLooping=" + (lastSetLooping ? 1 : 0));
                     if (raw == assets.startup) cancelBlackTimeout();
+                    if (loop) {
+                        try {
+                            lastLoopDurationMs = p.getDuration();
+                        } catch (RuntimeException ignored) {
+                            lastLoopDurationMs = 0;
+                        }
+                        log("loop-prepare dur=" + lastLoopDurationMs);
+                    }
                     p.start();
+                    log(loop ? "loop-start" : "startup-playing");
+                    if (loop && assets.cutToLoop) {
+                        scheduleLoopWatchdog(p);
+                        scheduleLoopStall();
+                    }
                 } catch (IllegalStateException e) {
                     fallback("start");
                 }
@@ -478,7 +544,7 @@ final class JarvisBackdrop {
             });
             mp.setOnCompletionListener(p -> {
                 if (p != player) return;
-                log("complete");
+                log("complete " + name(raw));
                 if (loop) {
                     handleLoopComplete();
                     return;
@@ -489,6 +555,8 @@ final class JarvisBackdrop {
                 }
             });
             mp.setOnErrorListener((p, what, extra) -> {
+                lastErrorWhat = what;
+                lastErrorExtra = extra;
                 fallback("error " + what + "/" + extra);
                 return true;
             });
@@ -507,9 +575,16 @@ final class JarvisBackdrop {
         black.setVisibility(View.GONE);
         showingBlack = false;
         showingStill = false;
-        log("rendering-start");
+        log(playingRaw == assets.startup ? "rendering-start startup"
+                : playingRaw == assets.loop ? "rendering-start loop"
+                : "rendering-start");
         if (playingRaw == assets.startup && startupRenderedAt == 0) {
             startupRenderedAt = SystemClock.elapsedRealtime();
+        }
+        if (playingRaw == assets.loop && assets.cutToLoop) {
+            loopPos = 0;
+            loopPosAt = SystemClock.elapsedRealtime();
+            log("loop-first-frame");
         }
     }
 
@@ -518,7 +593,21 @@ final class JarvisBackdrop {
         blackTimeoutArmed = false;
         if (skipCodec) return;
         blackTimeoutArmed = true;
-        handler.postDelayed(blackTimeout, BLACK_TIMEOUT_MS);
+        long wait = assets.cutToLoop ? STARTUP_FAIL_MS : BLACK_TIMEOUT_MS;
+        handler.postDelayed(blackTimeout, wait);
+    }
+
+    private void onBlackTimeout() {
+        blackTimeoutArmed = false;
+        if (!showingBlack) return;
+        if (assets.cutToLoop && startupPending) {
+            log("timeout-keep-black");
+            fallback("startup-timeout");
+            return;
+        }
+        log("timeout-fallback");
+        showStill();
+        revealHud(true);
     }
 
     boolean blackTimeoutPending() {
@@ -539,8 +628,21 @@ final class JarvisBackdrop {
             return false;
         }
         try {
+            int pos = 0;
+            try {
+                pos = p.getCurrentPosition();
+            } catch (RuntimeException ignored) {
+            }
+            if (pos < 400 && rendered) {
+                log("loop-stuck-start pos=" + pos);
+                play(assets.loop, true);
+                return false;
+            }
             p.seekTo(0);
             p.start();
+            loopPos = 0;
+            loopPosAt = SystemClock.elapsedRealtime();
+            if (assets.cutToLoop) scheduleLoopWatchdog(p);
             log("loop-restart");
             return true;
         } catch (RuntimeException e) {
@@ -574,12 +676,18 @@ final class JarvisBackdrop {
         startPlayer(assets.loop, true);
     }
 
+    /** Tests: the living duration watchdog that MStar never fires via onCompletion. */
+    void fireLoopWatchdogForTest() {
+        onLoopWatchdog();
+    }
+
     private void releasePlayer() {
         releasePlayerKeepingFrame(false);
     }
 
     private void releasePlayerKeepingFrame(boolean keepFrame) {
         boolean keepStartup = startupStillOwed();
+        cancelLoopWatchdogs();
         if (!keepFrame) {
             rendered = false;
             video.setAlpha(0f);
@@ -642,6 +750,7 @@ final class JarvisBackdrop {
         startupPending = false;
         startupCompleted = true;
         startupQueued = false;
+        log("startup-complete");
         revealHud(true);
     }
 
@@ -686,8 +795,143 @@ final class JarvisBackdrop {
         log("fallback " + why);
         completeStartup();
         cancelBlackTimeout();
+        cancelLoopWatchdogs();
+        abandonStartupFocus();
         releasePlayer();
         showStill();
+    }
+
+    private void applyAudio(MediaPlayer mp, int raw, boolean loop) {
+        AudioAttributes attrs = mediaAttrs();
+        try {
+            mp.setAudioAttributes(attrs);
+        } catch (RuntimeException ignored) {
+        }
+        float vol = (!loop && raw == assets.startup) ? 1f : 0f;
+        lastVolume = vol;
+        try {
+            mp.setVolume(vol, vol);
+        } catch (RuntimeException ignored) {
+        }
+        if (!loop && raw == assets.startup && assets.cutToLoop) {
+            lastFocusResult = requestStartupFocus(attrs);
+        } else {
+            abandonStartupFocus();
+            if (loop) lastFocusResult = "none";
+        }
+        log("audio vol=" + lastVolume + " focus=" + lastFocusResult
+                + " stream=music clip=" + name(raw));
+    }
+
+    private static AudioAttributes mediaAttrs() {
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                .build();
+    }
+
+    private String requestStartupFocus(AudioAttributes attrs) {
+        if (audio == null) {
+            lastFocusResult = "no-am";
+            return lastFocusResult;
+        }
+        abandonStartupFocus();
+        try {
+            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(attrs)
+                    .setOnAudioFocusChangeListener(i -> { })
+                    .build();
+            int r = audio.requestAudioFocus(focusRequest);
+            focusHeld = r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            lastFocusResult = focusHeld ? "granted" : "denied:" + r;
+        } catch (RuntimeException e) {
+            focusHeld = false;
+            lastFocusResult = "error";
+        }
+        return lastFocusResult;
+    }
+
+    private void abandonStartupFocus() {
+        if (!focusHeld && focusRequest == null) return;
+        try {
+            if (audio != null && focusRequest != null) {
+                audio.abandonAudioFocusRequest(focusRequest);
+            }
+        } catch (RuntimeException ignored) {
+        }
+        focusRequest = null;
+        focusHeld = false;
+    }
+
+    private static boolean hasAudioTrack(MediaPlayer mp) {
+        try {
+            MediaPlayer.TrackInfo[] tracks = mp.getTrackInfo();
+            if (tracks == null) return false;
+            for (MediaPlayer.TrackInfo t : tracks) {
+                if (t != null && t.getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return false;
+    }
+
+    private void scheduleLoopWatchdog(MediaPlayer mp) {
+        handler.removeCallbacks(loopWatchdog);
+        if (!assets.cutToLoop || skipCodec) return;
+        long dur = lastLoopDurationMs;
+        if (dur <= 0 && mp != null) {
+            try {
+                dur = mp.getDuration();
+                lastLoopDurationMs = dur;
+            } catch (RuntimeException ignored) {
+            }
+        }
+        long delay = dur > 0 ? dur + LOOP_END_SLACK_MS : 10_000L;
+        handler.postDelayed(loopWatchdog, delay);
+        log("loop-watchdog ms=" + delay);
+    }
+
+    private void scheduleLoopStall() {
+        handler.removeCallbacks(loopStall);
+        if (!assets.cutToLoop || skipCodec) return;
+        loopPos = -1;
+        loopPosAt = SystemClock.elapsedRealtime();
+        handler.postDelayed(loopStall, 1000);
+    }
+
+    private void onLoopWatchdog() {
+        if (!assets.cutToLoop) return;
+        if (player == null || released || playingRaw != assets.loop) return;
+        log("loop-watchdog-fire");
+        handleLoopComplete();
+    }
+
+    private void onLoopStall() {
+        if (!assets.cutToLoop) return;
+        if (player == null || released || playingRaw != assets.loop) return;
+        int pos = 0;
+        try {
+            pos = player.getCurrentPosition();
+        } catch (RuntimeException ignored) {
+        }
+        if (rendered && loopPos >= 0 && pos == loopPos
+                && SystemClock.elapsedRealtime() - loopPosAt >= LOOP_STALL_MS) {
+            log("loop-stall pos=" + pos);
+            handleLoopComplete();
+            return;
+        }
+        if (pos != loopPos) {
+            loopPos = pos;
+            loopPosAt = SystemClock.elapsedRealtime();
+        }
+        handler.postDelayed(loopStall, 1000);
+    }
+
+    private void cancelLoopWatchdogs() {
+        handler.removeCallbacks(loopWatchdog);
+        handler.removeCallbacks(loopStall);
     }
 
     private void log(String line) {

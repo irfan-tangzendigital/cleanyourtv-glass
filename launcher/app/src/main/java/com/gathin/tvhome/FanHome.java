@@ -86,6 +86,9 @@ final class FanHome {
     static final int CORE_TOP_DP = 256;
     static final int CONTINUE_POSTER_H_DP = 72;
     static final int CONTINUE_CARD_W_DP = 128;
+    /** Living: match the Apps-row dock tile (~120×76 dp) so more of the cats bed shows. */
+    static final int LIVING_CONTINUE_CARD_W_DP = 120;
+    static final int LIVING_CONTINUE_POSTER_H_DP = 44;
 
     private FanHome() {
     }
@@ -269,8 +272,11 @@ final class FanHome {
         }
         View content = root.findViewById(R.id.homeContent);
         if (content != null) content.setBackgroundColor(Color.TRANSPARENT);
+        View black = root.findViewById(R.id.jarvisBlack);
         View still = root.findViewById(R.id.jarvisStill);
-        if (still != null) still.setVisibility(View.VISIBLE);
+        if (still != null && (black == null || black.getVisibility() != View.VISIBLE)) {
+            still.setVisibility(View.VISIBLE);
+        }
     }
 
     static void applyGlass(View card, boolean focused) {
@@ -807,11 +813,12 @@ final class FanHome {
         if (highLow != null) highLow.setVisibility(View.GONE);
     }
 
-    private static void compactContinue(ViewGroup row, float dp) {
+    static void compactContinue(ViewGroup row, float dp) {
         ViewGroup track = row.findViewById(R.id.alfieContinueTrack);
         if (track == null) return;
-        int cardW = Math.round(CONTINUE_CARD_W_DP * dp);
-        int posterH = Math.round(CONTINUE_POSTER_H_DP * dp);
+        boolean living = row.getContext() != null && GlassProfile.isLiving(row.getContext());
+        int cardW = Math.round((living ? LIVING_CONTINUE_CARD_W_DP : CONTINUE_CARD_W_DP) * dp);
+        int posterH = Math.round((living ? LIVING_CONTINUE_POSTER_H_DP : CONTINUE_POSTER_H_DP) * dp);
         for (int i = 0; i < track.getChildCount(); i++) {
             View card = track.getChildAt(i);
             if (card == null) continue;
@@ -827,6 +834,12 @@ final class FanHome {
                     pp.height = posterH;
                     poster.setLayoutParams(pp);
                 }
+            }
+            if (living) {
+                View episode = card.findViewById(R.id.alfieItemEpisode);
+                if (episode != null) episode.setVisibility(View.GONE);
+                View bar = card.findViewById(R.id.alfieItemProgress);
+                if (bar != null) bar.setVisibility(View.GONE);
             }
         }
     }

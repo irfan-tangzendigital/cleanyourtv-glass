@@ -57,13 +57,16 @@ public class LivingBackdropTest {
         assertEquals(R.raw.cats_bg_loop_tv, j.assets.loop);
         assertTrue(j.assets.cutToLoop);
         ImageView still = root.findViewById(R.id.jarvisStill);
-        assertEquals(View.VISIBLE, still.getVisibility());
+        assertEquals("poster must stay hidden until the loop or a fallback",
+                View.INVISIBLE, still.getVisibility());
         j.onStart();
         assertEquals(R.raw.cats_bg_loop_tv, j.playingRaw);
         assertEquals(1f, j.lastStartupVolume, 0.01f);
         assertTrue(j.startupPlays >= 1);
         assertEquals(0f, j.lastVolume, 0.01f);
+        assertFalse(j.lastSetLooping);
         assertTrue(j.showingStill);
+        assertEquals(View.VISIBLE, still.getVisibility());
         assertTrue(j.playerReleased());
     }
 
@@ -93,6 +96,83 @@ public class LivingBackdropTest {
         j.playCutToLoopForTest();
         assertFalse(j.lastKeptFrame);
         assertTrue(j.videoAlpha() < 0.01f);
+        j.close();
+    }
+
+    @Test
+    public void livingLoopDoesNotUseSetLoopingAndWatchdogRestarts() {
+        GlassProfile.set(activity, GlassProfile.LIVING);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = false;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        int before = j.surfaceRebindCount;
+        j.ensureLoopPlaying();
+        assertEquals("warm rebuild must rebind once (play), not twice",
+                before + 1, j.surfaceRebindCount);
+        j.playCutToLoopForTest();
+        assertFalse("MStar setLooping swallows onCompletion; living must seek instead",
+                j.lastSetLooping);
+        assertEquals(R.raw.cats_bg_loop_tv, j.playingRaw);
+        assertEquals(0f, j.lastVolume, 0.01f);
+        assertEquals("none", j.lastFocusResult);
+        j.attachLivePlayerForTest();
+        String beforeLog = j.lastLog;
+        j.fireLoopWatchdogForTest();
+        assertTrue("watchdog log=" + j.lastLog + " before=" + beforeLog,
+                j.lastLog.contains("loop-restart") || j.lastLog.contains("loop-rebuild")
+                        || j.lastLog.contains("loop-watchdog") || j.lastLog.contains("loop-stuck"));
+        j.close();
+    }
+
+    @Test
+    public void livingStartupRequestsMediaFocusAtFullVolume() {
+        GlassProfile.set(activity, GlassProfile.LIVING);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.setSurfaceReadyForTest(true);
+        j.onStart();
+        assertEquals(R.raw.cats_startup_tv, j.playingRaw);
+        assertEquals(1f, j.lastVolume, 0.01f);
+        assertEquals(1f, j.lastStartupVolume, 0.01f);
+        assertFalse("living startup must request AUDIOFOCUS_GAIN_TRANSIENT on STREAM_MUSIC",
+                "none".equals(j.lastFocusResult));
+        j.close();
+    }
+
+    @Test
+    public void livingStartupStaysBlackNotPosterAndRequestsFocus() {
+        GlassProfile.set(activity, GlassProfile.LIVING);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        assertTrue(j.showingBlack);
+        ImageView still = root.findViewById(R.id.jarvisStill);
+        View black = root.findViewById(R.id.jarvisBlack);
+        assertEquals(View.INVISIBLE, still.getVisibility());
+        assertEquals(View.VISIBLE, black.getVisibility());
+        j.onStart();
+        assertEquals(R.raw.cats_startup_tv, j.playingRaw);
+        assertEquals(1f, j.lastVolume, 0.01f);
+        assertEquals(1f, j.lastStartupVolume, 0.01f);
+        assertEquals(View.INVISIBLE, still.getVisibility());
+        assertTrue(j.showingBlack);
+        org.robolectric.Shadows.shadowOf(activity.getMainLooper())
+                .idleFor(java.time.Duration.ofMillis(JarvisBackdrop.BLACK_TIMEOUT_MS + 40));
+        assertTrue("poster must not replace black at the 2.5s fan timeout", j.showingBlack);
+        assertEquals(View.INVISIBLE, still.getVisibility());
+        assertFalse(j.showingStill);
+        j.close();
+    }
+
+    @Test
+    public void fanWarmRebuildStillUsesSetLooping() {
+        GlassProfile.set(activity, GlassProfile.FAN);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.playCutToLoopForTest();
+        assertTrue(j.lastSetLooping);
+        assertFalse(j.lastKeptFrame);
         j.close();
     }
 

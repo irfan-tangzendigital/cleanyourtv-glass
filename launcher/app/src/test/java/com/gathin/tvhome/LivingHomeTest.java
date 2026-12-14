@@ -84,6 +84,18 @@ public class LivingHomeTest {
         assertEquals(R.raw.jarvis_bg_loop_tv, fa.jarvis.assets.loop);
         assertFalse(fa.jarvis.assets.cutToLoop);
         assertEquals(R.raw.jarvis_bg_loop_tv, fa.jarvis.playingRaw);
+        java.util.List<WatchNext.Item> items = new java.util.ArrayList<>();
+        items.add(new WatchNext.Item("Show", "S1 E1", null, null, "com.gathin.tvhome", 10, 100, false));
+        AlfieHome.bindContinue(fa.findViewById(R.id.alfieContinue), fa, items);
+        FanHome.compactContinue(fa.findViewById(R.id.alfieContinue),
+                fa.getResources().getDisplayMetrics().density);
+        ViewGroup fanTrack = fa.findViewById(R.id.alfieContinueTrack);
+        View fanCard = fanTrack.getChildAt(0);
+        assertEquals(Math.round(FanHome.CONTINUE_CARD_W_DP
+                        * fa.getResources().getDisplayMetrics().density),
+                fanCard.getLayoutParams().width);
+        assertEquals(View.VISIBLE,
+                fanCard.findViewById(R.id.alfieItemEpisode).getVisibility());
         fc.destroy();
 
         Intent alfie = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
@@ -151,6 +163,27 @@ public class LivingHomeTest {
         assertEquals(Math.round(FanHome.CONTENT_BOTTOM_DP * dm.density), content.getPaddingBottom());
         TextView apps = a.findViewById(R.id.fanAppsTitle);
         assertEquals("Apps", String.valueOf(apps.getText()));
+        java.util.List<WatchNext.Item> items = new java.util.ArrayList<>();
+        items.add(new WatchNext.Item("Show", "S1 E1", null, null, "com.gathin.tvhome", 10, 100, false));
+        items.add(new WatchNext.Item("Film", " ", null, null, "com.gathin.tvhome", 10, 100, false));
+        ViewGroup continueRow = a.findViewById(R.id.alfieContinue);
+        AlfieHome.bindContinue(continueRow, a, items);
+        layout(root, w, h);
+        ViewGroup track = a.findViewById(R.id.alfieContinueTrack);
+        assertTrue(track.getChildCount() > 0);
+        View card = track.getChildAt(0);
+        View poster = card.findViewById(R.id.alfieItemPoster);
+        int cardW = card.getLayoutParams().width;
+        int posterH = poster.getLayoutParams().height;
+        int expectW = Math.round(FanHome.LIVING_CONTINUE_CARD_W_DP * dm.density);
+        int expectH = Math.round(FanHome.LIVING_CONTINUE_POSTER_H_DP * dm.density);
+        assertEquals("living continue width", expectW, cardW);
+        assertEquals("living continue poster", expectH, posterH);
+        assertTrue("living continue must be smaller than fan's 128×72",
+                cardW <= Math.round(FanHome.CONTINUE_CARD_W_DP * dm.density)
+                        && posterH < Math.round(FanHome.CONTINUE_POSTER_H_DP * dm.density));
+        View episode = card.findViewById(R.id.alfieItemEpisode);
+        assertEquals(View.GONE, episode.getVisibility());
         c.destroy();
     }
 
