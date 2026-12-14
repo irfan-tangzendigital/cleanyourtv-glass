@@ -3,6 +3,8 @@ package com.gathin.tvhome;
 import android.content.Context;
 import android.graphics.SurfaceTexture;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
@@ -40,6 +42,12 @@ final class JarvisBackdrop {
     /** Reveal the home HUD around this far into startup, as the clip settles into the loop. */
     static final long HUD_REVEAL_MS = 3800L;
     static final long HUD_FADE_MS = 450L;
+    /**
+     * Cold boot only: wait this long for HDMI / ARC / eARC before starting the
+     * unmuted clip. Inferred: ARC often attaches after Glass's process, so audio
+     * started immediately is dropped. Measured: YouTube later plays through ARC.
+     */
+    static final long OUTPUT_WAIT_MS = 3500L;
     /** Living: stay black this long before treating a missing first frame as failure. */
     static final long STARTUP_FAIL_MS = 12_000L;
     /** Living: if setLooping never wraps, restart this long after duration. */
@@ -137,6 +145,21 @@ final class JarvisBackdrop {
     boolean preparedDuringBlack;
     /** Tests: {@link #rebindCurrentSurface} must not invent a Surface. */
     boolean blockSurfaceForTest;
+    /**
+     * Tests: override {@link AudioOutputs#hasHdmiOutput}. {@code null} queries
+     * AudioManager. Existing unit tests set {@code true} so they do not wait.
+     */
+    static Boolean testHdmiPresent;
+    boolean waitingForOutput;
+    /** {@code none}/{@code skip}/{@code no-wait}/{@code ready}/{@code waiting}/{@code hdmi}/{@code timeout}. */
+    String lastOutputWait = "none";
+    boolean lastWillNotPauseWhenDucked;
+    int lastFocusChange;
+    /** Cold-process boot clip: wait for HDMI. Home-rail replay and app-switch do not. */
+    boolean coldBootStartup;
+
+    private AudioDeviceCallback outputCb;
+    private final Runnable outputWaitTimeout = this::onOutputWaitTimeout;
 
     private AudioManager audio;
     private AudioFocusRequest focusRequest;
@@ -219,7 +242,7 @@ final class JarvisBackdrop {
     void onStart() {
         if (consumeStandbyReplay()) return;
         if (startupStillOwed()) {
-            beginStartup();
+            beginStartup(coldBootStartup);
             return;
         }
         if (startupQueued && player != null && !released) return;
@@ -229,7 +252,7 @@ final class JarvisBackdrop {
         }
         if (processCold) {
             processCold = false;
-            beginStartup();
+            beginStartup(true);
         } else {
             ensureLoopPlaying();
         }
@@ -242,7 +265,7 @@ final class JarvisBackdrop {
     void replayStartup() {
         pendingStandbyReplay = false;
         processCold = false;
-        beginStartup();
+        beginStartup(false);
     }
 
     void onScreenOff() {
@@ -260,27 +283,45 @@ final class JarvisBackdrop {
         if (!pendingStandbyReplay) return false;
         pendingStandbyReplay = false;
         log("standby-wake");
-        beginStartup();
+        beginStartup(false);
         return true;
     }
 
-    private void beginStartup() {
+    /**
+     * @param waitOutput cold-process boot only: prepare during black, then {@code start()}
+     *                   once HDMI-ARC is listed (or {@link #OUTPUT_WAIT_MS} elapses).
+     *                   Home-rail replay, standby wake and app-switch pass {@code false}.
+     */
+    private void beginStartup(boolean waitOutput) {
+        coldBootStartup = waitOutput;
+        cancelOutputWait();
         startupQueued = true;
         startupPending = true;
         startupCompleted = false;
         startupRenderedAt = 0;
         hideHud();
         showBlack();
-        log("startup-start raw=" + assets.startup);
+        log("startup-start raw=" + assets.startup + " waitOutput=" + (waitOutput ? 1 : 0));
         play(assets.startup, false);
-        scheduleBlackTimeout();
+        if (skipCodec) {
+            lastOutputWait = "skip";
+            waitingForOutput = false;
+            return;
+        }
+        if (waitOutput && !hdmiOutputReady()) {
+            armOutputWait();
+        } else {
+            lastOutputWait = waitOutput ? "ready" : "no-wait";
+            waitingForOutput = false;
+            scheduleBlackTimeout();
+        }
         scheduleHudReveal();
     }
 
     void onResume() {
         if (consumeStandbyReplay()) return;
         if (startupStillOwed()) {
-            beginStartup();
+            beginStartup(coldBootStartup);
             return;
         }
         if (startupQueued && player != null && !released) return;
@@ -382,6 +423,7 @@ final class JarvisBackdrop {
 
     void close() {
         cancelBlackTimeout();
+        cancelOutputWait();
         cancelLoopWatchdogs();
         handler.removeCallbacks(hudReveal);
         revealHud(true);
@@ -485,9 +527,10 @@ final class JarvisBackdrop {
             return;
         }
         rebindCurrentSurface();
-        // Living startup: prepare during black even before TextureView has a Surface, so
-        // MStar is not still configuring when the first frame should show.
-        boolean prepareInBlack = assets.cutToLoop && !loop && raw == assets.startup;
+        // Startup: prepare during black even before TextureView has a Surface, so
+        // MStar is not still configuring when the first frame should show. Shared
+        // with fan: bedroom .25 also lags when the decoder races boot.
+        boolean prepareInBlack = !loop && raw == assets.startup;
         if (!surfaceReady && !prepareInBlack) {
             log("wait-surface " + name(raw));
             if (loop && !showingBlack) showStill();
@@ -576,7 +619,7 @@ final class JarvisBackdrop {
                     return;
                 }
                 if (raw == assets.startup) {
-                    if (assets.cutToLoop && !rendered && !surfaceReady) {
+                    if (!rendered && !surfaceReady) {
                         log("complete-wait-surface");
                         return;
                     }
@@ -587,7 +630,7 @@ final class JarvisBackdrop {
             mp.setOnErrorListener((p, what, extra) -> {
                 lastErrorWhat = what;
                 lastErrorExtra = extra;
-                if (assets.cutToLoop && raw == assets.startup && !surfaceReady) {
+                if (raw == assets.startup && !surfaceReady) {
                     log("prepare-retry-surface " + what + "/" + extra);
                     return true;
                 }
@@ -597,7 +640,7 @@ final class JarvisBackdrop {
             log("prepare-async " + name(raw) + (surfaceReady ? "" : " nosurface"));
             mp.prepareAsync();
         } catch (RuntimeException e) {
-            if (assets.cutToLoop && raw == assets.startup && !surfaceReady) {
+            if (raw == assets.startup && !surfaceReady) {
                 log("prepare-retry-surface create");
                 return;
             }
@@ -639,6 +682,10 @@ final class JarvisBackdrop {
     private void onBlackTimeout() {
         blackTimeoutArmed = false;
         if (!showingBlack) return;
+        if (waitingForOutput) {
+            log("timeout-keep-black output-wait");
+            return;
+        }
         if (assets.cutToLoop && startupPending) {
             log("timeout-keep-black");
             fallback("startup-timeout");
@@ -698,21 +745,116 @@ final class JarvisBackdrop {
     private void maybeStartPrepared() {
         MediaPlayer p = player;
         if (p == null || released || !preparedReady || playbackStarted) return;
+        if (waitingForOutput) {
+            log("prepared-wait-output " + name(playingRaw));
+            return;
+        }
         if (!surfaceReady || surface == null) {
             log("prepared-wait-surface " + name(playingRaw));
             return;
         }
         try {
             p.setSurface(surface);
+            if (!pendingLoop && playingRaw == assets.startup) {
+                lastFocusResult = requestStartupFocus(mediaAttrs());
+            }
             p.start();
             playbackStarted = true;
-            log(pendingLoop ? "loop-start" : "startup-playing");
+            log(pendingLoop ? "loop-start" : "startup-playing"
+                    + " vol=" + lastVolume
+                    + " focus=" + lastFocusResult
+                    + " output=" + lastOutputWait);
+            if (!pendingLoop && playingRaw == assets.startup && !blackTimeoutArmed) {
+                scheduleBlackTimeout();
+            }
             if (pendingLoop && assets.cutToLoop) {
                 scheduleLoopWatchdog(p);
                 scheduleLoopStall();
             }
         } catch (IllegalStateException e) {
             fallback("start");
+        }
+    }
+
+    boolean hdmiOutputReady() {
+        if (testHdmiPresent != null) return testHdmiPresent;
+        return AudioOutputs.hasHdmiOutput(audio);
+    }
+
+    boolean outputWaitPending() {
+        return waitingForOutput;
+    }
+
+    /** Tests: HDMI-ARC attached while the cold-boot wait is armed. */
+    void notifyHdmiForTest() {
+        testHdmiPresent = true;
+        onOutputsChanged();
+    }
+
+    void fireOutputWaitTimeoutForTest() {
+        onOutputWaitTimeout();
+    }
+
+    private void armOutputWait() {
+        waitingForOutput = true;
+        lastOutputWait = "waiting";
+        log("output-wait devices=" + AudioOutputs.describeOutputs(audio));
+        handler.removeCallbacks(outputWaitTimeout);
+        handler.postDelayed(outputWaitTimeout, OUTPUT_WAIT_MS);
+        if (audio == null || outputCb != null) return;
+        try {
+            outputCb = new AudioDeviceCallback() {
+                @Override
+                public void onAudioDevicesAdded(AudioDeviceInfo[] added) {
+                    onOutputsChanged();
+                }
+
+                @Override
+                public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
+                }
+            };
+            audio.registerAudioDeviceCallback(outputCb, handler);
+        } catch (RuntimeException e) {
+            log("output-cb-fail");
+        }
+    }
+
+    private void onOutputsChanged() {
+        if (!waitingForOutput) return;
+        if (!hdmiOutputReady()) return;
+        lastOutputWait = "hdmi";
+        log("output-hdmi devices=" + AudioOutputs.describeOutputs(audio));
+        waitingForOutput = false;
+        handler.removeCallbacks(outputWaitTimeout);
+        unregisterOutputCb();
+        scheduleBlackTimeout();
+        maybeStartPrepared();
+    }
+
+    private void onOutputWaitTimeout() {
+        if (!waitingForOutput) return;
+        lastOutputWait = "timeout";
+        waitingForOutput = false;
+        handler.removeCallbacks(outputWaitTimeout);
+        unregisterOutputCb();
+        log("output-timeout devices=" + AudioOutputs.describeOutputs(audio));
+        scheduleBlackTimeout();
+        maybeStartPrepared();
+    }
+
+    private void cancelOutputWait() {
+        waitingForOutput = false;
+        handler.removeCallbacks(outputWaitTimeout);
+        unregisterOutputCb();
+    }
+
+    private void unregisterOutputCb() {
+        AudioDeviceCallback cb = outputCb;
+        outputCb = null;
+        if (cb == null || audio == null) return;
+        try {
+            audio.unregisterAudioDeviceCallback(cb);
+        } catch (RuntimeException ignored) {
         }
     }
 
@@ -862,7 +1004,7 @@ final class JarvisBackdrop {
 
     private void fallback(String why) {
         log("fallback " + why);
-        if (assets.cutToLoop && showingBlack && startupPending && !rendered) {
+        if (showingBlack && startupPending && !rendered) {
             log("fallback-keep-black " + why);
             return;
         }
@@ -892,11 +1034,11 @@ final class JarvisBackdrop {
             mp.setVolume(vol, vol);
         } catch (RuntimeException ignored) {
         }
-        if (!loop && raw == assets.startup && assets.cutToLoop) {
-            lastFocusResult = requestStartupFocus(attrs);
-        } else {
+        if (loop || raw != assets.startup) {
             abandonStartupFocus();
             if (loop) lastFocusResult = "none";
+        } else if (!waitingForOutput) {
+            lastFocusResult = requestStartupFocus(attrs);
         }
         log("audio vol=" + lastVolume + " focus=" + lastFocusResult
                 + " stream=music preferred=" + lastPreferredDevice
@@ -918,9 +1060,10 @@ final class JarvisBackdrop {
         }
         abandonStartupFocus();
         try {
+            lastWillNotPauseWhenDucked = true;
             focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(attrs)
-                    .setOnAudioFocusChangeListener(i -> { })
+                    .setOnAudioFocusChangeListener(this::onStartupFocusChange)
                     .build();
             int r = audio.requestAudioFocus(focusRequest);
             focusHeld = r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
@@ -930,6 +1073,31 @@ final class JarvisBackdrop {
             lastFocusResult = "error";
         }
         return lastFocusResult;
+    }
+
+    /**
+     * Startup is USAGE_MEDIA at volume 1. Ignore duck; restore 1.0 on GAIN.
+     * Never mute on LOSS — the clip is short and ARC may steal then return.
+     */
+    private void onStartupFocusChange(int focus) {
+        lastFocusChange = focus;
+        if (focus == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+            log("focus-duck-ignored");
+            return;
+        }
+        if (focus == AudioManager.AUDIOFOCUS_GAIN) {
+            focusHeld = true;
+            if (player != null && !released && playingRaw == assets.startup && !pendingLoop) {
+                try {
+                    player.setVolume(1f, 1f);
+                    lastVolume = 1f;
+                } catch (RuntimeException ignored) {
+                }
+            }
+            log("focus-gain vol=" + lastVolume);
+            return;
+        }
+        log("focus-loss " + focus);
     }
 
     private void abandonStartupFocus() {

@@ -82,6 +82,51 @@ final class AudioOutputs {
         return address != null && n.equalsIgnoreCase(address);
     }
 
+    /**
+     * HDMI / ARC / eARC sink. {@link AudioDeviceInfo#TYPE_HDMI_EARC} is 29 (API 31);
+     * the numeric value is used so SDK 26 still compiles.
+     */
+    static boolean isHdmiSink(int type) {
+        return type == AudioDeviceInfo.TYPE_HDMI
+                || type == AudioDeviceInfo.TYPE_HDMI_ARC
+                || type == 29;
+    }
+
+    /**
+     * True when {@link AudioManager#GET_DEVICES_OUTPUTS} already lists an HDMI
+     * sink the MediaPlayer can use. Inferred at boot: ARC often attaches a few
+     * seconds after Glass's process starts.
+     */
+    static boolean hasHdmiOutput(AudioManager am) {
+        if (am == null) return false;
+        try {
+            AudioDeviceInfo[] outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+            if (outs == null) return false;
+            for (AudioDeviceInfo d : outs) {
+                if (d != null && isHdmiSink(d.getType())) return true;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return false;
+    }
+
+    static String describeOutputs(AudioManager am) {
+        if (am == null) return "none";
+        StringBuilder sb = new StringBuilder();
+        try {
+            AudioDeviceInfo[] outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+            if (outs == null || outs.length == 0) return "empty";
+            for (AudioDeviceInfo d : outs) {
+                if (d == null) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(d.getType());
+            }
+        } catch (RuntimeException e) {
+            return "error";
+        }
+        return sb.length() == 0 ? "empty" : sb.toString();
+    }
+
     static boolean hasBluetoothA2dp(Context ctx) {
         if (ctx == null) return false;
         AudioManager am;

@@ -134,6 +134,20 @@ public class AudioOutputsTest {
     }
 
     @Test
+    public void hdmiSinkTypesCoverArcAndEarc() {
+        assertTrue(AudioOutputs.isHdmiSink(android.media.AudioDeviceInfo.TYPE_HDMI));
+        assertTrue(AudioOutputs.isHdmiSink(android.media.AudioDeviceInfo.TYPE_HDMI_ARC));
+        assertTrue(AudioOutputs.isHdmiSink(29));
+        assertFalse(AudioOutputs.isHdmiSink(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER));
+        assertFalse(AudioOutputs.isHdmiSink(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP));
+        android.media.AudioManager am = (android.media.AudioManager)
+                RuntimeEnvironment.getApplication().getSystemService(Context.AUDIO_SERVICE);
+        assertFalse("Robolectric has no HDMI-ARC; Glass must wait on a real TV",
+                AudioOutputs.hasHdmiOutput(am));
+        assertNotNull(AudioOutputs.describeOutputs(am));
+    }
+
+    @Test
     public void describeAndLog() {
         AudioOutputs.log("tap speakers name=TV speakers addr=null");
         assertTrue(AudioOutputs.lastLog.contains("tap speakers"));

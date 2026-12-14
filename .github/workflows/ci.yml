@@ -135,6 +135,11 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
+          name: glass-tv-fan.apk
+          path: glass-tv.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
           name: glass-theme
           path: |
             glass/theme/config.json

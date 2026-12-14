@@ -41,6 +41,7 @@ public class JarvisBackdropTest {
         GlassProfile.set(activity, GlassProfile.DEFAULT);
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = true;
+        JarvisBackdrop.testHdmiPresent = true;
     }
 
     @After
@@ -48,6 +49,7 @@ public class JarvisBackdropTest {
         GlassProfile.set(activity, GlassProfile.DEFAULT);
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.testHdmiPresent = null;
     }
 
     @Test
@@ -164,6 +166,45 @@ public class JarvisBackdropTest {
         assertFalse(j.handleLoopComplete());
         assertTrue(j.lastLog.contains("loop-rebuild") || j.lastLog.contains("skip"));
         assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
+    }
+
+    @Test
+    public void fanStartupUsesMediaFocusNoPreferredDevice() {
+        GlassProfile.set(activity, GlassProfile.FAN);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop.testHdmiPresent = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.setSurfaceReadyForTest(true);
+        j.onStart();
+        assertEquals(R.raw.jarvis_startup_tv, j.playingRaw);
+        assertEquals(1f, j.lastVolume, 0.01f);
+        assertEquals(android.media.AudioAttributes.USAGE_MEDIA, j.lastAudioUsage);
+        assertEquals(android.media.AudioAttributes.CONTENT_TYPE_MOVIE, j.lastAudioContent);
+        assertEquals("none", j.lastPreferredDevice);
+        assertFalse(j.lastSetPreferredDevice);
+        assertTrue(j.lastWillNotPauseWhenDucked);
+        assertFalse("HDMI already listed: no wait", j.outputWaitPending());
+        assertEquals("ready", j.lastOutputWait);
+        j.close();
+    }
+
+    @Test
+    public void fanColdBootWaitsForHdmiThenTimeout() {
+        GlassProfile.set(activity, GlassProfile.FAN);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop.testHdmiPresent = false;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.setSurfaceReadyForTest(true);
+        j.onStart();
+        assertTrue(j.outputWaitPending());
+        assertEquals("waiting", j.lastOutputWait);
+        assertTrue(j.showingBlack);
+        j.fireOutputWaitTimeoutForTest();
+        assertEquals("timeout", j.lastOutputWait);
+        assertFalse(j.outputWaitPending());
+        j.close();
     }
 
     @Test

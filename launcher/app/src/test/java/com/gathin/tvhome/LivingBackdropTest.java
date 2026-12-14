@@ -39,6 +39,7 @@ public class LivingBackdropTest {
         GlassProfile.set(activity, GlassProfile.DEFAULT);
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = true;
+        JarvisBackdrop.testHdmiPresent = true;
     }
 
     @After
@@ -46,6 +47,7 @@ public class LivingBackdropTest {
         GlassProfile.set(activity, GlassProfile.DEFAULT);
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.testHdmiPresent = null;
     }
 
     @Test
@@ -143,6 +145,62 @@ public class LivingBackdropTest {
         assertEquals("loop-inflight", j.lastLog);
         assertEquals(R.raw.cats_bg_loop_tv, j.playingRaw);
         assertFalse(j.playerReleased());
+        j.close();
+    }
+
+    @Test
+    public void coldBootWaitsForHdmiBeforeStartThenPlaysAtFullVolume() {
+        GlassProfile.set(activity, GlassProfile.LIVING);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop.testHdmiPresent = false;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.setSurfaceReadyForTest(true);
+        j.onStart();
+        assertEquals(R.raw.cats_startup_tv, j.playingRaw);
+        assertTrue("cold boot must wait for HDMI-ARC log=" + j.lastLog, j.outputWaitPending());
+        assertEquals("waiting", j.lastOutputWait);
+        assertFalse("must not start() before ARC is listed", j.playbackStarted);
+        assertEquals(1f, j.lastVolume, 0.01f);
+        assertEquals(android.media.AudioAttributes.USAGE_MEDIA, j.lastAudioUsage);
+        assertEquals(android.media.AudioAttributes.CONTENT_TYPE_MOVIE, j.lastAudioContent);
+        assertFalse(j.lastSetPreferredDevice);
+        j.notifyHdmiForTest();
+        assertFalse(j.outputWaitPending());
+        assertEquals("hdmi", j.lastOutputWait);
+        assertTrue("start after ARC log=" + j.lastLog, j.playbackStarted || j.lastLog.contains("startup-playing")
+                || j.lastLog.contains("prepared-wait") || j.lastLog.contains("output-hdmi"));
+        assertEquals(1f, j.lastVolume, 0.01f);
+        j.close();
+    }
+
+    @Test
+    public void homeRailReplayDoesNotWaitForHdmi() {
+        GlassProfile.set(activity, GlassProfile.LIVING);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = false;
+        JarvisBackdrop.testHdmiPresent = false;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.setSurfaceReadyForTest(true);
+        j.replayStartup();
+        assertFalse("Home tap must not wait for HDMI", j.outputWaitPending());
+        assertEquals("no-wait", j.lastOutputWait);
+        j.close();
+    }
+
+    @Test
+    public void coldBootTimeoutStartsAnyway() {
+        GlassProfile.set(activity, GlassProfile.LIVING);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop.testHdmiPresent = false;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.setSurfaceReadyForTest(true);
+        j.onStart();
+        assertTrue(j.outputWaitPending());
+        j.fireOutputWaitTimeoutForTest();
+        assertFalse(j.outputWaitPending());
+        assertEquals("timeout", j.lastOutputWait);
         j.close();
     }
 
