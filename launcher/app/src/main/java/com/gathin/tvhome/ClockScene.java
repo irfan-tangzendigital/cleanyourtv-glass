@@ -23,6 +23,7 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import java.io.File;
@@ -93,6 +94,7 @@ final class ClockScene {
     /** Bumped by stop(): a decode started before it finds a different number and drops its result. Main thread only. */
     private int wallpaperGeneration;
     private final boolean alfie;
+    private JarvisBackdrop jarvis;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -164,14 +166,13 @@ final class ClockScene {
                 if (ambient != null) ambient.setVisibility(View.GONE);
                 ViewGroup host = content != null && content.getParent() instanceof ViewGroup
                         ? (ViewGroup) content.getParent() : null;
-                if (host != null) {
-                    android.widget.ImageView still = new android.widget.ImageView(root.getContext());
-                    still.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-                    still.setImageResource(R.drawable.jarvis_bg_clean);
-                    still.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                    host.addView(still, 0, new ViewGroup.LayoutParams(
+                if (host instanceof FrameLayout) {
+                    FrameLayout bed = new FrameLayout(root.getContext());
+                    bed.setBackgroundColor(0xFF000000);
+                    host.addView(bed, 0, new ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                    host.setBackgroundColor(0x00000000);
+                    jarvis = new JarvisBackdrop(bed);
+                    jarvis.showStill();
                 }
             } else if (ambient instanceof AlfieBackdrop) {
                 ((AlfieBackdrop) ambient).setClockLeaves(true);
@@ -199,6 +200,7 @@ final class ClockScene {
         if (wallpaperFile != null && !wallpaperShown) loadWallpaper();
         live = true;
         startNowPlayingWatch();
+        if (jarvis != null) jarvis.startMutedLoop();
     }
 
     void stop() {
@@ -208,6 +210,11 @@ final class ClockScene {
         handler.removeCallbacksAndMessages(null);   // the tick and any glow steps still queued
         content.animate().cancel();
         wallpaperGeneration++;   // a decode still running must not attach its picture to a stopped scene
+        if (jarvis != null) jarvis.close();
+    }
+
+    JarvisBackdrop jarvis() {
+        return jarvis;
     }
 
     /** Test and bind path: show the shared now-playing row. Hidden when title is empty. */

@@ -2,7 +2,6 @@ package com.gathin.tvhome;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
-import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -26,9 +25,8 @@ import java.util.Collections;
 import java.util.Map;
 
 /**
- * Maps the remote's Input button to the system input switcher, from any app. Remotes such as the Chromecast voice
- * remote send KEYCODE_TV for it, others (KTC and Kalley Realtek Google TV remotes) KEYCODE_TV_INPUT; on Google TV
- * the stock launcher handles both, so with the stock launcher disabled the button does nothing. Buttons listed in
+ * Maps the remote's Input button to {@link InputsLaunch}, from any app. Remotes such as the Chromecast voice
+ * remote send KEYCODE_TV for it, others (KTC and Kalley Realtek Google TV remotes) KEYCODE_TV_INPUT. Buttons listed in
  * input_key_keycodes (config.xml or a theme) open the input switcher the same way, and app_keys start an app (a
  * YouTube button that only the stock launcher answered).
  *
@@ -42,7 +40,6 @@ import java.util.Map;
  */
 public class InputKeyService extends AccessibilityService {
 
-    private static final String ACTION_VIEW_INPUTS = "com.android.tv.action.VIEW_INPUTS";
     /** The Control Center opens this long after asking for its screenshot even when none has come. */
     private static final long CAPTURE_WAIT_MS = 350;
 
@@ -173,10 +170,7 @@ public class InputKeyService extends AccessibilityService {
         }
         if (!isInputKey(code)) return false;
         if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
-            try {
-                startActivity(new Intent(ACTION_VIEW_INPUTS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (ActivityNotFoundException ignored) {
-            }
+            InputsLaunch.open(this);
         }
         return KeyFilter.consume(code, true);
     }

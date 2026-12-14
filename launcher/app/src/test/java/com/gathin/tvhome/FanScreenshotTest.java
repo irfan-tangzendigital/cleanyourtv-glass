@@ -141,8 +141,9 @@ public class FanScreenshotTest {
         assertTrue("now playing overlaps Continue Watching npBottom=" + npBottom + " cwTop=" + cwTop,
                 npBottom <= cwTop);
         ViewGroup rail = a.findViewById(R.id.fanRail);
-        assertEquals(5, rail.getChildCount());
+        assertEquals(6, rail.getChildCount());
         assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailWifi).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailInputs).getVisibility());
         View content = a.findViewById(R.id.homeContent);
         float dp = a.getResources().getDisplayMetrics().density;
         assertEquals(Math.round(FanHome.CONTENT_BOTTOM_DP * dp), content.getPaddingBottom());
@@ -193,6 +194,34 @@ public class FanScreenshotTest {
         assertEquals(View.GONE, caption.getVisibility());
         assertEquals(Math.round(FanHome.RAIL_BUTTON_DP * a.getResources().getDisplayMetrics().density),
                 home.getLayoutParams().width);
+        c.destroy();
+    }
+
+    @Test
+    public void fanRailInputsFocus() throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stamp(root, R.id.clock, "14:45");
+        stamp(root, R.id.date, "Thu, 10 Dec 2026");
+        fill(root, a);
+        if (a.jarvis != null) a.jarvis.showStill();
+        View inputs = a.findViewById(R.id.fanRailInputs);
+        assertTrue(inputs.requestFocus());
+        FanHome.topButtonFocus(inputs, true);
+        capture(root, "fan-rail-inputs.png");
+        assertTrue(inputs.isFocused());
+        ViewGroup rail = a.findViewById(R.id.fanRail);
+        assertEquals(6, rail.getChildCount());
+        assertEquals(R.id.fanRailInputs, rail.getChildAt(1).getId());
+        assertEquals(R.id.btnSettings, rail.getChildAt(5).getId());
+        View caption = a.findViewById(R.id.topButtonCaption);
+        assertNotNull(caption);
+        assertEquals(View.GONE, caption.getVisibility());
+        assertEquals(Math.round(FanHome.RAIL_BUTTON_DP * a.getResources().getDisplayMetrics().density),
+                inputs.getLayoutParams().width);
         c.destroy();
     }
 

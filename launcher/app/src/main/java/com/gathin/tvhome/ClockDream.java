@@ -5,10 +5,15 @@ import android.service.dreams.DreamService;
 /**
  * Screensaver: the launcher's thin clock and date over Home's current wallpaper (ClockScene).
  * Weather and prayer are the last cache, never a live fetch from the dream.
+ * Fan: muted Jarvis loop behind the clock; still PNG until the first decoded frame.
  */
 public class ClockDream extends DreamService {
 
     private ClockScene scene;
+
+    ClockScene scene() {
+        return scene;
+    }
 
     @Override
     public void onAttachedToWindow() {
@@ -26,12 +31,12 @@ public class ClockDream extends DreamService {
     @Override
     public void onDreamingStarted() {
         super.onDreamingStarted();
-        scene.start();
+        if (scene != null) scene.start();
     }
 
     @Override
     public void onDreamingStopped() {
-        scene.stop();
+        if (scene != null) scene.stop();
         super.onDreamingStopped();
     }
 

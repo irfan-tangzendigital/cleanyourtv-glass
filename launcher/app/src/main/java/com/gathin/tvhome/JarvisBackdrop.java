@@ -20,7 +20,8 @@ import android.widget.ImageView;
  * Warm app-switch / screensaver return: static frame immediately, then the muted loop.
  * Pause/stop always release the decoder. A daydream does not fire SCREEN_OFF, so return
  * rebinds a fresh Surface to the current TextureView and rebuilds the loop — it does
- * not replay startup. Default and Alfie never construct this.
+ * not replay startup. ClockDream on fan calls {@link #startMutedLoop()} so the loop also
+ * plays inside the dream window. Default and Alfie never construct this.
  *
  * TextureView stays {@link View#VISIBLE} (alpha 0 until the first decoded frame) so Android
  * attaches a SurfaceTexture. The still PNG is always underneath as the fallback.
@@ -225,6 +226,16 @@ final class JarvisBackdrop {
             }
         }
         log("loop-rebuild");
+        showStill();
+        play(R.raw.jarvis_bg_loop_tv, true);
+    }
+
+    /**
+     * ClockDream / ClockActivity: muted ambient loop only. Never startup, never HUD hide.
+     * Still is shown until the first decoded frame (or forever if the decoder fails).
+     */
+    void startMutedLoop() {
+        startupQueued = false;
         showStill();
         play(R.raw.jarvis_bg_loop_tv, true);
     }

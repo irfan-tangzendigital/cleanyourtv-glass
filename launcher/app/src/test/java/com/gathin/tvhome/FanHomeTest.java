@@ -86,9 +86,15 @@ public class FanHomeTest {
         assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailApps).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.btnSettings).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailWifi).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.fanRailInputs).getVisibility());
         ViewGroup rail = a.findViewById(R.id.fanRail);
-        assertEquals(5, rail.getChildCount());
+        assertEquals(6, rail.getChildCount());
+        assertEquals(R.id.fanRailHome, rail.getChildAt(0).getId());
+        assertEquals(R.id.fanRailInputs, rail.getChildAt(1).getId());
+        assertEquals(R.id.btnControlCenter, rail.getChildAt(2).getId());
+        assertEquals(R.id.fanRailApps, rail.getChildAt(3).getId());
         assertEquals(R.id.fanRailWifi, rail.getChildAt(4).getId());
+        assertEquals(R.id.btnSettings, rail.getChildAt(5).getId());
         assertEquals(View.VISIBLE, a.findViewById(R.id.jarvisStill).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.jarvisVideo).getVisibility());
         assertNull(a.findViewById(R.id.widgetRow).findViewById(R.id.ptCard));
@@ -185,20 +191,20 @@ public class FanHomeTest {
     }
 
     @Test
-    public void railButtonsAreUniformCirclesAndDpadWalksAllFive() {
+    public void railButtonsAreUniformCirclesAndDpadWalksAllSix() {
         Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.FAN);
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
         MainActivity a = c.create().start().resume().get();
         View root = a.findViewById(R.id.root);
         layout(root);
         ViewGroup rail = a.findViewById(R.id.fanRail);
-        assertEquals(5, rail.getChildCount());
+        assertEquals(6, rail.getChildCount());
         float dp = a.getResources().getDisplayMetrics().density;
         int side = Math.round(FanHome.RAIL_BUTTON_DP * dp);
         int pad = Math.round((FanHome.RAIL_BUTTON_DP - FanHome.RAIL_ICON_DP) / 2f * dp);
-        int[] ids = {R.id.fanRailHome, R.id.btnControlCenter, R.id.fanRailApps,
-                R.id.btnSettings, R.id.fanRailWifi};
-        for (int iBtn = 0; iBtn < 5; iBtn++) {
+        int[] ids = {R.id.fanRailHome, R.id.fanRailInputs, R.id.btnControlCenter, R.id.fanRailApps,
+                R.id.fanRailWifi, R.id.btnSettings};
+        for (int iBtn = 0; iBtn < 6; iBtn++) {
             View b = rail.getChildAt(iBtn);
             assertTrue(b.isFocusable());
             assertEquals(ids[iBtn], b.getId());
@@ -210,19 +216,34 @@ public class FanHomeTest {
                 assertEquals(ImageView.ScaleType.CENTER_INSIDE, ((ImageView) b).getScaleType());
             }
         }
+        assertTrue("6 rail buttons must fit 540dp",
+                rail.getHeight() <= Math.round(540 * dp) || rail.getMeasuredHeight() <= Math.round(540 * dp));
+        assertEquals(View.GONE, a.findViewById(R.id.btnInputs).getVisibility());
+        View anchor = a.inputsAnchor(false);
+        assertNotNull(anchor);
+        assertEquals(R.id.fanRailInputs, anchor.getId());
         assertTrue(rail.getChildAt(0).requestFocus());
+        FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(R.id.fanRailInputs, root.findFocus().getId());
         FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_DOWN));
         assertEquals(R.id.btnControlCenter, root.findFocus().getId());
         FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_DOWN));
         assertEquals(R.id.fanRailApps, root.findFocus().getId());
         FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_DOWN));
-        assertEquals(R.id.btnSettings, root.findFocus().getId());
+        assertEquals(R.id.fanRailWifi, root.findFocus().getId());
         FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(R.id.btnSettings, root.findFocus().getId());
+        FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_UP));
         assertEquals(R.id.fanRailWifi, root.findFocus().getId());
         FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_UP));
-        assertEquals(R.id.btnSettings, root.findFocus().getId());
-        FanHome.onHomeNavKey(root, down(KeyEvent.KEYCODE_DPAD_UP));
         assertEquals(R.id.fanRailApps, root.findFocus().getId());
+        InputsLaunch.lastFired = "";
+        InputsLaunch.open(a);
+        assertTrue("shared Inputs must fire a spec, got " + InputsLaunch.lastFired,
+                InputsLaunch.lastFired.contains(InputsLaunch.PICKER)
+                        || InputsLaunch.lastFired.contains(InputsLaunch.VIEW_INPUTS)
+                        || InputsLaunch.lastFired.contains(InputsLaunch.TVLAUNCHER)
+                        || InputsLaunch.lastFired.contains(InputsLaunch.LAUNCHERX));
         c.destroy();
     }
 

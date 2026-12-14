@@ -27,6 +27,7 @@ import android.widget.TextView;
  *
  * <p>Replay Jarvis startup + boot chime: tap the Home icon on the left rail while already
  * on Home, or {@code adb shell am start -n com.gathin.tvhome/.MainActivity --ez jarvis_replay_startup true}.
+ * Left rail (top to bottom): Home, Inputs, Control Center, All Apps, Wi-Fi, Settings.
  * Long-press Home still opens Inputs. Standby wake ({@code SCREEN_OFF} → {@code SCREEN_ON}) also replays.
  */
 final class FanHome {
@@ -614,15 +615,13 @@ final class FanHome {
                     ((MainActivity) activity).jarvis.replayStartup();
                 }
             });
-            View inputs = root.findViewById(R.id.btnInputs);
-            home.setOnLongClickListener(v -> {
-                if (inputs != null) {
-                    inputs.performClick();
-                    return true;
-                }
-                return false;
-            });
             rail.addView(home);
+        }
+        if (rail.findViewById(R.id.fanRailInputs) == null) {
+            ImageView inputsBtn = railButton(activity, R.id.fanRailInputs, R.drawable.ic_input,
+                    activity.getString(R.string.inputs), dp);
+            inputsBtn.setOnClickListener(v -> InputsLaunch.open(activity));
+            rail.addView(inputsBtn);
         }
         adoptIntoRail(rail, root.findViewById(R.id.btnControlCenter),
                 R.drawable.ic_control_center, dp);
@@ -640,8 +639,6 @@ final class FanHome {
             });
             rail.addView(apps);
         }
-        adoptIntoRail(rail, root.findViewById(R.id.btnSettings),
-                R.drawable.ic_settings, dp);
         if (rail.findViewById(R.id.fanRailWifi) == null) {
             ImageView wifi = railButton(activity, R.id.fanRailWifi, R.drawable.ic_wifi,
                     activity.getString(R.string.wifi), dp);
@@ -650,6 +647,23 @@ final class FanHome {
                 if (pill != null) pill.performClick();
             });
             rail.addView(wifi);
+        }
+        adoptIntoRail(rail, root.findViewById(R.id.btnSettings),
+                R.drawable.ic_settings, dp);
+        orderRail(rail,
+                rail.findViewById(R.id.fanRailHome),
+                rail.findViewById(R.id.fanRailInputs),
+                rail.findViewById(R.id.btnControlCenter),
+                rail.findViewById(R.id.fanRailApps),
+                rail.findViewById(R.id.fanRailWifi),
+                rail.findViewById(R.id.btnSettings));
+        View home = rail.findViewById(R.id.fanRailHome);
+        View inputsBtn = rail.findViewById(R.id.fanRailInputs);
+        if (home != null && inputsBtn != null) {
+            home.setOnLongClickListener(v -> {
+                inputsBtn.performClick();
+                return true;
+            });
         }
         View wifiPill = root.findViewById(R.id.btnWifi);
         if (wifiPill != null && wifiPill.getParent() != rail) wifiPill.setVisibility(View.GONE);
@@ -662,6 +676,16 @@ final class FanHome {
         for (int i = 0; i < rail.getChildCount(); i++) {
             View b = rail.getChildAt(i);
             b.setOnFocusChangeListener((view, focused) -> topButtonFocus(view, focused));
+        }
+    }
+
+    /** Home, Inputs, Control Center, All Apps, Wi-Fi, Settings. */
+    private static void orderRail(LinearLayout rail, View... buttons) {
+        if (rail == null) return;
+        for (View b : buttons) {
+            if (b == null) continue;
+            if (b.getParent() == rail) rail.removeView(b);
+            rail.addView(b);
         }
     }
 

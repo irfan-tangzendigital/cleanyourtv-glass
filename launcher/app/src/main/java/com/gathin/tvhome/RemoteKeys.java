@@ -259,13 +259,7 @@ final class RemoteKeys {
     static void launch(Context ctx, String pkg) {
         if (pkg == null || runAction(ctx, pkg)) return;
         if (INPUTS.equals(pkg)) {
-            // This launcher's own Inputs menu, as InputsRequestActivity opens it: addressed to Home directly, so a
-            // vendor input picker that also answers VIEW_INPUTS never turns it into a chooser.
-            try {
-                ctx.startActivity(new Intent(ctx, MainActivity.class).setAction(MainActivity.ACTION_VIEW_INPUTS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (ActivityNotFoundException ignored) {
-            }
+            InputsLaunch.open(ctx);
             return;
         }
         String inputId = inputId(pkg);

@@ -826,7 +826,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
         btnInputs = findViewById(R.id.btnInputs);
         View btnSettings = findViewById(R.id.btnSettings);
-        btnInputs.setOnClickListener(v -> showInputs());
+        btnInputs.setOnClickListener(v -> InputsLaunch.open(this));
         btnWifi.setOnClickListener(v -> openNetworkPill());
         btnWifi.setOnLongClickListener(v -> {
             open(systemIntent(Settings.ACTION_WIFI_SETTINGS));
@@ -3327,8 +3327,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         open(new Intent(inputAction).setDataAndType(uri, "vnd.android.cursor.item/channel"));
     }
 
-    /** Dropdown menu under the Inputs pill: HDMI ports (with connection state), AV and Live TV. */
-    private void showInputs() {
+    /**
+     * In-app HDMI / AV / Live TV picker from {@link TvInputManager}. Shared fallback when the
+     * TV's own {@code VIEW_INPUTS} panel does not resolve. Package-visible for {@link InputsLaunch}.
+     */
+    void showInputs() {
         // A configured source panel and no Live TV row to offer next to it: the panel is the whole menu.
         // The BYINTEK U4 needs this, as its TvInputManager lists three HDMI ports and an AV input it doesn't have.
         List<CoocaaSources.Source> coocaa = coocaaSources ? CoocaaSources.list(this) : Collections.emptyList();
@@ -3337,10 +3340,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             return;
         }
         // top_menu: the pill is gone, so the list hangs under the gear, growing inward from the right.
-        // Read the switch, not the pill: show_inputs_pill=false hides the pill too, and there the list
-        // keeps its usual place.
+        // Fan HUD hides btnInputs, so pick any shown rail/settings view — a GONE pill made
+        // showAsDropDown a silent no-op.
         boolean underGear = topMenu;
-        View anchor = findViewById(underGear ? R.id.btnSettings : R.id.btnInputs);
+        View anchor = inputsAnchor(underGear);
+        if (anchor == null) {
+            Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
+            return;
+        }
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
         LinearLayout rows = panel.findViewById(R.id.rows);
 
@@ -3354,7 +3361,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         boolean tunerIsHw = false;
         boolean tunerIsAnalog = false;
         if (tim != null) {
-            List<TvInputInfo> inputs = new ArrayList<>(tim.getTvInputList());
+            List<TvInputInfo> inputs = new ArrayList<>();
+            try {
+                List<TvInputInfo> listed = tim.getTvInputList();
+                if (listed != null) inputs.addAll(listed);
+            } catch (RuntimeException ignored) {
+            }
             // HDMI ports first in port order, then AV and the rest.
             Collections.sort(inputs, (a, b) -> {
                 boolean ha = a.getType() == TvInputInfo.TYPE_HDMI, hb = b.getType() == TvInputInfo.TYPE_HDMI;
@@ -3496,8 +3508,37 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         popup.setWidth(Math.max(width, Math.min(panel.getMeasuredWidth(), (int) (360 * density))));
 
         int alignment = getResources().getBoolean(R.bool.rtl_menu_bar) != underGear ? Gravity.END : Gravity.START;
-        dropIn(popup, panel, anchor, alignment);
+        try {
+            dropIn(popup, panel, anchor, alignment);
+        } catch (RuntimeException e) {
+            try {
+                popup.showAtLocation(root != null ? root : anchor, Gravity.CENTER, 0, 0);
+            } catch (RuntimeException e2) {
+                Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
         rows.getChildAt(0).requestFocus();
+    }
+
+    /** Visible attached view to hang the Inputs popup from. GONE pills (fan HUD) are skipped. */
+    View inputsAnchor(boolean underGear) {
+        View[] candidates = {
+                underGear ? findViewById(R.id.btnSettings) : btnInputs,
+                findViewById(R.id.fanRailInputs),
+                findViewById(R.id.fanRail),
+                findViewById(R.id.btnSettings),
+                findViewById(R.id.btnControlCenter),
+                root
+        };
+        for (View v : candidates) {
+            if (v == null || v.getVisibility() != View.VISIBLE) continue;
+            return v;
+        }
+        for (View v : candidates) {
+            if (v != null && v.isAttachedToWindow()) return v;
+        }
+        return root != null ? root : btnInputs;
     }
 
     private PopupWindow glassPopup(View panel, int width) {
@@ -3567,7 +3608,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         LinearLayout rows = panel.findViewById(R.id.rows);
         PopupWindow popup = glassPopup(panel, (int) (220 * density));
         // Inputs opens its own list once this one has closed.
-        if (showInputsMenuRow) addInputRow(rows, popup, R.drawable.ic_input, getString(R.string.inputs), -1, () -> root.post(this::showInputs));
+        if (showInputsMenuRow) addInputRow(rows, popup, R.drawable.ic_input, getString(R.string.inputs), -1,
+                () -> root.post(() -> InputsLaunch.open(this)));
         addInputRow(rows, popup, R.drawable.ic_wifi, getString(R.string.quick_network), -1, this::openNetworkPill);
         CharSequence network = wifiIconOnly ? btnWifi.getContentDescription() : btnWifi.getText();
         if (!TextUtils.isEmpty(network)) {
