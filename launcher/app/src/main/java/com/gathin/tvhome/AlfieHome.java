@@ -1740,7 +1740,7 @@ final class AlfieHome {
     }
 
     private static void launchMaybePulse(Context ctx, Runnable go) {
-        if (ctx != null && GlassProfile.isFan(ctx)) {
+        if (ctx != null && GlassProfile.fanHud(ctx)) {
             View root = null;
             if (ctx instanceof Activity) {
                 Activity a = (Activity) ctx;

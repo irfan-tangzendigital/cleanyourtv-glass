@@ -38,12 +38,14 @@ public class JarvisBackdropTest {
         View clock = new View(activity);
         clock.setId(R.id.clockStack);
         root.addView(clock);
+        GlassProfile.set(activity, GlassProfile.DEFAULT);
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = true;
     }
 
     @After
     public void tearDown() {
+        GlassProfile.set(activity, GlassProfile.DEFAULT);
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = false;
     }

@@ -364,6 +364,9 @@ public class FanScreenshotTest {
         capture(root, "alfie-home.png");
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieBackdrop).getVisibility());
         assertFalse(GlassProfile.isFan(a));
+        assertFalse(GlassProfile.isLiving(a));
+        assertFalse(GlassProfile.fanHud(a));
+        assertNull(a.jarvis);
         TextClock clock = a.findViewById(R.id.clock);
         assertEquals(AlfieHome.CLOCK_SP * a.getResources().getDisplayMetrics().scaledDensity,
                 clock.getTextSize(), 1.5f);

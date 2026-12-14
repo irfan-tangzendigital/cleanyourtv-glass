@@ -162,7 +162,7 @@ final class ClockScene {
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         if (alfie) {
             wallpaperShown = true;
-            if (GlassProfile.isFan(root.getContext())) {
+            if (GlassProfile.fanHud(root.getContext())) {
                 if (ambient != null) ambient.setVisibility(View.GONE);
                 ViewGroup host = content != null && content.getParent() instanceof ViewGroup
                         ? (ViewGroup) content.getParent() : null;
@@ -474,7 +474,7 @@ final class ClockScene {
         if (alfie) {
             wallpaperShown = true;
             wallpaperFile = null;
-            if (!GlassProfile.isFan(ctx) && ambient instanceof AlfieBackdrop) {
+            if (!GlassProfile.fanHud(ctx) && ambient instanceof AlfieBackdrop) {
                 ((AlfieBackdrop) ambient).setClockLeaves(true);
             }
             return;
@@ -668,7 +668,7 @@ final class ClockScene {
     static void paintDigits(View root) {
         if (root == null) return;
         boolean alfieDigits = root.findViewById(R.id.dreamAlfie) != null;
-        boolean fanDigits = GlassProfile.isFan(root.getContext());
+        boolean fanDigits = GlassProfile.fanHud(root.getContext());
         if (fanDigits) FanHome.padLockClock(root);
         int digitFill = fanDigits ? 0xFFFFFFFF : DIGIT_FILL;
         android.graphics.Typeface thin = null;

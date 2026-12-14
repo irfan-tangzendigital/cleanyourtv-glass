@@ -21,7 +21,7 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Fan ClockDream: muted Jarvis loop starts on dreamingStarted and is released on stop.
- * Default / alfie ClockScene never builds a Jarvis bed.
+ * Living ClockDream uses the cats loop the same way. Default / alfie never build a video bed.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -102,6 +102,51 @@ public class ClockDreamTest {
         dream.onDetachedFromWindow();
         assertTrue(j.playerReleased());
         c.destroy();
+    }
+
+    @Test
+    public void livingDreamStartsMutedCatsLoopThenReleases() {
+        GlassProfile.set(activity, GlassProfile.LIVING);
+        JarvisBackdrop.skipCodec = true;
+        FrameLayout host = new FrameLayout(activity);
+        View root = LayoutInflater.from(activity).inflate(R.layout.dream_clock_alfie, host, true);
+        ClockScene scene = new ClockScene(root);
+        JarvisBackdrop j = scene.jarvis();
+        assertNotNull("living clock must own a video bed", j);
+        assertEquals(R.drawable.cats_bg_clean, j.assets.still);
+        assertEquals(R.raw.cats_startup_tv, j.assets.startup);
+        assertEquals(R.raw.cats_bg_loop_tv, j.assets.loop);
+        assertTrue(j.assets.cutToLoop);
+        assertEquals(0, j.startupPlays);
+
+        scene.start();
+        assertEquals(R.raw.cats_bg_loop_tv, j.playingRaw);
+        assertEquals("dream must never play the cats boot clip", 0, j.startupPlays);
+
+        j.attachLivePlayerForTest();
+        assertFalse(j.playerReleased());
+        assertEquals(R.raw.cats_bg_loop_tv, j.playingRaw);
+        assertEquals(0, j.startupPlays);
+
+        scene.stop();
+        assertTrue(j.playerReleased());
+        assertEquals(0, j.startupPlays);
+    }
+
+    @Test
+    public void fanDreamStillUsesJarvisNotCats() {
+        GlassProfile.set(activity, GlassProfile.FAN);
+        JarvisBackdrop.skipCodec = true;
+        FrameLayout host = new FrameLayout(activity);
+        View root = LayoutInflater.from(activity).inflate(R.layout.dream_clock_alfie, host, true);
+        ClockScene scene = new ClockScene(root);
+        JarvisBackdrop j = scene.jarvis();
+        assertNotNull(j);
+        assertEquals(R.raw.jarvis_bg_loop_tv, j.assets.loop);
+        assertFalse(j.assets.cutToLoop);
+        scene.start();
+        assertEquals(R.raw.jarvis_bg_loop_tv, j.playingRaw);
+        scene.stop();
     }
 
     @Test

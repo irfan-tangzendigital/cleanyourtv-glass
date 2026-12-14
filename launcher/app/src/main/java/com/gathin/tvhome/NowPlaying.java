@@ -448,7 +448,7 @@ final class NowPlaying {
             if (np != null) {
                 AlfieHome.bindNowPlaying(np, t, a, MediaSessions.bitmapArt(meta),
                         position(), duration(), isPlaying());
-                if (GlassProfile.isFan(activity)) FanHome.tintSeeker(np);
+                if (GlassProfile.fanHud(activity)) FanHome.tintSeeker(np);
             }
         }
         listenTitle.setText(t);
@@ -542,7 +542,7 @@ final class NowPlaying {
         if (GlassProfile.hudHome(activity)) {
             View np = activity.findViewById(R.id.npBlockAlfie);
             AlfieHome.setNpPlaying(np, playing, state.getState());
-            if (GlassProfile.isFan(activity)) FanHome.tintSeeker(np);
+            if (GlassProfile.fanHud(activity)) FanHome.tintSeeker(np);
         }
     }
 
@@ -625,7 +625,7 @@ final class NowPlaying {
         setIfChanged(listenRemaining, r);
         if (GlassProfile.hudHome(activity)) {
             View np = activity.findViewById(R.id.npBlockAlfie);
-            if (np != null) paintHudElapsed(np, pos, d, p, GlassProfile.isFan(activity));
+            if (np != null) paintHudElapsed(np, pos, d, p, GlassProfile.fanHud(activity));
         }
     }
 

@@ -654,7 +654,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             grid.addItemDecoration(dockDecoration);
         }
         if (getResources().getBoolean(R.bool.liquid_glass) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && !GlassProfile.isFan(this)) {
+                && !GlassProfile.fanHud(this)) {
             LiquidGlass glass = new LiquidGlass(root, findViewById(R.id.homeContent));
             liquidGlass = glass;
             if (dockDecoration != null) {
@@ -691,7 +691,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 widgets.setNowPlayingPage(nowPlaying.homeBlock());
             }
         }
-        if (GlassProfile.isFan(this)) {
+        if (GlassProfile.fanHud(this)) {
             jarvis = new JarvisBackdrop(root);
         }
         if (GlassProfile.isAlfie(this)) {
@@ -702,7 +702,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 } catch (RuntimeException ignored) {
                 }
             }
-        } else if (GlassProfile.isFan(this)) {
+        } else if (GlassProfile.fanHud(this)) {
             getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             root.setBackgroundColor(Color.TRANSPARENT);
             FanHome.apply(this, root, nowPlaying);
@@ -893,12 +893,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             topButtons.setLayoutParams(tlp);
             topButtons.setGravity(Gravity.CENTER_VERTICAL);
         }
-        if (iconOnlyButtons && !GlassProfile.isFan(this)) {
+        if (iconOnlyButtons && !GlassProfile.fanHud(this)) {
             if (cfg.wifiLabelWidth > 0) btnWifi.setMaxWidth(Math.round(cfg.wifiLabelWidth * density));
             else makeIconOnly(btnWifi);
             makeIconOnly((TextView) btnSettings);
         }
-        if (!GlassProfile.isFan(this)) {
+        if (!GlassProfile.fanHud(this)) {
             if (cfg.iconOnlyInputs) makeIconOnly((TextView) btnInputs);
             if (cfg.iconOnlySettings && !iconOnlyButtons && !cfg.topMenu) {
                 makeIconOnly((TextView) btnSettings);
@@ -916,7 +916,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                if (GlassProfile.isFan(MainActivity.this)) {
+                if (GlassProfile.fanHud(MainActivity.this)) {
                     FanHome.focusDownFromTop(root);
                     return true;
                 }
@@ -955,7 +955,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         for (View button : pills) {
             boolean liftThis = advancedEffects || liftPills;
             button.setOnFocusChangeListener((view, focused) -> {
-                if (GlassProfile.isFan(MainActivity.this)) {
+                if (GlassProfile.fanHud(MainActivity.this)) {
                     FanHome.topButtonFocus(view, focused);
                     if (topButtonCaption != null) {
                         topButtonCaption.setVisibility(View.GONE);
@@ -1526,7 +1526,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (GlassProfile.hudHome(this) && AlfieHome.carrying()) {
             if (AlfieHome.onKey(event)) return true;
         }
-        if (GlassProfile.isFan(this) && !reordering && FanHome.onHomeNavKey(root, event)) {
+        if (GlassProfile.fanHud(this) && !reordering && FanHome.onHomeNavKey(root, event)) {
             return true;
         }
         if (GlassProfile.hudHome(this) && !reordering && AlfieHome.onHomeNavKey(root, event)) {
@@ -2015,7 +2015,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      */
     private void applySideInsets() {
         View content = findViewById(R.id.homeContent);
-        if (GlassProfile.isFan(this)) {
+        if (GlassProfile.fanHud(this)) {
             float dp = getResources().getDisplayMetrics().density;
             int start = Math.round(FanHome.CONTENT_START_DP * dp);
             int end = Math.round(FanHome.CONTENT_END_DP * dp);
@@ -2645,7 +2645,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /** The first top-bar button after Inputs that is shown, in bar order (top_bar_apps, the network pill, ...); Settings is always there. */
     private View firstTopButton() {
-        if (GlassProfile.isFan(this)) {
+        if (GlassProfile.fanHud(this)) {
             View home = findViewById(R.id.fanRailHome);
             if (home != null) return home;
             View cc = findViewById(R.id.btnControlCenter);
@@ -3072,7 +3072,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** Caption under an icon-only top-bar button while it has focus. */
     private void onTopButtonFocus(View view, boolean focused) {
         if (topButtonCaption == null) return;
-        if (GlassProfile.isFan(this)) {
+        if (GlassProfile.fanHud(this)) {
             topButtonCaption.setVisibility(View.GONE);
             topButtonCaption.setTag(null);
             return;

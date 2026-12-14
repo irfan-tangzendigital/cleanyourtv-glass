@@ -11,9 +11,11 @@ import java.util.Locale;
 
 /**
  * Per-TV look. Default is the current Glass home. {@code alfie} is Alfie's bedroom PRISM+.
- * {@code fan} is Fan's bedroom PRISM+ (Jarvis HUD). Stored in app prefs so
+ * {@code fan} is Fan's bedroom PRISM+ (Jarvis HUD). {@code living} is the living-room
+ * PRISM+ and master-bedroom Xiaomi (same HUD, cats video). Stored in app prefs so
  * {@code adb install -r} keeps it. Set with:
- * {@code adb shell am start -n com.gathin.tvhome/.MainActivity --es glass_profile fan}
+ * {@code adb shell am start -n com.gathin.tvhome/.MainActivity --es glass_profile living}
+ * Switch back with {@code --es glass_profile default}.
  */
 final class GlassProfile {
 
@@ -23,6 +25,7 @@ final class GlassProfile {
     static final String ACTION = "com.gathin.tvhome.SET_PROFILE";
     static final String ALFIE = "alfie";
     static final String FAN = "fan";
+    static final String LIVING = "living";
     static final String DEFAULT = "";
 
     /** One installed package per slot; missing slots are skipped. Last slot is Play Store as Apps. */
@@ -79,9 +82,18 @@ final class GlassProfile {
         return FAN.equals(get(ctx));
     }
 
-    /** Alfie or Fan: labelled dock + Continue Watching, no default grid/MUIS. */
+    static boolean isLiving(Context ctx) {
+        return LIVING.equals(get(ctx));
+    }
+
+    /** Fan bedroom or living room: cyan HUD, 6-icon rail, video bed. */
+    static boolean fanHud(Context ctx) {
+        return isFan(ctx) || isLiving(ctx);
+    }
+
+    /** Alfie, Fan or living: labelled dock + Continue Watching, no default grid/MUIS. */
     static boolean hudHome(Context ctx) {
-        return isAlfie(ctx) || isFan(ctx);
+        return isAlfie(ctx) || fanHud(ctx);
     }
 
     static boolean prayerEnabled(boolean configOn, boolean hidePrayer) {
@@ -93,6 +105,7 @@ final class GlassProfile {
         String n = name.trim().toLowerCase(Locale.ROOT);
         if (ALFIE.equals(n)) return ALFIE;
         if (FAN.equals(n)) return FAN;
+        if (LIVING.equals(n)) return LIVING;
         return DEFAULT;
     }
 

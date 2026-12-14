@@ -153,7 +153,7 @@ final class Widgets {
         model.setPrayer(hasId("prayer"));
         rebuildTrack();
         int n = model.pageCount();
-        if (n == 0 || GlassProfile.isFan(context)) {
+        if (n == 0 || GlassProfile.fanHud(context)) {
             strip.setVisibility(View.GONE);
             stopRotate();
             notifyNowPlayingPage();

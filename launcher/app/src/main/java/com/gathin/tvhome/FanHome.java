@@ -22,8 +22,10 @@ import android.widget.TextClock;
 import android.widget.TextView;
 
 /**
- * Fan profile ({@code glass_profile=fan}): Stark Tower cyan HUD over Jarvis video,
- * laid out for 960×540 dp (1920×1080 @ 320 dpi). Default and Alfie TVs never call this.
+ * Fan / living HUD ({@code glass_profile=fan} or {@code living}): Stark Tower cyan HUD
+ * over a video bed, laid out for 960×540 dp (1920×1080 @ 320 dpi) and holding at
+ * 1280×720 dp. Default and Alfie TVs never call this. Living uses the cats clips;
+ * Fan keeps Jarvis.
  *
  * <p>Replay Jarvis startup + boot chime: tap the Home icon on the left rail while already
  * on Home, or {@code adb shell am start -n com.gathin.tvhome/.MainActivity --ez jarvis_replay_startup true}.
@@ -89,7 +91,7 @@ final class FanHome {
     }
 
     static boolean themed(Context ctx) {
-        return ctx != null && GlassProfile.isFan(ctx);
+        return ctx != null && GlassProfile.fanHud(ctx);
     }
 
     static void apply(Activity activity, View root, NowPlaying nowPlaying) {

@@ -15,16 +15,17 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 /**
- * Fan-only Jarvis video wallpaper. Cold start / standby wake / Home-rail replay: pure black,
- * play {@code jarvis_startup_tv} unmuted (boot chime), then muted looping ambient bed.
- * Warm app-switch / screensaver return: static frame immediately, then the muted loop.
+ * Fan / living video wallpaper. Cold start / standby wake / Home-rail replay: pure black,
+ * play the profile's startup clip (Jarvis chime, or cats with AAC), then muted looping bed.
+ * Living hard-cuts startup's last frame into the loop's first frame (no fade). Warm
+ * app-switch / screensaver return: static frame immediately, then the muted loop.
  * Pause/stop always release the decoder. A daydream does not fire SCREEN_OFF, so return
  * rebinds a fresh Surface to the current TextureView and rebuilds the loop — it does
- * not replay startup. ClockDream on fan calls {@link #startMutedLoop()} so the loop also
- * plays inside the dream window. Default and Alfie never construct this.
+ * not replay startup. ClockDream on fan/living calls {@link #startMutedLoop()} so the
+ * loop also plays inside the dream window. Default and Alfie never construct this.
  *
  * TextureView stays {@link View#VISIBLE} (alpha 0 until the first decoded frame) so Android
- * attaches a SurfaceTexture. The still PNG is always underneath as the fallback.
+ * attaches a SurfaceTexture. The still is always underneath as the fallback.
  */
 final class JarvisBackdrop {
 
@@ -44,8 +45,38 @@ final class JarvisBackdrop {
     /** Robolectric / unit tests: skip MediaPlayer, keep stage tracking. */
     static boolean skipCodec;
 
+    /** Still / startup / loop ids plus whether startup's last frame cuts into the loop. */
+    static final class Assets {
+        final int still;
+        final int startup;
+        final int loop;
+        final boolean cutToLoop;
+
+        Assets(int still, int startup, int loop, boolean cutToLoop) {
+            this.still = still;
+            this.startup = startup;
+            this.loop = loop;
+            this.cutToLoop = cutToLoop;
+        }
+
+        static Assets jarvis() {
+            return new Assets(R.drawable.jarvis_bg_clean, R.raw.jarvis_startup_tv,
+                    R.raw.jarvis_bg_loop_tv, false);
+        }
+
+        static Assets cats() {
+            return new Assets(R.drawable.cats_bg_clean, R.raw.cats_startup_tv,
+                    R.raw.cats_bg_loop_tv, true);
+        }
+
+        static Assets forProfile(Context ctx) {
+            return GlassProfile.isLiving(ctx) ? cats() : jarvis();
+        }
+    }
+
     private final Context ctx;
     private final FrameLayout host;
+    final Assets assets;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final View black;
     private final ImageView still;
@@ -75,6 +106,8 @@ final class JarvisBackdrop {
     int startupPlays;
     boolean hudHidden;
     boolean hudRevealArmed;
+    /** Tests: {@link #startPlayer} kept TextureView alpha across the startup→loop cut. */
+    boolean lastKeptFrame;
 
     private final Runnable blackTimeout = () -> {
         blackTimeoutArmed = false;
@@ -88,12 +121,17 @@ final class JarvisBackdrop {
     private final Runnable hudReveal = () -> revealHud(false);
 
     JarvisBackdrop(FrameLayout root) {
+        this(root, Assets.forProfile(root.getContext()));
+    }
+
+    JarvisBackdrop(FrameLayout root, Assets assets) {
         ctx = root.getContext();
         host = root;
+        this.assets = assets;
         still = new ImageView(ctx);
         still.setId(R.id.jarvisStill);
         still.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        still.setImageResource(R.drawable.jarvis_bg_clean);
+        still.setImageResource(assets.still);
         still.setVisibility(View.VISIBLE);
         still.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         video = new TextureView(ctx);
@@ -189,7 +227,7 @@ final class JarvisBackdrop {
         startupRenderedAt = 0;
         hideHud();
         showBlack();
-        play(R.raw.jarvis_startup_tv, false);
+        play(assets.startup, false);
         scheduleBlackTimeout();
         scheduleHudReveal();
     }
@@ -216,7 +254,7 @@ final class JarvisBackdrop {
         if (bound && player != null && !released) {
             try {
                 if (!skipCodec && !player.isPlaying()) player.start();
-                playingRaw = R.raw.jarvis_bg_loop_tv;
+                playingRaw = assets.loop;
                 pendingRaw = playingRaw;
                 pendingLoop = true;
                 log("loop-resume");
@@ -227,7 +265,7 @@ final class JarvisBackdrop {
         }
         log("loop-rebuild");
         showStill();
-        play(R.raw.jarvis_bg_loop_tv, true);
+        play(assets.loop, true);
     }
 
     /**
@@ -237,7 +275,7 @@ final class JarvisBackdrop {
     void startMutedLoop() {
         startupQueued = false;
         showStill();
-        play(R.raw.jarvis_bg_loop_tv, true);
+        play(assets.loop, true);
     }
 
     /**
@@ -340,7 +378,7 @@ final class JarvisBackdrop {
         }
         player = new MediaPlayer();
         released = false;
-        playingRaw = R.raw.jarvis_bg_loop_tv;
+        playingRaw = assets.loop;
         pendingRaw = playingRaw;
         pendingLoop = true;
     }
@@ -362,8 +400,8 @@ final class JarvisBackdrop {
         pendingRaw = raw;
         pendingLoop = loop;
         playingRaw = raw;
-        lastVolume = (!loop && raw == R.raw.jarvis_startup_tv) ? 1f : 0f;
-        if (raw == R.raw.jarvis_startup_tv) {
+        lastVolume = (!loop && raw == assets.startup) ? 1f : 0f;
+        if (raw == assets.startup) {
             lastStartupVolume = lastVolume;
             startupPlays++;
         }
@@ -371,9 +409,9 @@ final class JarvisBackdrop {
             log("skip " + name(raw) + (loop ? " loop" : "") + " vol=" + lastVolume);
             released = true;
             cancelBlackTimeout();
-            if (raw == R.raw.jarvis_startup_tv) {
+            if (raw == assets.startup) {
                 completeStartup();
-                play(R.raw.jarvis_bg_loop_tv, true);
+                play(assets.loop, true);
             } else if (loop) {
                 showStill();
             }
@@ -389,15 +427,18 @@ final class JarvisBackdrop {
     }
 
     private void startPlayer(int raw, boolean loop) {
-        releasePlayer();
+        boolean keepFrame = assets.cutToLoop && loop && raw == assets.loop
+                && (rendered || video.getAlpha() > 0.5f);
+        lastKeptFrame = keepFrame;
+        releasePlayerKeepingFrame(keepFrame);
         rendered = false;
-        video.setAlpha(0f);
+        if (!keepFrame) video.setAlpha(0f);
         try {
             MediaPlayer mp = new MediaPlayer();
             player = mp;
             released = false;
             mp.setLooping(loop);
-            float vol = (!loop && raw == R.raw.jarvis_startup_tv) ? 1f : 0f;
+            float vol = (!loop && raw == assets.startup) ? 1f : 0f;
             lastVolume = vol;
             mp.setVolume(vol, vol);
             try {
@@ -424,7 +465,7 @@ final class JarvisBackdrop {
                 try {
                     if (p != player) return;
                     log("prepared");
-                    if (raw == R.raw.jarvis_startup_tv) cancelBlackTimeout();
+                    if (raw == assets.startup) cancelBlackTimeout();
                     p.start();
                 } catch (IllegalStateException e) {
                     fallback("start");
@@ -442,9 +483,9 @@ final class JarvisBackdrop {
                     handleLoopComplete();
                     return;
                 }
-                if (raw == R.raw.jarvis_startup_tv) {
+                if (raw == assets.startup) {
                     completeStartup();
-                    play(R.raw.jarvis_bg_loop_tv, true);
+                    play(assets.loop, true);
                 }
             });
             mp.setOnErrorListener((p, what, extra) -> {
@@ -467,7 +508,7 @@ final class JarvisBackdrop {
         showingBlack = false;
         showingStill = false;
         log("rendering-start");
-        if (playingRaw == R.raw.jarvis_startup_tv && startupRenderedAt == 0) {
+        if (playingRaw == assets.startup && startupRenderedAt == 0) {
             startupRenderedAt = SystemClock.elapsedRealtime();
         }
     }
@@ -493,7 +534,7 @@ final class JarvisBackdrop {
     boolean handleLoopComplete() {
         MediaPlayer p = player;
         if (p == null) {
-            play(R.raw.jarvis_bg_loop_tv, true);
+            play(assets.loop, true);
             log("loop-rebuild");
             return false;
         }
@@ -503,7 +544,7 @@ final class JarvisBackdrop {
             log("loop-restart");
             return true;
         } catch (RuntimeException e) {
-            play(R.raw.jarvis_bg_loop_tv, true);
+            play(assets.loop, true);
             log("loop-rebuild");
             return false;
         }
@@ -524,10 +565,25 @@ final class JarvisBackdrop {
         }
     }
 
+    void playCutToLoopForTest() {
+        video.setAlpha(1f);
+        rendered = true;
+        playingRaw = assets.loop;
+        pendingRaw = assets.loop;
+        pendingLoop = true;
+        startPlayer(assets.loop, true);
+    }
+
     private void releasePlayer() {
+        releasePlayerKeepingFrame(false);
+    }
+
+    private void releasePlayerKeepingFrame(boolean keepFrame) {
         boolean keepStartup = startupStillOwed();
-        rendered = false;
-        video.setAlpha(0f);
+        if (!keepFrame) {
+            rendered = false;
+            video.setAlpha(0f);
+        }
         MediaPlayer mp = player;
         player = null;
         released = true;
@@ -642,9 +698,9 @@ final class JarvisBackdrop {
         }
     }
 
-    private static String name(int raw) {
-        if (raw == R.raw.jarvis_startup_tv) return "startup";
-        if (raw == R.raw.jarvis_bg_loop_tv) return "loop";
+    private String name(int raw) {
+        if (raw == assets.startup) return "startup";
+        if (raw == assets.loop) return "loop";
         return String.valueOf(raw);
     }
 }

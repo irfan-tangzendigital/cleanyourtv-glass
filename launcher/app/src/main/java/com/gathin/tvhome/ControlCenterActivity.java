@@ -311,7 +311,7 @@ public final class ControlCenterActivity extends Activity {
         shown = true;
         liquidGlass = getResources().getBoolean(R.bool.liquid_glass)
                 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && !GlassProfile.isFan(this);
+                && !GlassProfile.fanHud(this);
         if (liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             glassGeneration = ScreenGlass.generation();
         }
@@ -678,7 +678,7 @@ public final class ControlCenterActivity extends Activity {
     }
 
     private boolean fanHud() {
-        return GlassProfile.isFan(this);
+        return GlassProfile.fanHud(this);
     }
 
     // ----- Opening and closing
