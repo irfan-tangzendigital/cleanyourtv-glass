@@ -172,6 +172,7 @@ final class AlfieIcons {
                 || hay.contains("gallery") || hay.contains("music") || hay.contains("video")) {
             return R.drawable.ic_alfie_cat_media;
         }
+        if (isLightsApp(hay)) return R.drawable.ic_alfie_bulb;
         return 0;
     }
 
@@ -310,6 +311,10 @@ final class AlfieIcons {
         if (p.contains("deskclock")) return "Clock";
         if (p.contains("bluetooth")) return "Bluetooth Audio";
         if (p.contains("multimedia") && p.contains("player")) return "Multimedia Player";
+        if (isHuePkg(p)) return "Hue";
+        if (p.contains("linkedin")) return "LinkedIn";
+        if (p.contains("roblox")) return "Roblox";
+        if (isLightsApp(p)) return "Lights";
         return null;
     }
 
@@ -408,7 +413,31 @@ final class AlfieIcons {
         if (p.contains("ubisoft")) return "ubisoft";
         if (p.contains("ea.") || p.contains("electronicarts")) return "ea";
         if (p.contains("cnn")) return "cnn";
+        if (isHuePkg(p)) return "philipshue";
+        if (p.contains("linkedin")) return "linkedin";
+        if (p.contains("roblox")) return "roblox";
         return null;
+    }
+
+    static boolean isHuePkg(String p) {
+        if (p == null || p.isEmpty()) return false;
+        String s = p.toLowerCase(Locale.US);
+        return s.contains("huesync") || s.contains("hue.sync") || s.contains("philips.hue")
+                || s.contains("signify.hue") || s.contains("lighting.hue")
+                || s.contains("lighting.huesync") || s.contains("meethue")
+                || s.contains("com.lighting.hue");
+    }
+
+    static boolean isLightsApp(String hay) {
+        if (hay == null || hay.isEmpty()) return false;
+        String s = hay.toLowerCase(Locale.US);
+        if (isHuePkg(s)) return false;
+        if (s.contains("flashlight") || s.contains("highlight") || s.contains("flight")) return false;
+        return s.contains("smartlife") || s.contains("yeelight") || s.contains("lifx")
+                || s.contains("wled") || s.contains("tuya")
+                || s.contains("tplink.iot") || s.contains("kasa")
+                || (s.contains("light") && (s.contains("bulb") || s.contains("lamp")
+                || s.contains("iot") || s.contains("smart") || s.contains("hue")));
     }
 
     private static String exactSlug(String p) {
@@ -471,6 +500,18 @@ final class AlfieIcons {
                 return "plex";
             case "com.android.vending":
                 return "googleplay";
+            case "com.lighting.huesync":
+            case "com.philips.hue.hue":
+            case "com.philips.lighting.hue2":
+            case "com.signify.hue.hueentertainment":
+            case "com.philips.hue.sync":
+                return "philipshue";
+            case "com.linkedin.android":
+            case "com.linkedin.android.tv":
+                return "linkedin";
+            case "com.roblox.client":
+            case "com.roblox.client.tv":
+                return "roblox";
             default:
                 return null;
         }
@@ -516,10 +557,13 @@ final class AlfieIcons {
             case "opera": return R.drawable.ic_si_opera;
             case "pandora": return R.drawable.ic_si_pandora;
             case "paramountplus": return R.drawable.ic_si_paramountplus;
+            case "philipshue": return R.drawable.ic_si_philipshue;
             case "playstation": return R.drawable.ic_si_playstation;
             case "plex": return R.drawable.ic_si_plex;
+            case "linkedin": return R.drawable.ic_si_linkedin;
             case "primevideo": return R.drawable.ic_alfie_primevideo;
             case "reddit": return R.drawable.ic_si_reddit;
+            case "roblox": return R.drawable.ic_si_roblox;
             case "roku": return R.drawable.ic_si_roku;
             case "signal": return R.drawable.ic_si_signal;
             case "slack": return R.drawable.ic_si_slack;

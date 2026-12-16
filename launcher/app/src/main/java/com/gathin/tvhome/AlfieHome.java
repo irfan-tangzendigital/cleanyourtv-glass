@@ -1,8 +1,10 @@
 package com.gathin.tvhome;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -748,6 +750,7 @@ final class AlfieHome {
             dockCtx = ctx;
             dockDp = ctx.getResources().getDisplayMetrics().density;
             List<String> keys = requireInstalled ? pinnedPackages(ctx) : stubPackages();
+            if (GlassProfile.isLiving(ctx)) keys = FanHome.capLivingDock(keys);
             paintDock(row, ctx, keys, -1);
             View scroll = parentScroll(row);
             if (keys.isEmpty()) {
@@ -908,6 +911,7 @@ final class AlfieHome {
     }
 
     private static void paintDock(ViewGroup row, Context ctx, List<String> keys, int lifted) {
+        if (GlassProfile.isLiving(ctx)) keys = FanHome.capLivingDock(keys);
         row.removeAllViews();
         LayoutInflater inf = LayoutInflater.from(ctx);
         float dp = ctx.getResources().getDisplayMetrics().density;
@@ -1324,11 +1328,28 @@ final class AlfieHome {
         if (event == null) return false;
         int code = event.getKeyCode();
         boolean back = code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE;
-        if (back) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && menuHost != null) dismissMenu(menuHost);
-            return true;
+        if (!back || menuHost == null) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN) dismissMenu(menuHost);
+        return true;
+    }
+
+    static void bindMenuHost(View root) {
+        menuHost = root;
+    }
+
+    /** Standard package-uninstaller Intent; the system UI confirms. Never pm uninstall. */
+    static Intent uninstallIntent(String pkg) {
+        if (pkg == null || pkg.isEmpty() || APPS_KEY.equals(pkg)) return null;
+        return new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
+    }
+
+    static void uninstallPkg(Context ctx, String pkg) {
+        Intent i = uninstallIntent(pkg);
+        if (i == null || ctx == null) return;
+        try {
+            ctx.startActivity(i);
+        } catch (ActivityNotFoundException | SecurityException ignored) {
         }
-        return false;
     }
 
     static void bindContinue(ViewGroup row, Context ctx) {

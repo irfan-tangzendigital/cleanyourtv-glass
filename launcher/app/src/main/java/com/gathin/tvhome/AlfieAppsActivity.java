@@ -122,6 +122,16 @@ public class AlfieAppsActivity extends Activity {
         AlfieHome.dismissMenu(root);
         View panel = LayoutInflater.from(ctx).inflate(R.layout.popup_inputs, (ViewGroup) root, false);
         LinearLayout rows = panel.findViewById(R.id.rows);
+        AlfieHome.addMenuRow(rows, ctx.getString(R.string.library_open), () -> {
+            AlfieHome.dismissMenu(root);
+            AlfieHome.openPkg(tile, pkg);
+        });
+        if (AlfieHome.uninstallIntent(pkg) != null) {
+            AlfieHome.addMenuRow(rows, ctx.getString(R.string.library_uninstall), () -> {
+                AlfieHome.dismissMenu(root);
+                AlfieHome.uninstallPkg(ctx, pkg);
+            });
+        }
         int title = pinned ? R.string.alfie_unpin : R.string.alfie_pin;
         AlfieHome.addMenuRow(rows, ctx.getString(title), () -> {
             if (pinned) AlfieHome.unpin(ctx, pkg);
@@ -137,6 +147,7 @@ public class AlfieAppsActivity extends Activity {
         });
         panel.setTag(AlfieHome.MENU_TAG);
         ((ViewGroup) root).addView(panel, menuParams(root, tile, panel));
+        AlfieHome.bindMenuHost(root);
         if (rows.getChildCount() > 0) rows.getChildAt(0).requestFocus();
     }
 
@@ -156,8 +167,24 @@ public class AlfieAppsActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (AlfieHome.menuOpen(findViewById(R.id.alfieAppsRoot)) && AlfieHome.onMenuKey(event)) {
+        View root = findViewById(R.id.alfieAppsRoot);
+        if (AlfieHome.menuOpen(root) && AlfieHome.onMenuKey(event)) {
             return true;
+        }
+        if (event != null && event.getAction() == KeyEvent.ACTION_DOWN
+                && (event.getKeyCode() == KeyEvent.KEYCODE_MENU
+                || event.getKeyCode() == KeyEvent.KEYCODE_INFO)) {
+            View focused = getCurrentFocus();
+            while (focused != null && !(focused.getTag() instanceof String)) {
+                if (!(focused.getParent() instanceof View)) break;
+                focused = (View) focused.getParent();
+            }
+            Object tag = focused == null ? null : focused.getTag();
+            if (tag instanceof String) {
+                ViewGroup grid = findViewById(R.id.alfieAppsGrid);
+                showPinMenu(grid, focused, (String) tag, AlfieHome.isPinned(this, (String) tag));
+                return true;
+            }
         }
         return super.dispatchKeyEvent(event);
     }

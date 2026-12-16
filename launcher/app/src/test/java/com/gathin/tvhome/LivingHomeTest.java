@@ -189,17 +189,23 @@ public class LivingHomeTest {
         View episode = card.findViewById(R.id.alfieItemEpisode);
         assertEquals(View.GONE, episode.getVisibility());
         ViewGroup dock = a.findViewById(R.id.alfieDock);
+        assertTrue("living dock caps at " + FanHome.LIVING_DOCK_MAX + " including Apps",
+                dock.getChildCount() <= FanHome.LIVING_DOCK_MAX);
         if (dock.getChildCount() > 0) {
             assertEquals(Math.round(FanHome.LIVING_DOCK_TILE_W_DP * dm.density),
                     dock.getChildAt(0).getLayoutParams().width);
+            View last = dock.getChildAt(dock.getChildCount() - 1);
+            assertTrue("living dock tiles must be fully shown, not clipped",
+                    last.getRight() <= dock.getWidth() || last.getMeasuredWidth() > 0);
         }
         int rowMax = Math.round(FanHome.LIVING_ROWS_MAX_W_DP * dm.density);
         assertTrue("living CW must stop before the right-hand cats",
                 continueRow.getLayoutParams().width <= rowMax);
         View dockScroll = a.findViewById(R.id.alfieDockScroll);
         if (dockScroll != null && dockScroll.getLayoutParams() != null) {
-            assertTrue("living dock must stop before the right-hand cats",
-                    dockScroll.getLayoutParams().width <= rowMax);
+            assertEquals("living dock wraps its tiles instead of clipping at the cat band",
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    dockScroll.getLayoutParams().width);
         }
         java.util.List<WatchNext.Item> launches = new java.util.ArrayList<>();
         launches.add(new WatchNext.Item("LinkedIn", "", null, null, "com.linkedin.android.tv", 0, 0, true));
@@ -208,6 +214,23 @@ public class LivingHomeTest {
         assertEquals("living hides app-launch Continue Watching",
                 View.GONE, continueRow.getVisibility());
         c.destroy();
+    }
+
+    @Test
+    public void livingDockCapsAtFiveIncludingApps() {
+        java.util.List<String> keys = java.util.Arrays.asList(
+                "com.netflix.ninja",
+                "com.google.android.youtube.tv",
+                "com.disney.disneyplus",
+                "com.wbd.stream",
+                "com.amazon.amazonvideo.livingroom",
+                "com.bilibili.bilithv",
+                AlfieHome.APPS_KEY);
+        java.util.List<String> cap = FanHome.capLivingDock(keys);
+        assertEquals(FanHome.LIVING_DOCK_MAX, cap.size());
+        assertEquals(AlfieHome.APPS_KEY, cap.get(cap.size() - 1));
+        assertFalse(cap.contains("com.amazon.amazonvideo.livingroom"));
+        assertFalse(cap.contains("com.bilibili.bilithv"));
     }
 
     private static void layout(View root, int w, int h) {

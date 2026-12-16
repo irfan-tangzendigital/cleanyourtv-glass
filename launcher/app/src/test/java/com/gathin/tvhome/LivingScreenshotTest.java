@@ -136,6 +136,9 @@ public class LivingScreenshotTest {
         AlfieHome.bindNowPlaying(np, "Play Date", "Melanie Martinez", art(), 138_000, 239_000);
         FanHome.tintSeeker(np);
         AlfieHome.bindDock((ViewGroup) root.findViewById(R.id.alfieDock), a, false);
+        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        assertTrue("living dock must cap at " + FanHome.LIVING_DOCK_MAX,
+                dock.getChildCount() <= FanHome.LIVING_DOCK_MAX);
         ViewGroup cw = (ViewGroup) root.findViewById(R.id.alfieContinue);
         if (continueRow) AlfieHome.bindContinue(cw, a, watchNextItems());
         else AlfieHome.bindContinue(cw, a, new ArrayList<>());

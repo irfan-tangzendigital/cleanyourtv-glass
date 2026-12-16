@@ -21,6 +21,9 @@ import android.widget.RelativeLayout;
 import android.widget.TextClock;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Fan / living HUD ({@code glass_profile=fan} or {@code living}): Stark Tower cyan HUD
  * over a video bed, laid out for 960×540 dp (1920×1080 @ 320 dpi) and holding at
@@ -89,6 +92,12 @@ final class FanHome {
      * ate {@link #CONTENT_START_DP}).
      */
     static final int LIVING_ROWS_MAX_W_DP = 500;
+    /**
+     * Living dock tiles (including Apps). 5 × 96dp + 4 × 10dp = 520dp, starting at
+     * {@link #CONTENT_START_DP} = 90, so the last tile ends at 610dp of 960dp — left of
+     * the 1.16-cropped cats. 6 tiles would run under the orange cat.
+     */
+    static final int LIVING_DOCK_MAX = 5;
     /** Open Arc Reactor band ends here; Continue Watching starts below. */
     static final int CORE_TOP_DP = 256;
     static final int CONTINUE_POSTER_H_DP = 72;
@@ -181,18 +190,42 @@ final class FanHome {
             }
             buildRail(root, activity, dp);
             reorderRows(root, activity, dp);
-            clipLivingRows(root, dp);
-            View dock = root.findViewById(R.id.alfieDock);
-            if (dock instanceof ViewGroup) AlfieHome.bindDock((ViewGroup) dock, activity, true);
-            View continueRow = root.findViewById(R.id.alfieContinue);
-            if (continueRow instanceof ViewGroup) {
-                AlfieHome.bindContinue((ViewGroup) continueRow, activity);
-                compactContinue((ViewGroup) continueRow, dp);
-                paintHeading(continueRow.findViewById(R.id.alfieContinueTitle), true);
-            }
+            JarvisBackdrop jarvis = activity instanceof MainActivity
+                    ? ((MainActivity) activity).jarvis : null;
+            Runnable rows = () -> bindHudRows(activity, root, dp);
+            if (jarvis != null) jarvis.runAfterStartup(rows);
+            else rows.run();
             wireFanFocus(root);
         } catch (RuntimeException ignored) {
         }
+    }
+
+    private static void bindHudRows(Activity activity, View root, float dp) {
+        clipLivingRows(root, dp);
+        View dock = root.findViewById(R.id.alfieDock);
+        if (dock instanceof ViewGroup) AlfieHome.bindDock((ViewGroup) dock, activity, true);
+        View continueRow = root.findViewById(R.id.alfieContinue);
+        if (continueRow instanceof ViewGroup) {
+            AlfieHome.bindContinue((ViewGroup) continueRow, activity);
+            compactContinue((ViewGroup) continueRow, dp);
+            paintHeading(continueRow.findViewById(R.id.alfieContinueTitle), true);
+        }
+    }
+
+    /** Living: keep Apps last and drop extra streamers so tiles stay whole over the cats. */
+    static List<String> capLivingDock(List<String> keys) {
+        List<String> out = new ArrayList<>();
+        if (keys == null) {
+            out.add(AlfieHome.APPS_KEY);
+            return out;
+        }
+        for (String k : keys) {
+            if (k == null || k.isEmpty()) continue;
+            if (AlfieHome.APPS_KEY.equals(k) || "com.android.vending".equals(k)) continue;
+            if (out.size() < LIVING_DOCK_MAX - 1 && !out.contains(k)) out.add(k);
+        }
+        out.add(AlfieHome.APPS_KEY);
+        return out;
     }
 
     private static final int[] HUD_IDS = {R.id.homeContent, R.id.fanRail, R.id.clockStack};
@@ -816,19 +849,31 @@ final class FanHome {
         }
     }
 
-    /** Living: keep CW + Apps in the left band so they do not run under the cats. */
+    /** Living: keep CW in the left band. Dock is capped and wrap-content, not clipped. */
     static void clipLivingRows(View root, float dp) {
         if (root == null || !GlassProfile.isLiving(root.getContext())) return;
         int max = Math.round(LIVING_ROWS_MAX_W_DP * dp);
-        clipGroup(root.findViewById(R.id.homeContent));
         clipLivingRow(root.findViewById(R.id.alfieContinue), max);
-        clipLivingRow(root.findViewById(R.id.alfieDockScroll), max);
+        wrapLivingDock(root.findViewById(R.id.alfieDockScroll));
         clipGroup(root.findViewById(R.id.alfieContinueScroll));
-        clipGroup(root.findViewById(R.id.alfieDockScroll));
         View apps = root.findViewById(R.id.fanAppsTitle);
         if (apps != null && apps.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
             ((ViewGroup.MarginLayoutParams) apps.getLayoutParams()).topMargin = Math.round(4 * dp);
             apps.setLayoutParams(apps.getLayoutParams());
+        }
+    }
+
+    private static void wrapLivingDock(View v) {
+        if (v == null) return;
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams ll = (LinearLayout.LayoutParams) lp;
+            ll.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            ll.gravity = Gravity.START;
+            v.setLayoutParams(ll);
+        } else if (lp != null) {
+            lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            v.setLayoutParams(lp);
         }
     }
 

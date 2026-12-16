@@ -168,6 +168,15 @@ public class AlfiePinsTest {
         assertEquals(R.drawable.ic_si_spotify, AlfieIcons.resFor("com.spotify.tv.android"));
         assertEquals(R.drawable.ic_si_plex, AlfieIcons.resFor("com.plexapp.android"));
         assertEquals(R.drawable.ic_si_twitch, AlfieIcons.resFor("tv.twitch.android.app"));
+        assertEquals(R.drawable.ic_si_philipshue, AlfieIcons.resFor("com.lighting.huesync"));
+        assertEquals(R.drawable.ic_si_philipshue, AlfieIcons.resFor("com.philips.hue.hue"));
+        assertEquals(R.drawable.ic_si_philipshue, AlfieIcons.resFor("com.signify.hue.hueentertainment"));
+        assertEquals(R.drawable.ic_si_linkedin, AlfieIcons.resFor("com.linkedin.android.tv"));
+        assertEquals(R.drawable.ic_si_roblox, AlfieIcons.resFor("com.roblox.client"));
+        assertEquals(R.drawable.ic_alfie_bulb, AlfieIcons.resFor("com.tuya.smartlife", "Smart Life"));
+        assertTrue(AlfieIcons.known("com.lighting.huesync"));
+        assertTrue(AlfieIcons.known("com.linkedin.android.tv"));
+        assertTrue(AlfieIcons.known("com.roblox.client"));
         assertNull(AlfieIcons.wordmark("com.disney.disneyplus"));
         assertFalse(AlfieIcons.hideDockLabel("com.disney.disneyplus"));
         assertFalse(AlfieIcons.hideDockLabel("com.amazon.amazonvideo.livingroom"));

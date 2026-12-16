@@ -158,6 +158,10 @@ final class JarvisBackdrop {
     int lastFocusChange;
     /** Cold-process boot clip: wait for HDMI. Home-rail replay and app-switch do not. */
     boolean coldBootStartup;
+    /** True once TextureView has a non-zero layout; {@link #maybeStartPrepared} waits for it. */
+    boolean layoutReady;
+    /** Living: dock / WatchNext bind after the startup clip so MStar is not fighting inflation. */
+    private Runnable afterStartup;
 
     private AudioDeviceCallback outputCb;
     private final Runnable outputWaitTimeout = this::onOutputWaitTimeout;
@@ -207,6 +211,10 @@ final class JarvisBackdrop {
 
             @Override
             public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int w, int h) {
+                if (w > 0 && h > 0) {
+                    layoutReady = true;
+                    maybeStartPrepared();
+                }
             }
 
             @Override
@@ -231,10 +239,15 @@ final class JarvisBackdrop {
         root.addView(still, 0, lp);
         root.addView(video, 1, lp);
         root.addView(black, 2, lp);
+        video.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (v.getWidth() > 0 && v.getHeight() > 0) {
+                layoutReady = true;
+                if (assets.cutToLoop) applyLivingCrop();
+                maybeStartPrepared();
+            }
+        });
         if (assets.cutToLoop) {
-            View.OnLayoutChangeListener crop = (v, l, t, r, b, ol, ot, or, ob) -> applyLivingCrop();
-            video.addOnLayoutChangeListener(crop);
-            still.addOnLayoutChangeListener(crop);
+            still.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> applyLivingCrop());
         }
         log("init profile=" + GlassProfile.get(ctx)
                 + " still=" + assets.still
@@ -340,7 +353,9 @@ final class JarvisBackdrop {
             waitingForOutput = false;
             scheduleBlackTimeout();
         }
-        scheduleHudReveal();
+        // Living: HUD clock starts at the first decoded frame so inflation does not
+        // race MStar. Fan keeps the old beginStartup timer.
+        if (!assets.cutToLoop) scheduleHudReveal();
     }
 
     void onResume() {
@@ -584,6 +599,10 @@ final class JarvisBackdrop {
             boolean nativeLoop = loop && !assets.cutToLoop;
             lastSetLooping = nativeLoop;
             mp.setLooping(nativeLoop);
+            try {
+                mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);
+            } catch (RuntimeException ignored) {
+            }
             applyAudio(mp, raw, loop);
             try {
                 android.content.res.AssetFileDescriptor afd = ctx.getResources().openRawResourceFd(raw);
@@ -687,6 +706,7 @@ final class JarvisBackdrop {
                 : "rendering-start");
         if (playingRaw == assets.startup && startupRenderedAt == 0) {
             startupRenderedAt = SystemClock.elapsedRealtime();
+            if (assets.cutToLoop) scheduleHudReveal();
         }
         if (playingRaw == assets.loop && assets.cutToLoop) {
             loopPos = 0;
@@ -778,6 +798,11 @@ final class JarvisBackdrop {
             log("prepared-wait-surface " + name(playingRaw));
             return;
         }
+        if (!layoutReady && (video.getWidth() <= 0 || video.getHeight() <= 0)) {
+            log("prepared-wait-layout " + name(playingRaw));
+            return;
+        }
+        layoutReady = true;
         try {
             p.setSurface(surface);
             if (!pendingLoop && playingRaw == assets.startup) {
@@ -988,6 +1013,27 @@ final class JarvisBackdrop {
         startupQueued = false;
         log("startup-complete");
         revealHud(true);
+        Runnable r = afterStartup;
+        afterStartup = null;
+        if (r != null) {
+            try {
+                r.run();
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    /**
+     * Living Home defers dock / WatchNext inflation until the startup clip ends.
+     * Fan, tests ({@link #skipCodec}) and already-complete startups run {@code r} now.
+     */
+    void runAfterStartup(Runnable r) {
+        if (r == null) return;
+        if (startupCompleted || skipCodec || !assets.cutToLoop) {
+            r.run();
+            return;
+        }
+        afterStartup = r;
     }
 
     void hideHud() {

@@ -278,6 +278,33 @@ public class LivingBackdropTest {
     }
 
     @Test
+    public void livingDefersAfterStartupUntilComplete() {
+        GlassProfile.set(activity, GlassProfile.LIVING);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        final int[] n = {0};
+        j.runAfterStartup(() -> n[0]++);
+        assertEquals("living must not inflate rows during the intro", 0, n[0]);
+        j.completeStartup();
+        assertEquals(1, n[0]);
+        j.runAfterStartup(() -> n[0]++);
+        assertEquals("already complete runs immediately", 2, n[0]);
+        j.close();
+    }
+
+    @Test
+    public void livingDoesNotArmHudUntilFirstFrame() {
+        GlassProfile.set(activity, GlassProfile.LIVING);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.onStart();
+        assertFalse("living HUD timer starts at MEDIA_INFO_VIDEO_RENDERING_START",
+                j.hudRevealPending());
+        j.close();
+    }
+
+    @Test
     public void defaultProfileResolvesJarvisAssetsWithoutBuildingABed() {
         GlassProfile.set(activity, GlassProfile.DEFAULT);
         JarvisBackdrop.Assets a = JarvisBackdrop.Assets.forProfile(activity);
