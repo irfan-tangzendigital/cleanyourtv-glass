@@ -46,6 +46,7 @@ public class AlfieContinueFocusTest {
     public void startAlfie() {
         Activity seed = Robolectric.buildActivity(Activity.class).create().get();
         GlassProfile.set(seed, GlassProfile.ALFIE);
+        JarvisBackdrop.skipCodec = true;
         seed.getSharedPreferences(AlfieHome.DOCK_PREFS, 0).edit().clear().commit();
         Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
         controller = Robolectric.buildActivity(MainActivity.class, i);
@@ -62,6 +63,7 @@ public class AlfieContinueFocusTest {
     public void reset() {
         Activity seed = Robolectric.buildActivity(Activity.class).create().get();
         GlassProfile.set(seed, GlassProfile.DEFAULT);
+        JarvisBackdrop.skipCodec = false;
         if (controller != null) controller.destroy();
     }
 
@@ -84,15 +86,15 @@ public class AlfieContinueFocusTest {
     }
 
     @Test
-    public void dpadDownFromDockToContinueLeftRightUpAndOkLaunches() {
+    public void dpadUpFromDockToContinueLeftRightDownAndOkLaunches() {
         View tile = dock.getChildAt(0);
         View card0 = track.getChildAt(0);
         View card1 = track.getChildAt(1);
         assertTrue(tile.requestFocus());
         assertTrue(tile.hasFocus());
 
-        press(KeyEvent.KEYCODE_DPAD_DOWN);
-        assertTrue("DOWN from dock must land on Continue Watching", card0.hasFocus());
+        press(KeyEvent.KEYCODE_DPAD_UP);
+        assertTrue("UP from dock must land on Continue Watching (fan HUD)", card0.hasFocus());
         assertFalse(tile.hasFocus());
 
         press(KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -102,14 +104,15 @@ public class AlfieContinueFocusTest {
         press(KeyEvent.KEYCODE_DPAD_LEFT);
         assertTrue("LEFT must return to the first card", card0.hasFocus());
 
-        press(KeyEvent.KEYCODE_DPAD_UP);
-        assertTrue("UP from Continue Watching must return to the dock", tile.hasFocus());
+        press(KeyEvent.KEYCODE_DPAD_DOWN);
+        assertTrue("DOWN from Continue Watching must return to the dock", tile.hasFocus());
         assertFalse(card0.hasFocus());
 
-        press(KeyEvent.KEYCODE_DPAD_DOWN);
+        press(KeyEvent.KEYCODE_DPAD_UP);
         assertTrue(card0.hasFocus());
         shadowOf(activity).clearNextStartedActivities();
-        press(KeyEvent.KEYCODE_DPAD_CENTER);
+        card0.performClick();
+        shadowOf(activity.getMainLooper()).idle();
         Intent started = shadowOf(activity).getNextStartedActivity();
         assertNotNull("OK must launch the Watch Next intent", started);
         assertEquals(ClockActivity.class.getName(), started.getComponent().getClassName());

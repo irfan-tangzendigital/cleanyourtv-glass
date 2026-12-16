@@ -17,7 +17,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/** Living profile: cats assets, unmuted startup, hard-cut into the loop. Fan stays Jarvis. */
+/** Living cats / Alfie city: unmuted startup, muted loop, hard-cut. Fan stays Jarvis. */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30)
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -313,5 +313,55 @@ public class LivingBackdropTest {
         JarvisBackdrop.Assets cats = JarvisBackdrop.Assets.cats();
         assertEquals(R.raw.cats_startup_tv, cats.startup);
         assertTrue(cats.cutToLoop);
+        assertEquals(JarvisBackdrop.LIVING_VIDEO_SCALE, cats.cropScale, 0.001f);
+    }
+
+    @Test
+    public void alfiePicksCityClipsAndCutsToLoopWithoutCatsCrop() {
+        GlassProfile.set(activity, GlassProfile.ALFIE);
+        JarvisBackdrop.Assets a = JarvisBackdrop.Assets.forProfile(activity);
+        assertEquals(0, a.still);
+        assertEquals(R.raw.city_startup_tv, a.startup);
+        assertEquals(R.raw.city_bg_loop_tv, a.loop);
+        assertTrue(a.cutToLoop);
+        assertEquals(1f, a.cropScale, 0.001f);
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        assertEquals(R.raw.city_startup_tv, j.assets.startup);
+        assertEquals(R.raw.city_bg_loop_tv, j.assets.loop);
+        assertTrue(j.assets.cutToLoop);
+        assertEquals(1f, j.assets.cropScale, 0.001f);
+        j.applyLivingCrop();
+        j.close();
+    }
+
+    @Test
+    public void alfieLoopStartsMuted() {
+        GlassProfile.set(activity, GlassProfile.ALFIE);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = false;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.playCutToLoopForTest();
+        assertFalse("MStar setLooping swallows onCompletion; city must seek like cats",
+                j.lastSetLooping);
+        assertEquals(R.raw.city_bg_loop_tv, j.playingRaw);
+        assertEquals(0f, j.lastVolume, 0.01f);
+        assertEquals("none", j.lastFocusResult);
+        j.close();
+    }
+
+    @Test
+    public void alfieStartupVolumeIsAudible() {
+        GlassProfile.set(activity, GlassProfile.ALFIE);
+        JarvisBackdrop.skipCodec = false;
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop j = new JarvisBackdrop(root);
+        j.setSurfaceReadyForTest(true);
+        j.onStart();
+        assertEquals(R.raw.city_startup_tv, j.playingRaw);
+        assertEquals(1f, j.lastVolume, 0.01f);
+        assertEquals(1f, j.lastStartupVolume, 0.01f);
+        assertFalse("alfie startup must request AUDIOFOCUS_GAIN on STREAM_MUSIC",
+                "none".equals(j.lastFocusResult));
+        j.close();
     }
 }

@@ -27,10 +27,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Fan / living HUD ({@code glass_profile=fan} or {@code living}): Stark Tower cyan HUD
- * over a video bed, laid out for 960×540 dp (1920×1080 @ 320 dpi) and holding at
- * 1280×720 dp. Default and Alfie TVs never call this. Living uses the cats clips;
- * Fan keeps Jarvis.
+ * Fan / living / Alfie HUD ({@code glass_profile=fan}, {@code living} or {@code alfie}):
+ * Stark Tower cyan HUD over a video bed, laid out for 960×540 dp (1920×1080 @ 320 dpi)
+ * and holding at 1280×720 dp. Default TVs never call this. Living uses the cats clips;
+ * Fan keeps Jarvis; Alfie uses the city clips on the same playback path as living.
  *
  * <p>Replay Jarvis startup + boot chime: tap the Home icon on the left rail while already
  * on Home, or {@code adb shell am start -n com.gathin.tvhome/.MainActivity --ez jarvis_replay_startup true}.

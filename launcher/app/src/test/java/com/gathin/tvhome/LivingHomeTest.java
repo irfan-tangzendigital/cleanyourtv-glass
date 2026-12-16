@@ -23,7 +23,7 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Living HUD matches Fan (6-icon rail, cats bed) and holds at 960×540 dp plus
- * 1280×720 dp / tvdpi / mdpi. Fan and Alfie stay on their own assets.
+ * 1280×720 dp / tvdpi / mdpi. Fan keeps Jarvis; Alfie uses the same HUD with city clips.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -103,9 +103,14 @@ public class LivingHomeTest {
         MainActivity aa = ac.create().start().resume().get();
         assertTrue(GlassProfile.isAlfie(aa));
         assertFalse(GlassProfile.isLiving(aa));
-        assertFalse(GlassProfile.fanHud(aa));
-        assertNull(aa.jarvis);
-        assertEquals(View.VISIBLE, aa.findViewById(R.id.alfieBackdrop).getVisibility());
+        assertTrue(GlassProfile.fanHud(aa));
+        assertNotNull(aa.jarvis);
+        assertEquals(R.raw.city_startup_tv, aa.jarvis.assets.startup);
+        assertEquals(R.raw.city_bg_loop_tv, aa.jarvis.assets.loop);
+        assertTrue(aa.jarvis.assets.cutToLoop);
+        assertEquals(1f, aa.jarvis.assets.cropScale, 0.001f);
+        assertEquals(View.GONE, aa.findViewById(R.id.alfieBackdrop).getVisibility());
+        assertEquals(View.VISIBLE, aa.findViewById(R.id.fanRail).getVisibility());
         ac.destroy();
 
         Intent back = new Intent().putExtra(GlassProfile.EXTRA, "default");

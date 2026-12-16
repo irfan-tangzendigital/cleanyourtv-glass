@@ -38,8 +38,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Alfie profile restyle of the existing Home: left weather + now-playing, scrolling app row,
- * Continue Watching. Default TVs never call this.
+ * Shared HUD bind helpers (weather, dock, Continue Watching, All Apps). Fan / living /
+ * Alfie Home call {@link FanHome#apply}; {@link #apply} is the older bedroom column.
  */
 final class AlfieHome {
 

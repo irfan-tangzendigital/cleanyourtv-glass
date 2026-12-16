@@ -34,7 +34,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
-/** 1920×1080 @ 320 dpi (960×540 dp) fan HUD renders, plus alfie-home.png. */
+/** 1920×1080 @ 320 dpi (960×540 dp) fan HUD renders, plus alfie rest (same HUD, city bed). */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30, qualifiers = "w960dp-h540dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -347,28 +347,35 @@ public class FanScreenshotTest {
     }
 
     @Test
-    public void alfieHomeUntouched() throws Exception {
+    public void alfieHomeRestUsesFanHudAndCityClips() throws Exception {
         writeWeather();
         Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
         MainActivity a = c.create().start().resume().get();
         View root = a.findViewById(R.id.root);
-        stamp(root, R.id.clock, "14:45");
+        stamp(root, R.id.clock, "01:08");
         stamp(root, R.id.date, "Thu, 10 Dec 2026");
-        AlfieHome.bindWeather(root.findViewById(R.id.alfieWeather), a,
-                Weather.parse(WX, System.currentTimeMillis()).withAqi(42));
-        View np = root.findViewById(R.id.npBlockAlfie);
-        AlfieHome.bindNowPlaying(np, "Play Date", "Melanie Martinez", art(), 138_000, 239_000);
-        AlfieHome.bindDock((ViewGroup) root.findViewById(R.id.alfieDock), a, false);
-        AlfieHome.bindContinue((ViewGroup) root.findViewById(R.id.alfieContinue), a, watchNextItems());
+        fill(root, a);
+        if (a.jarvis != null) a.jarvis.showStill();
         capture(root, "alfie-home.png");
-        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieBackdrop).getVisibility());
+        assertTrue(GlassProfile.isAlfie(a));
         assertFalse(GlassProfile.isFan(a));
         assertFalse(GlassProfile.isLiving(a));
-        assertFalse(GlassProfile.fanHud(a));
-        assertNull(a.jarvis);
+        assertTrue(GlassProfile.fanHud(a));
+        assertNotNull(a.jarvis);
+        assertEquals(0, a.jarvis.assets.still);
+        assertEquals(R.raw.city_startup_tv, a.jarvis.assets.startup);
+        assertEquals(R.raw.city_bg_loop_tv, a.jarvis.assets.loop);
+        assertTrue(a.jarvis.assets.cutToLoop);
+        assertEquals(1f, a.jarvis.assets.cropScale, 0.001f);
+        assertEquals(View.GONE, a.findViewById(R.id.alfieBackdrop).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.fanRail).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieColumn).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieDock).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieContinue).getVisibility());
         TextClock clock = a.findViewById(R.id.clock);
-        assertEquals(AlfieHome.CLOCK_SP * a.getResources().getDisplayMetrics().scaledDensity,
+        assertEquals(FanHome.TIME_12, String.valueOf(clock.getFormat12Hour()));
+        assertEquals(FanHome.CLOCK_SP * a.getResources().getDisplayMetrics().scaledDensity,
                 clock.getTextSize(), 1.5f);
         c.destroy();
     }

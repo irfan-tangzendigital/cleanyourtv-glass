@@ -10,11 +10,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Per-TV look. Default is the current Glass home. {@code alfie} is Alfie's bedroom PRISM+.
- * {@code fan} is Fan's bedroom PRISM+ (Jarvis HUD). {@code living} is the living-room
- * PRISM+ and master-bedroom Xiaomi (same HUD, cats video). Stored in app prefs so
- * {@code adb install -r} keeps it. Set with:
- * {@code adb shell am start -n com.gathin.tvhome/.MainActivity --es glass_profile living}
+ * Per-TV look. Default is the current Glass home. {@code alfie} is Alfie's bedroom
+ * PRISM+ (same HUD as fan, city video). {@code fan} is Fan's bedroom PRISM+ (Jarvis
+ * HUD). {@code living} is the living-room PRISM+ and master-bedroom Xiaomi (same HUD,
+ * cats video). Stored in app prefs so {@code adb install -r} keeps it. Set with:
+ * {@code adb shell am start -n com.gathin.tvhome/.MainActivity --es glass_profile alfie}
  * Switch back with {@code --es glass_profile default}.
  */
 final class GlassProfile {
@@ -86,9 +86,9 @@ final class GlassProfile {
         return LIVING.equals(get(ctx));
     }
 
-    /** Fan bedroom or living room: cyan HUD, 6-icon rail, video bed. */
+    /** Fan, living or Alfie: cyan HUD, 6-icon rail, video bed. */
     static boolean fanHud(Context ctx) {
-        return isFan(ctx) || isLiving(ctx);
+        return isFan(ctx) || isLiving(ctx) || isAlfie(ctx);
     }
 
     /** Alfie, Fan or living: labelled dock + Continue Watching, no default grid/MUIS. */

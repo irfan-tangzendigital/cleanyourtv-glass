@@ -21,7 +21,8 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Fan ClockDream: muted Jarvis loop starts on dreamingStarted and is released on stop.
- * Living ClockDream uses the cats loop the same way. Default / alfie never build a video bed.
+ * Living ClockDream uses the cats loop the same way. Alfie uses the city loop.
+ * Default never builds a video bed.
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30)
@@ -158,15 +159,29 @@ public class ClockDreamTest {
     }
 
     @Test
-    public void defaultAndAlfieDreamsDoNotBuildJarvis() {
+    public void defaultDreamDoesNotBuildJarvis() {
         View def = LayoutInflater.from(activity).inflate(R.layout.dream_clock, null, false);
         assertNull(new ClockScene(def).jarvis());
+    }
 
+    @Test
+    public void alfieDreamUsesCityClips() {
         GlassProfile.set(activity, GlassProfile.ALFIE);
-        View alfie = LayoutInflater.from(activity).inflate(R.layout.dream_clock_alfie, null, false);
+        JarvisBackdrop.skipCodec = true;
+        FrameLayout host = new FrameLayout(activity);
+        View alfie = LayoutInflater.from(activity).inflate(R.layout.dream_clock_alfie, host, true);
         ClockScene scene = new ClockScene(alfie);
-        assertNull(scene.jarvis());
-        assertTrue(alfie.findViewById(R.id.dreamAmbient) instanceof AlfieBackdrop);
-        assertEquals(View.VISIBLE, alfie.findViewById(R.id.dreamAmbient).getVisibility());
+        JarvisBackdrop j = scene.jarvis();
+        assertNotNull("alfie clock must own a city video bed", j);
+        assertEquals(0, j.assets.still);
+        assertEquals(R.raw.city_startup_tv, j.assets.startup);
+        assertEquals(R.raw.city_bg_loop_tv, j.assets.loop);
+        assertTrue(j.assets.cutToLoop);
+        assertEquals(1f, j.assets.cropScale, 0.001f);
+        scene.start();
+        assertEquals(R.raw.city_bg_loop_tv, j.playingRaw);
+        assertEquals(0f, j.lastVolume, 0.01f);
+        assertEquals(0, j.startupPlays);
+        scene.stop();
     }
 }

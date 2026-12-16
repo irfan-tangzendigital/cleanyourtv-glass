@@ -65,6 +65,9 @@ public class AlfieScreenshotTest {
         seed.getSharedPreferences(Weather.PREFS, 0).edit().clear().commit();
         WatchNextArt.inline = true;
         WatchNextArt.clearCache();
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop.skipCodec = true;
+        FanHome.launching = false;
     }
 
     @After
@@ -75,6 +78,9 @@ public class AlfieScreenshotTest {
         WatchNextArt.inline = false;
         WatchNextArt.fetch = WatchNextArt::readBytes;
         WatchNextArt.clearCache();
+        JarvisBackdrop.processCold = true;
+        JarvisBackdrop.skipCodec = false;
+        FanHome.launching = false;
     }
 
     @Test
@@ -86,8 +92,14 @@ public class AlfieScreenshotTest {
         View root = a.findViewById(R.id.root);
         stampHome(root);
         fillAlfie(root, a, false);
-        capture(root, "alfie-home.png");
-        assertEquals(View.VISIBLE, a.findViewById(R.id.alfieBackdrop).getVisibility());
+        if (a.jarvis != null) a.jarvis.showStill();
+        shadowOf(a.getMainLooper()).idle();
+        root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, W, H);
+        shadowOf(a.getMainLooper()).idle();
+        assertEquals(View.GONE, a.findViewById(R.id.alfieBackdrop).getVisibility());
+        assertEquals(View.VISIBLE, a.findViewById(R.id.fanRail).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieColumn).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.alfieDock).getVisibility());
         ViewGroup dock = (ViewGroup) a.findViewById(R.id.alfieDock);
@@ -118,8 +130,8 @@ public class AlfieScreenshotTest {
         assertEquals(View.VISIBLE, continueRow.getVisibility());
         ViewGroup continueTrack = (ViewGroup) a.findViewById(R.id.alfieContinueTrack);
         assertEquals(5, continueTrack.getChildCount());
-        assertTrue("Continue Watching clipped on 540dp: bottom=" + continueRow.getBottom(),
-                continueRow.getBottom() <= 540);
+        assertTrue("Continue Watching on screen: bottom=" + continueRow.getBottom(),
+                continueRow.getBottom() <= H);
         assertTrue("Continue Watching heading only", continueTrack.getHeight() > 80);
         android.widget.ImageView poster0 = continueTrack.getChildAt(0).findViewById(R.id.alfieItemPoster);
         assertTrue("Continue Watching missing poster art",
@@ -146,16 +158,17 @@ public class AlfieScreenshotTest {
         assertNotNull(a.findViewById(R.id.btnInputs));
         assertNotNull(a.findViewById(R.id.btnControlCenter));
         View content = a.findViewById(R.id.homeContent);
-        int pad = Math.round(AlfieHome.PAD_DP * a.getResources().getDisplayMetrics().density);
-        assertEquals(pad, content.getPaddingStart());
-        assertEquals(pad, content.getPaddingTop());
+        float density = a.getResources().getDisplayMetrics().density;
+        assertEquals(Math.round(FanHome.CONTENT_START_DP * density), content.getPaddingStart());
+        assertEquals(Math.round(FanHome.CONTENT_TOP_DP * density), content.getPaddingTop());
         View column = a.findViewById(R.id.alfieColumn);
         int colW = column.getLayoutParams().width;
-        assertTrue("column " + colW, colW <= Math.round(W * 0.45f) && colW >= Math.round(W * 0.40f));
+        assertEquals("fan stack width", Math.round(FanHome.STACK_WIDTH_DP * density), colW);
         TextClock clock = a.findViewById(R.id.clock);
-        assertEquals(AlfieHome.CLOCK_SP, clock.getTextSize(), 0.5f);
+        assertEquals(FanHome.CLOCK_SP * a.getResources().getDisplayMetrics().scaledDensity,
+                clock.getTextSize(), 1.5f);
         View np = npBlock;
-        assertTrue("now playing too tall " + np.getHeight(), np.getHeight() <= 160);
+        assertTrue("now playing too tall " + np.getHeight(), np.getHeight() <= 280);
         android.widget.ImageView dockIcon = dock.getChildAt(0).findViewById(R.id.alfieDockIcon);
         assertNotNull(dockIcon.getDrawable());
         assertFalse(dockIcon.getDrawable() instanceof android.graphics.drawable.GradientDrawable);
@@ -186,7 +199,7 @@ public class AlfieScreenshotTest {
         assertNotNull(a.findViewById(R.id.btnSettings));
         assertTrue(npBlock.requestFocus());
         capture(root, "alfie-np-focus.png");
-        assertTrue("home NP focus must paint a white ring", brightGlassEdge(npBlock));
+        assertTrue("home NP focus must paint the fan cyan glass edge", cyanGlassEdge(npBlock));
         c.destroy();
     }
 
@@ -229,8 +242,8 @@ public class AlfieScreenshotTest {
         assertEquals(View.GONE, np.findViewById(R.id.npControls).getVisibility());
         assertTrue("idle now playing not a slim line " + np.getHeight(), np.getHeight() <= 56);
         View continueRow = a.findViewById(R.id.alfieContinue);
-        assertTrue("idle Continue Watching clipped on 540dp: bottom=" + continueRow.getBottom(),
-                continueRow.getBottom() <= 540);
+        assertTrue("idle Continue Watching on screen: bottom=" + continueRow.getBottom(),
+                continueRow.getBottom() <= H);
         c.destroy();
     }
 
@@ -622,6 +635,32 @@ public class AlfieScreenshotTest {
         }
         assertTrue("dock label must draw white pixels: " + label.getText() + " hits=" + white,
                 white > 8);
+    }
+
+    /** True when the glass stroke is Fan HUD cyan (focused Now Playing). */
+    private static boolean cyanGlassEdge(View v) {
+        if (v == null || v.getBackground() == null) return false;
+        int w = Math.max(1, v.getWidth());
+        int h = Math.max(1, v.getHeight());
+        android.graphics.drawable.Drawable bg = v.getBackground();
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        bg.setBounds(0, 0, w, h);
+        bg.draw(new Canvas(bmp));
+        int hits = 0;
+        int band = Math.min(4, Math.min(w, h) / 4);
+        for (int x = 0; x < w; x += 2) {
+            for (int t = 0; t < band; t++) {
+                if (cyanPixel(bmp.getPixel(x, t))) hits++;
+                if (cyanPixel(bmp.getPixel(x, h - 1 - t))) hits++;
+            }
+        }
+        return hits > 12;
+    }
+
+    private static boolean cyanPixel(int p) {
+        return Color.alpha(p) > 160
+                && Color.green(p) > 180 && Color.blue(p) > 200
+                && Color.red(p) < 160;
     }
 
     /** True when the glass stroke is the 3dp dock-matching white focus ring. */

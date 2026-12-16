@@ -946,20 +946,26 @@ public class LaunchSmokeTest {
 
     @Test
     public void alfieHomeHidesPrayerKeepsTopRightIconsAndShowsContinueSlot() {
+        JarvisBackdrop.skipCodec = true;
         Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
         ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class, i);
         MainActivity activity = controller.create().get();
         assertTrue(GlassProfile.isAlfie(activity));
+        assertTrue(GlassProfile.fanHud(activity));
         assertNull("alfie must not bind the MUIS prayer card",
                 findPrayer(activity.findViewById(R.id.widgetRow)));
-        assertEquals(View.VISIBLE, activity.findViewById(R.id.alfieBackdrop).getVisibility());
+        assertEquals(View.GONE, activity.findViewById(R.id.alfieBackdrop).getVisibility());
         assertEquals(View.VISIBLE, activity.findViewById(R.id.alfieColumn).getVisibility());
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.fanRail).getVisibility());
         assertEquals(View.GONE, activity.findViewById(R.id.widgetRow).getVisibility());
         assertNotNull(activity.findViewById(R.id.btnInputs));
         assertNotNull(activity.findViewById(R.id.btnControlCenter));
         assertEquals(View.GONE, activity.findViewById(R.id.greeting).getVisibility());
         assertEquals(View.VISIBLE, activity.findViewById(R.id.alfieContinue).getVisibility());
+        assertNotNull(activity.jarvis);
+        assertEquals(R.raw.city_startup_tv, activity.jarvis.assets.startup);
         GlassProfile.set(activity, GlassProfile.DEFAULT);
+        JarvisBackdrop.skipCodec = false;
         controller.destroy();
     }
 
@@ -977,6 +983,7 @@ public class LaunchSmokeTest {
 
     @Test
     public void alfieClockHidesPrayerAndUsesStackedDigits() {
+        JarvisBackdrop.skipCodec = true;
         Activity seed = Robolectric.buildActivity(Activity.class).create().get();
         GlassProfile.set(seed, GlassProfile.ALFIE);
         ActivityController<ClockActivity> controller = Robolectric.buildActivity(ClockActivity.class);
@@ -988,6 +995,7 @@ public class LaunchSmokeTest {
         assertNull(activity.findViewById(R.id.dreamPrayer));
         assertNull(activity.findViewById(R.id.dreamHijri));
         GlassProfile.set(activity, GlassProfile.DEFAULT);
+        JarvisBackdrop.skipCodec = false;
         controller.destroy();
     }
 }

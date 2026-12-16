@@ -60,7 +60,8 @@ public class GlassProfileTest {
         assertTrue(GlassProfile.isAlfie(activity));
         assertFalse(GlassProfile.isFan(activity));
         assertFalse(GlassProfile.isLiving(activity));
-        assertFalse(GlassProfile.fanHud(activity));
+        assertTrue(GlassProfile.fanHud(activity));
+        assertTrue(GlassProfile.hudHome(activity));
         assertEquals(R.layout.dream_clock_alfie, GlassProfile.clockLayout(activity));
         assertFalse(GlassProfile.applyIntent(activity, i));
         Intent reset = new Intent().putExtra(GlassProfile.EXTRA, "default");

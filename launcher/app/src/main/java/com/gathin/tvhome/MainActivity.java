@@ -693,16 +693,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (GlassProfile.fanHud(this)) {
             jarvis = new JarvisBackdrop(root);
-        }
-        if (GlassProfile.isAlfie(this)) {
-            AlfieHome.apply(this, root, nowPlaying);
-            if (checkSelfPermission(WatchNext.PERMISSION_LISTINGS) != PackageManager.PERMISSION_GRANTED) {
-                try {
-                    requestPermissions(new String[]{WatchNext.PERMISSION_LISTINGS}, 41);
-                } catch (RuntimeException ignored) {
-                }
-            }
-        } else if (GlassProfile.fanHud(this)) {
             getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             root.setBackgroundColor(Color.TRANSPARENT);
             FanHome.apply(this, root, nowPlaying);
@@ -974,7 +964,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 onTopButtonFocus(view, focused);
             });
         }
-        if (GlassProfile.isAlfie(this)) AlfieHome.styleTopButtons(root);
         if (festive && !GlassProfile.hudHome(this)) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);
 
         // Hide the glass when focus leaves the tiles.

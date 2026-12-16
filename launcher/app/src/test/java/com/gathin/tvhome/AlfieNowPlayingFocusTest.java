@@ -55,6 +55,7 @@ public class AlfieNowPlayingFocusTest {
     public void startAlfie() {
         Activity seed = Robolectric.buildActivity(Activity.class).create().get();
         GlassProfile.set(seed, GlassProfile.ALFIE);
+        JarvisBackdrop.skipCodec = true;
         seed.getSharedPreferences(AlfieHome.DOCK_PREFS, 0).edit().clear().commit();
         Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.ALFIE);
         controller = Robolectric.buildActivity(MainActivity.class, i);
@@ -75,6 +76,7 @@ public class AlfieNowPlayingFocusTest {
     public void reset() {
         Activity seed = Robolectric.buildActivity(Activity.class).create().get();
         GlassProfile.set(seed, GlassProfile.DEFAULT);
+        JarvisBackdrop.skipCodec = false;
         if (controller != null) controller.destroy();
     }
 
@@ -105,19 +107,19 @@ public class AlfieNowPlayingFocusTest {
         layout();
         assertTrue(card.hasFocus());
         assertTrue(card.getBackground() instanceof GradientDrawable);
-        int focusedHits = edgeHits(card);
-        assertTrue("focused NP card needs a bright white edge, hits=" + focusedHits, focusedHits > 12);
+        int focusedHits = cyanHits(card);
+        assertTrue("focused NP card needs the fan cyan glass edge, hits=" + focusedHits, focusedHits > 12);
         assertTrue(AlfieHome.enterNpControl(card));
         layout();
         assertTrue(play.hasFocus());
-        int controlHits = edgeHits(card);
+        int controlHits = cyanHits(card);
         assertTrue("control mode must drop the card ring so play's ring reads, hits=" + controlHits,
                 controlHits <= 12);
         press(KeyEvent.KEYCODE_BACK);
         layout();
         assertTrue(card.hasFocus());
-        int backHits = edgeHits(card);
-        assertTrue("Back to the card must restore the white outline, hits=" + backHits, backHits > 12);
+        int backHits = cyanHits(card);
+        assertTrue("Back to the card must restore the cyan outline, hits=" + backHits, backHits > 12);
     }
 
     @Test
@@ -278,7 +280,7 @@ public class AlfieNowPlayingFocusTest {
         shadowOf(activity.getMainLooper()).idle();
     }
 
-    private static int edgeHits(View v) {
+    private static int cyanHits(View v) {
         int w = Math.max(1, v.getWidth());
         int h = Math.max(1, v.getHeight());
         Drawable bg = v.getBackground();
@@ -291,22 +293,23 @@ public class AlfieNowPlayingFocusTest {
         int band = Math.min(4, Math.min(w, h) / 4);
         for (int x = 0; x < w; x += 2) {
             for (int t = 0; t < band; t++) {
-                if (bright(bmp.getPixel(x, t))) hits++;
-                if (bright(bmp.getPixel(x, h - 1 - t))) hits++;
+                if (cyan(bmp.getPixel(x, t))) hits++;
+                if (cyan(bmp.getPixel(x, h - 1 - t))) hits++;
             }
         }
         for (int y = 0; y < h; y += 2) {
             for (int t = 0; t < band; t++) {
-                if (bright(bmp.getPixel(t, y))) hits++;
-                if (bright(bmp.getPixel(w - 1 - t, y))) hits++;
+                if (cyan(bmp.getPixel(t, y))) hits++;
+                if (cyan(bmp.getPixel(w - 1 - t, y))) hits++;
             }
         }
         return hits;
     }
 
-    private static boolean bright(int p) {
+    private static boolean cyan(int p) {
         return Color.alpha(p) > 160
-                && Color.red(p) + Color.green(p) + Color.blue(p) > 600;
+                && Color.green(p) > 180 && Color.blue(p) > 200
+                && Color.red(p) < 160;
     }
 
     private static GradientDrawable discOf(View play) {
