@@ -1034,7 +1034,11 @@ final class FanHome {
             if (go != null) go.run();
             return;
         }
-        pulseThen(findLaunchRoot(from), go);
+        View root = findLaunchRoot(from);
+        // All Apps never gets MainActivity.onResume, so a leftover Home pulse must not
+        // swallow the click. Clear only the guard; do not cancel this new pulse.
+        if (root != null && root.getId() == R.id.alfieAppsRoot) launching = false;
+        pulseThen(root, go);
     }
 
     static View findLaunchRoot(View from) {

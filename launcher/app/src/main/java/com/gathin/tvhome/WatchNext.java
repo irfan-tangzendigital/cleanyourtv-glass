@@ -473,16 +473,7 @@ final class WatchNext {
     }
 
     static Intent packageLaunchIntent(Context ctx, String pkg) {
-        if (ctx == null || pkg == null || pkg.isEmpty()) return null;
-        PackageManager pm = ctx.getPackageManager();
-        Intent leanback = pm.getLeanbackLaunchIntentForPackage(pkg);
-        if (leanback != null) {
-            leanback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            return leanback;
-        }
-        Intent launch = pm.getLaunchIntentForPackage(pkg);
-        if (launch != null) launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return launch;
+        return AlfieHome.launchIntent(ctx, pkg);
     }
 
     /**

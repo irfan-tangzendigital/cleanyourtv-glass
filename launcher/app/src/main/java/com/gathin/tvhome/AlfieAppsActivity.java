@@ -25,6 +25,7 @@ public class AlfieAppsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_alfie_apps);
+        FanHome.resetLaunchPulse(findViewById(R.id.alfieAppsRoot));
         bind(this, WatchNext.launchablePackages(this), AlfieHome.pinnedPackages(this));
     }
 
@@ -99,6 +100,14 @@ public class AlfieAppsActivity extends Activity {
         if (first != null) first.requestFocus();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Home's dock pulse leaves FanHome.launching true until MainActivity.onResume.
+        // All Apps is in front, so that reset never runs; click/Open would no-op.
+        FanHome.resetLaunchPulse(findViewById(R.id.alfieAppsRoot));
+    }
+
     private static void glow(View tile, boolean on, float dp) {
         View card = tile.findViewById(R.id.alfieDockCard);
         if (card == null) card = tile;
@@ -124,6 +133,7 @@ public class AlfieAppsActivity extends Activity {
         LinearLayout rows = panel.findViewById(R.id.rows);
         AlfieHome.addMenuRow(rows, ctx.getString(R.string.library_open), () -> {
             AlfieHome.dismissMenu(root);
+            FanHome.resetLaunchPulse(root);
             AlfieHome.openPkg(tile, pkg);
         });
         if (AlfieHome.uninstallIntent(pkg) != null) {

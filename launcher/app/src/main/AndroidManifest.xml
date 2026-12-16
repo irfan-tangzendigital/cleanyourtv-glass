@@ -39,6 +39,8 @@
     <uses-permission android:name="com.android.providers.tv.permission.ACCESS_WATCHED_PROGRAMS"
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
+    <!-- All Apps Uninstall: ACTION_DELETE on API 28+ (target 34). Fallback is App info. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- The Radio switch helper takes orders only from apps signed with the same key. Both
          apps define it, so either can be installed first. -->
     <permission
@@ -74,6 +76,10 @@
         <!-- The tile menu and the app library offer App info only where this resolves (SystemSettings.appInfo). -->
         <intent>
             <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DELETE" />
             <data android:scheme="package" />
         </intent>
         <intent>

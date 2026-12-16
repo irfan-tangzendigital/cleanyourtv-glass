@@ -17,6 +17,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -28,9 +29,10 @@ import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
+import     android.widget.LinearLayout;
 import android.widget.TextClock;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -69,6 +71,10 @@ final class AlfieHome {
     static final String BILI_ENSURED = "bili_ensured";
     static final String APPS_KEY = "alfie.apps";
     static final String MENU_TAG = "alfieDockMenu";
+    /** adb: {@code logcat -s GlassApps} — launch/uninstall resolve path. */
+    static final String APPS_LOG = "GlassApps";
+    /** Tests: {@code leanback}, {@code launcher}, {@code none}, {@code delete}, {@code details}. */
+    static String lastAppsVia = "";
     private static final String APPS_PKG = "com.android.vending";
     /** Dark smoky glass: #0E1116 at ~80% alpha, 1dp white ~12%. */
     static final int GLASS_FILL = 0xCC0E1116;
@@ -1312,13 +1318,14 @@ final class AlfieHome {
         row.setOnClickListener(v -> action.run());
         row.setOnKeyListener((v, code, event) -> {
             if (code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER) return false;
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (event.getRepeatCount() == 0) pressed[0] = true;
-                return true;
+            // Consume both edges so a clickable row does not also performClick. Fire on
+            // DOWN: some TV remotes never deliver CENTER UP, and consuming DOWN used to
+            // swallow OK until a UP that never came.
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+                    && !pressed[0]) {
+                pressed[0] = true;
+                action.run();
             }
-            boolean go = pressed[0];
-            pressed[0] = false;
-            if (go) action.run();
             return true;
         });
         rows.addView(row);
@@ -1340,15 +1347,44 @@ final class AlfieHome {
     /** Standard package-uninstaller Intent; the system UI confirms. Never pm uninstall. */
     static Intent uninstallIntent(String pkg) {
         if (pkg == null || pkg.isEmpty() || APPS_KEY.equals(pkg)) return null;
-        return new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
+        Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return i;
     }
 
-    static void uninstallPkg(Context ctx, String pkg) {
+    static Intent appDetailsIntent(String pkg) {
+        if (pkg == null || pkg.isEmpty() || APPS_KEY.equals(pkg)) return null;
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + pkg));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return i;
+    }
+
+    static boolean uninstallPkg(Context ctx, String pkg) {
         Intent i = uninstallIntent(pkg);
-        if (i == null || ctx == null) return;
+        if (i == null || ctx == null) return false;
         try {
             ctx.startActivity(i);
-        } catch (ActivityNotFoundException | SecurityException ignored) {
+            lastAppsVia = "delete";
+            Log.i(APPS_LOG, "uninstall " + pkg + " via=delete");
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Log.w(APPS_LOG, "uninstall-fail " + pkg + " via=delete", e);
+        }
+        Intent details = appDetailsIntent(pkg);
+        if (details == null) {
+            toastUninstall(ctx, pkg);
+            return false;
+        }
+        try {
+            ctx.startActivity(details);
+            lastAppsVia = "details";
+            Log.i(APPS_LOG, "uninstall " + pkg + " via=details");
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Log.w(APPS_LOG, "uninstall-fail " + pkg + " via=details", e);
+            toastUninstall(ctx, pkg);
+            return false;
         }
     }
 
@@ -1790,23 +1826,85 @@ final class AlfieHome {
         if (go != null) go.run();
     }
 
-    private static void openPkgNow(Context ctx, String pkg) {
+    /**
+     * Dock, All Apps click, and the Open menu item all end here. TV apps often
+     * declare only {@link Intent#CATEGORY_LEANBACK_LAUNCHER}.
+     */
+    static Intent launchIntent(Context ctx, String pkg) {
+        lastAppsVia = "none";
+        if (ctx == null || pkg == null || pkg.isEmpty() || APPS_KEY.equals(pkg)) return null;
+        PackageManager pm = ctx.getPackageManager();
+        Intent i = pm.getLeanbackLaunchIntentForPackage(pkg);
+        if (i != null) {
+            lastAppsVia = "leanback";
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            return i;
+        }
+        i = pm.getLaunchIntentForPackage(pkg);
+        if (i != null) {
+            lastAppsVia = "launcher";
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            return i;
+        }
+        return null;
+    }
+
+    static boolean startPkg(Context ctx, String pkg) {
+        if (ctx == null || pkg == null) return false;
         if (APPS_KEY.equals(pkg)) {
             try {
                 Intent i = new Intent(ctx, AlfieAppsActivity.class);
                 if (!(ctx instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 ctx.startActivity(i);
-            } catch (RuntimeException ignored) {
+                lastAppsVia = "apps";
+                Log.i(APPS_LOG, "launch " + pkg + " via=apps");
+                return true;
+            } catch (RuntimeException e) {
+                Log.w(APPS_LOG, "launch-fail " + pkg + " via=apps", e);
+                FanHome.launching = false;
+                toastOpen(ctx, pkg);
+                return false;
             }
-            return;
         }
+        Intent i = launchIntent(ctx, pkg);
+        if (i == null) {
+            Log.w(APPS_LOG, "launch-miss " + pkg);
+            FanHome.launching = false;
+            toastOpen(ctx, pkg);
+            return false;
+        }
+        String via = lastAppsVia;
+        String cmp = i.getComponent() != null ? i.getComponent().flattenToShortString() : "?";
+        Log.i(APPS_LOG, "launch " + pkg + " via=" + via + " cmp=" + cmp);
         try {
-            Intent i = ctx.getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
-            if (i == null) i = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
-            if (i == null) return;
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
             LastOpened.record(ctx, pkg);
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(APPS_LOG, "launch-fail " + pkg + " via=" + via, e);
+            FanHome.launching = false;
+            toastOpen(ctx, pkg);
+            return false;
+        }
+    }
+
+    private static void openPkgNow(Context ctx, String pkg) {
+        startPkg(ctx, pkg);
+    }
+
+    private static void toastOpen(Context ctx, String pkg) {
+        toastNamed(ctx, R.string.cant_open, pkg);
+    }
+
+    private static void toastUninstall(Context ctx, String pkg) {
+        toastNamed(ctx, R.string.cant_uninstall, pkg);
+    }
+
+    private static void toastNamed(Context ctx, int res, String pkg) {
+        if (ctx == null) return;
+        try {
+            Toast.makeText(ctx, ctx.getString(res, AlfieIcons.label(ctx, pkg)),
+                    Toast.LENGTH_SHORT).show();
         } catch (RuntimeException ignored) {
         }
     }
