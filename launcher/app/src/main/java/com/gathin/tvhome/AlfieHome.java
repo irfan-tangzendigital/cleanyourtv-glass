@@ -29,7 +29,7 @@ import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
-import     android.widget.LinearLayout;
+import android.widget.LinearLayout;
 import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -771,6 +771,17 @@ final class AlfieHome {
         }
     }
 
+    /** Tests: paint this pin list. Living still puts Apps last and never caps the count. */
+    static void bindDock(ViewGroup row, Context ctx, List<String> keys) {
+        if (row == null || ctx == null) return;
+        List<String> use = keys == null ? new ArrayList<>() : new ArrayList<>(keys);
+        if (GlassProfile.isLiving(ctx)) use = FanHome.capLivingDock(use);
+        paintDock(row, ctx, use, -1);
+        View scroll = parentScroll(row);
+        row.setVisibility(use.isEmpty() ? View.GONE : View.VISIBLE);
+        if (scroll != null) scroll.setVisibility(row.getVisibility());
+    }
+
     private static List<String> stubPackages() {
         List<String> keys = new ArrayList<>();
         for (int i = 0; i < GlassProfile.DOCK_SLOTS.length - 1; i++) {
@@ -941,6 +952,9 @@ final class AlfieHome {
             } else {
                 tlp.width = tw;
             }
+            if (living && tlp instanceof ViewGroup.MarginLayoutParams) {
+                ((ViewGroup.MarginLayoutParams) tlp).setMarginEnd(gap);
+            }
             tile.setLayoutParams(tlp);
             tile.setTag(pkg);
             tile.setMinimumHeight(minH);
@@ -963,7 +977,7 @@ final class AlfieHome {
                 label.setTypeface(font(ctx, R.font.alfie_light));
             }
             if (icon != null) {
-                icon.setImageDrawable(AlfieIcons.glyph(ctx, pkg));
+                AlfieIcons.bindGlyph(icon, ctx, pkg);
                 icon.setBackground(null);
                 icon.setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
                 int iconPx = Math.round(iconDp * dp);
@@ -992,8 +1006,12 @@ final class AlfieHome {
                 if (has) {
                     View scroll = parentScroll(row);
                     if (scroll instanceof HorizontalScrollView) {
-                        int left = v.getLeft() - Math.round(24 * dp);
-                        ((HorizontalScrollView) scroll).smoothScrollTo(Math.max(0, left), 0);
+                        if (GlassProfile.isLiving(v.getContext())) {
+                            FanHome.scrollLivingIntoView((HorizontalScrollView) scroll, v);
+                        } else {
+                            int left = v.getLeft() - Math.round(24 * dp);
+                            ((HorizontalScrollView) scroll).smoothScrollTo(Math.max(0, left), 0);
+                        }
                     }
                 }
             });
@@ -1406,8 +1424,9 @@ final class AlfieHome {
             java.util.List<WatchNext.Item> list = items;
             if (living) {
                 // loadMedia once so GlassCW keeps preview/recents drop lines.
-                if (list == null) list = WatchNext.loadMedia(ctx, CONTINUE_MAX);
-                else list = WatchNext.livingItems(list, CONTINUE_MAX);
+                // No count cap: the viewport clips; extra cards scroll.
+                if (list == null) list = WatchNext.loadMedia(ctx, Integer.MAX_VALUE);
+                else list = WatchNext.livingItems(list);
             } else if (list == null || list.isEmpty()) {
                 list = WatchNext.load(ctx, CONTINUE_MAX);
             }
@@ -1480,7 +1499,16 @@ final class AlfieHome {
         card.setTag(item);
         card.setOnFocusChangeListener((v, has) -> {
             glowContinue(v, has, dp);
-            if (has) scrollContinueTo(v, track, dp);
+            if (has) {
+                if (GlassProfile.isLiving(v.getContext())) {
+                    View scroll = parentScroll(track);
+                    if (scroll instanceof HorizontalScrollView) {
+                        FanHome.scrollLivingIntoView((HorizontalScrollView) scroll, v);
+                    }
+                } else {
+                    scrollContinueTo(v, track, dp);
+                }
+            }
         });
         card.setOnKeyListener((v, code, event) -> continueCardKey(v, code, event));
     }

@@ -59,6 +59,8 @@ public class LivingScreenshotTest {
         seed.getSharedPreferences(Weather.PREFS, 0).edit().clear().commit();
         WatchNextArt.inline = true;
         WatchNextArt.clearCache();
+        AlfieSilhouette.inline = true;
+        AlfieSilhouette.clearCache();
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = true;
         FanHome.launching = false;
@@ -72,6 +74,8 @@ public class LivingScreenshotTest {
         WatchNextArt.inline = false;
         WatchNextArt.fetch = WatchNextArt::readBytes;
         WatchNextArt.clearCache();
+        AlfieSilhouette.inline = false;
+        AlfieSilhouette.clearCache();
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = false;
         FanHome.launching = false;
@@ -82,6 +86,19 @@ public class LivingScreenshotTest {
     @Config(qualifiers = "w960dp-h540dp-xhdpi")
     public void livingHome960() throws Exception {
         captureLivingHome("living-home.png", true);
+        captureLivingHome("living-home-rest.png", true);
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    public void livingHome960Scrolled() throws Exception {
+        captureLivingHomeScrolled("living-home-scrolled.png");
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    public void livingAllAppsSilhouettes() throws Exception {
+        captureLivingAllApps("living-all-apps.png");
     }
 
     @Test
@@ -135,14 +152,139 @@ public class LivingScreenshotTest {
         View np = root.findViewById(R.id.npBlockAlfie);
         AlfieHome.bindNowPlaying(np, "Play Date", "Melanie Martinez", art(), 138_000, 239_000);
         FanHome.tintSeeker(np);
-        AlfieHome.bindDock((ViewGroup) root.findViewById(R.id.alfieDock), a, false);
+        AlfieHome.bindDock((ViewGroup) root.findViewById(R.id.alfieDock), a, extraPins());
         ViewGroup dock = root.findViewById(R.id.alfieDock);
-        assertTrue("living dock must cap at " + FanHome.LIVING_DOCK_MAX,
-                dock.getChildCount() <= FanHome.LIVING_DOCK_MAX);
+        assertEquals("living dock keeps every pin", extraPins().size(), dock.getChildCount());
+        assertEquals(AlfieHome.APPS_KEY, dock.getChildAt(dock.getChildCount() - 1).getTag());
         ViewGroup cw = (ViewGroup) root.findViewById(R.id.alfieContinue);
         if (continueRow) AlfieHome.bindContinue(cw, a, watchNextItems());
         else AlfieHome.bindContinue(cw, a, new ArrayList<>());
         FanHome.clipLivingRows(root, a.getResources().getDisplayMetrics().density);
+    }
+
+    private static void captureLivingHomeScrolled(String name) throws Exception {
+        writeWeather();
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.LIVING);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        stamp(root, R.id.clock, "01:08");
+        stamp(root, R.id.date, "Thu, 10 Dec 2026");
+        fill(root, a, true);
+        if (a.jarvis != null) {
+            a.jarvis.showStill();
+            a.jarvis.applyLivingCrop();
+        }
+        DisplayMetrics dm = a.getResources().getDisplayMetrics();
+        layout(root, dm.widthPixels, dm.heightPixels);
+        ViewGroup dock = a.findViewById(R.id.alfieDock);
+        android.widget.HorizontalScrollView hsv = a.findViewById(R.id.alfieDockScroll);
+        View later = dock.getChildAt(Math.min(6, dock.getChildCount() - 1));
+        later.requestFocus();
+        FanHome.scrollLivingIntoView(hsv, later);
+        shadowOf(a.getMainLooper()).idle();
+        if (hsv.getScrollX() == 0) {
+            hsv.scrollTo(Math.max(0, later.getRight() - hsv.getWidth()), 0);
+        }
+        assertTrue("scrolled dock must move past the first tiles", hsv.getScrollX() > 0);
+        ViewGroup cwTrack = a.findViewById(R.id.alfieContinueTrack);
+        if (cwTrack != null && cwTrack.getChildCount() > 4) {
+            android.widget.HorizontalScrollView cwHsv = a.findViewById(R.id.alfieContinueScroll);
+            View cwLater = cwTrack.getChildAt(4);
+            FanHome.scrollLivingIntoView(cwHsv, cwLater);
+            shadowOf(a.getMainLooper()).idle();
+            if (cwHsv.getScrollX() == 0) {
+                cwHsv.scrollTo(Math.max(0, cwLater.getRight() - cwHsv.getWidth()), 0);
+            }
+        }
+        capture(root, name);
+        c.destroy();
+    }
+
+    private static void captureLivingAllApps(String name) throws Exception {
+        writeWeather();
+        android.content.Context seed = org.robolectric.RuntimeEnvironment.getApplication();
+        GlassProfile.set(seed, GlassProfile.LIVING);
+        seedSilhouettes(seed);
+        ActivityController<AlfieAppsActivity> c = Robolectric.buildActivity(AlfieAppsActivity.class);
+        AlfieAppsActivity a = c.create().get();
+        List<String> apps = new ArrayList<>(allAppsPlusSilhouettes());
+        AlfieAppsActivity.bind(a, apps, extraPins());
+        View root = a.findViewById(R.id.alfieAppsRoot);
+        capture(root, name);
+        ViewGroup grid = a.findViewById(R.id.alfieAppsGrid);
+        assertTrue(grid.getChildCount() > 0);
+        boolean sawSil = false;
+        for (int r = 0; r < grid.getChildCount(); r++) {
+            ViewGroup row = (ViewGroup) grid.getChildAt(r);
+            for (int i = 0; i < row.getChildCount(); i++) {
+                Object tag = row.getChildAt(i).getTag();
+                if (SIL_ALPHA.equals(tag) || SIL_LOGO.equals(tag)) {
+                    sawSil = true;
+                    android.widget.ImageView icon = row.getChildAt(i).findViewById(R.id.alfieDockIcon);
+                    assertNotNull(icon.getDrawable());
+                }
+            }
+        }
+        assertTrue("All Apps must show generated silhouettes", sawSil);
+        c.destroy();
+        GlassProfile.set(seed, GlassProfile.DEFAULT);
+    }
+
+    private static final String SIL_ALPHA = "tv.glass.sil.alpha";
+    private static final String SIL_LOGO = "tv.glass.sil.logo";
+    private static final String SIL_FLAT = "tv.glass.sil.flat";
+
+    private static void seedSilhouettes(android.content.Context ctx) {
+        int out = Math.round(AlfieIcons.GLYPH_DP * ctx.getResources().getDisplayMetrics().density);
+        Bitmap alpha = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        alpha.eraseColor(Color.TRANSPARENT);
+        Canvas ac = new Canvas(alpha);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFFCC3344);
+        ac.drawCircle(32, 32, 18, p);
+        Bitmap logo = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        logo.eraseColor(0xFF1565C0);
+        Canvas lc = new Canvas(logo);
+        p.setColor(Color.WHITE);
+        lc.drawRect(22, 8, 42, 56, p);
+        lc.drawRect(8, 22, 56, 42, p);
+        AlfieSilhouette.put(SIL_ALPHA, new android.graphics.drawable.BitmapDrawable(
+                ctx.getResources(), AlfieSilhouette.from(alpha, out)));
+        AlfieSilhouette.put(SIL_LOGO, new android.graphics.drawable.BitmapDrawable(
+                ctx.getResources(), AlfieSilhouette.from(logo, out)));
+    }
+
+    private static List<String> allAppsPlusSilhouettes() {
+        List<String> out = new ArrayList<>();
+        out.add("com.netflix.ninja");
+        out.add("com.google.android.youtube.tv");
+        out.add("com.disney.disneyplus");
+        out.add("com.wbd.stream");
+        out.add("com.amazon.amazonvideo.livingroom");
+        out.add("com.bstar.intl");
+        out.add(SIL_ALPHA);
+        out.add(SIL_LOGO);
+        out.add(SIL_FLAT);
+        out.add("com.spotify.tv.android");
+        out.add("com.zeus.browser");
+        out.add("com.plexapp.android");
+        out.add("tv.twitch.android.app");
+        return out;
+    }
+
+    private static List<String> extraPins() {
+        List<String> keys = new ArrayList<>();
+        keys.add("com.netflix.ninja");
+        keys.add("com.google.android.youtube.tv");
+        keys.add("com.disney.disneyplus");
+        keys.add("com.wbd.stream");
+        keys.add("com.amazon.amazonvideo.livingroom");
+        keys.add("com.bilibili.bilithv");
+        keys.add("com.spotify.tv.android");
+        keys.add("tv.twitch.android.app");
+        keys.add(AlfieHome.APPS_KEY);
+        return keys;
     }
 
     private static void captureLivingClock(String name) throws Exception {
@@ -213,6 +355,9 @@ public class LivingScreenshotTest {
         out.add(item("The Bear", "S2 E1 · Beef", 0xFF039BE5, 1_200_000, 2_000_000));
         out.add(item("Bluey", "S3 E12 · Relax", 0xFFFFB300, 240_000, 420_000));
         out.add(item("Arcane", "S1 E3 · Some Mysteries", 0xFF546E7A, 1_500_000, 2_400_000));
+        out.add(item("Severance", "S1 E2 · Half Loop", 0xFF37474F, 800_000, 3_000_000));
+        out.add(item("The Last of Us", "S1 E1 · When You're Lost", 0xFF6D4C41, 1_100_000, 3_600_000));
+        out.add(item("Slow Horses", "S3 E4 · Negotiating with Tigers", 0xFF455A64, 700_000, 2_400_000));
         return out;
     }
 

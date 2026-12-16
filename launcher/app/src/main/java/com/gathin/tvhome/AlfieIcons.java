@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.widget.ImageView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,19 +38,52 @@ final class AlfieIcons {
             int cat = categoryRes(pkg, name);
             if (cat != 0) res = cat;
         }
-        if (res == 0 || res == R.drawable.ic_alfie_generic) {
-            String mark = wordmark(pkg);
-            if (mark != null) return textMark(ctx, mark);
-            Drawable letter = letterMark(ctx, name);
-            if (letter != null) return letter;
-            res = R.drawable.ic_alfie_generic;
+        if (res != 0 && res != R.drawable.ic_alfie_generic) {
+            try {
+                Drawable d = ctx.getDrawable(res);
+                return d == null ? null : d.mutate();
+            } catch (RuntimeException e) {
+                return letterMark(ctx, name);
+            }
         }
+        String mark = wordmark(pkg);
+        if (mark != null) return textMark(ctx, mark);
+        Drawable sil = AlfieSilhouette.cached(pkg);
+        if (sil != null) return sil;
+        if (AlfieSilhouette.inline && !AlfieSilhouette.missed(pkg)) {
+            sil = AlfieSilhouette.generate(ctx, pkg);
+            if (sil != null) {
+                AlfieSilhouette.put(pkg, sil);
+                return sil;
+            }
+        }
+        Drawable letter = letterMark(ctx, name);
+        if (letter != null) return letter;
         try {
-            Drawable d = ctx.getDrawable(res);
+            Drawable d = ctx.getDrawable(R.drawable.ic_alfie_generic);
             return d == null ? null : d.mutate();
         } catch (RuntimeException e) {
-            return letterMark(ctx, name);
+            return null;
         }
+    }
+
+    /**
+     * Mapped vector immediately; otherwise letter now and a silhouette when the
+     * background job finishes (or inline in tests).
+     */
+    static void bindGlyph(ImageView icon, Context ctx, String pkg) {
+        if (icon == null) return;
+        String name = label(ctx, pkg);
+        int res = resFor(pkg, name);
+        boolean mapped = res != 0 && res != R.drawable.ic_alfie_generic;
+        if (!mapped && wordmark(pkg) != null) mapped = true;
+        Drawable d = glyph(ctx, pkg);
+        if (mapped) {
+            icon.setTag(pkg);
+            icon.setImageDrawable(d);
+            return;
+        }
+        AlfieSilhouette.bind(icon, ctx, pkg, d);
     }
 
     static int resFor(String pkg) {

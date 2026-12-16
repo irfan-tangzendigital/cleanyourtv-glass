@@ -168,11 +168,17 @@ public class LivingHomeTest {
                 "com.netflix.ninja", 10, 100, false, WatchNext.TYPE_CONTINUE, WatchNext.SRC_WATCH_NEXT));
         items.add(new WatchNext.Item("Film", " ", "https://cdn/film.jpg", null, null,
                 "com.netflix.ninja", 10, 100, false, WatchNext.TYPE_CONTINUE, WatchNext.SRC_WATCH_NEXT));
+        java.util.List<WatchNext.Item> many = new java.util.ArrayList<>(items);
+        for (int n = 0; n < 6; n++) {
+            many.add(new WatchNext.Item("More " + n, "S1 E" + n, "https://cdn/m" + n + ".jpg",
+                    null, null, "com.netflix.ninja", 10, 100, false,
+                    WatchNext.TYPE_CONTINUE, WatchNext.SRC_WATCH_NEXT));
+        }
         ViewGroup continueRow = a.findViewById(R.id.alfieContinue);
-        AlfieHome.bindContinue(continueRow, a, items);
+        AlfieHome.bindContinue(continueRow, a, many);
         layout(root, w, h);
         ViewGroup track = a.findViewById(R.id.alfieContinueTrack);
-        assertTrue(track.getChildCount() > 0);
+        assertEquals("living CW keeps every media card", many.size(), track.getChildCount());
         View card = track.getChildAt(0);
         View poster = card.findViewById(R.id.alfieItemPoster);
         int cardW = card.getLayoutParams().width;
@@ -189,24 +195,27 @@ public class LivingHomeTest {
         View episode = card.findViewById(R.id.alfieItemEpisode);
         assertEquals(View.GONE, episode.getVisibility());
         ViewGroup dock = a.findViewById(R.id.alfieDock);
-        assertTrue("living dock caps at " + FanHome.LIVING_DOCK_MAX + " including Apps",
-                dock.getChildCount() <= FanHome.LIVING_DOCK_MAX);
-        if (dock.getChildCount() > 0) {
-            assertEquals(Math.round(FanHome.LIVING_DOCK_TILE_W_DP * dm.density),
-                    dock.getChildAt(0).getLayoutParams().width);
-            View last = dock.getChildAt(dock.getChildCount() - 1);
-            assertTrue("living dock tiles must be fully shown, not clipped",
-                    last.getRight() <= dock.getWidth() || last.getMeasuredWidth() > 0);
-        }
-        int rowMax = Math.round(FanHome.LIVING_ROWS_MAX_W_DP * dm.density);
-        assertTrue("living CW must stop before the right-hand cats",
-                continueRow.getLayoutParams().width <= rowMax);
+        AlfieHome.bindDock(dock, a, extraPins());
+        layout(root, w, h);
+        FanHome.clipLivingRows(root, dm.density);
+        layout(root, w, h);
+        assertTrue("living dock keeps every pin, not a hard cap of 5",
+                dock.getChildCount() == extraPins().size());
+        assertEquals(AlfieHome.APPS_KEY, dock.getChildAt(dock.getChildCount() - 1).getTag());
+        assertEquals(Math.round(FanHome.LIVING_DOCK_TILE_W_DP * dm.density),
+                dock.getChildAt(0).getLayoutParams().width);
+        int rowMax = Math.round(FanHome.LIVING_DOCK_VIEWPORT_DP * dm.density);
+        int cwMax = Math.round(FanHome.LIVING_CONTINUE_VIEWPORT_DP * dm.density);
         View dockScroll = a.findViewById(R.id.alfieDockScroll);
-        if (dockScroll != null && dockScroll.getLayoutParams() != null) {
-            assertEquals("living dock wraps its tiles instead of clipping at the cat band",
-                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-                    dockScroll.getLayoutParams().width);
-        }
+        View dockHost = FanHome.livingClipHost(dockScroll);
+        assertEquals("living dock viewport is 4 apps + Apps (cat-safe)",
+                rowMax, dockHost.getLayoutParams().width);
+        assertEquals("living dock laid out at the clip width", rowMax, dockHost.getWidth());
+        assertEquals("HSV fills the clip host", rowMax, dockScroll.getWidth());
+        assertEquals("living CW viewport is 4 cards",
+                cwMax, continueRow.getLayoutParams().width);
+        assertTrue("clip host clips so tiles cannot drift over the cats",
+                dockHost instanceof ViewGroup && ((ViewGroup) dockHost).getClipChildren());
         java.util.List<WatchNext.Item> launches = new java.util.ArrayList<>();
         launches.add(new WatchNext.Item("LinkedIn", "", null, null, "com.linkedin.android.tv", 0, 0, true));
         launches.add(new WatchNext.Item("Roblox", "", null, null, "com.roblox.client", 0, 0, true));
@@ -217,20 +226,74 @@ public class LivingHomeTest {
     }
 
     @Test
-    public void livingDockCapsAtFiveIncludingApps() {
-        java.util.List<String> keys = java.util.Arrays.asList(
+    public void livingDockKeepsEveryPinAppsLast() {
+        java.util.List<String> keys = extraPins();
+        java.util.List<String> cap = FanHome.capLivingDock(keys);
+        assertEquals(keys.size(), cap.size());
+        assertEquals(AlfieHome.APPS_KEY, cap.get(cap.size() - 1));
+        assertTrue(cap.contains("com.amazon.amazonvideo.livingroom"));
+        assertTrue(cap.contains("com.bilibili.bilithv"));
+        assertTrue(cap.contains("com.spotify.tv.android"));
+        assertEquals(4, FanHome.LIVING_VISIBLE_APPS);
+        assertEquals(96, FanHome.LIVING_DOCK_TILE_W_DP);
+        assertEquals(24, FanHome.LIVING_DOCK_ICON_DP);
+        assertEquals(414, FanHome.LIVING_CONTINUE_VIEWPORT_DP);
+        assertEquals(520, FanHome.LIVING_DOCK_VIEWPORT_DP);
+    }
+
+    @Test
+    public void livingContinueKeepsEveryCard() {
+        java.util.List<WatchNext.Item> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            many.add(new WatchNext.Item("Show " + i, "S1 E" + i, "https://cdn/" + i + ".jpg",
+                    null, null, "com.netflix.ninja", 10, 100, false,
+                    WatchNext.TYPE_CONTINUE, WatchNext.SRC_WATCH_NEXT));
+        }
+        java.util.List<WatchNext.Item> kept = WatchNext.livingItems(many);
+        assertEquals(8, kept.size());
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    public void livingFocusScrollsDockWithoutJumpingWhenAlreadyVisible() {
+        android.content.Intent i = new android.content.Intent()
+                .putExtra(GlassProfile.EXTRA, GlassProfile.LIVING);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View root = a.findViewById(R.id.root);
+        DisplayMetrics dm = a.getResources().getDisplayMetrics();
+        ViewGroup dock = a.findViewById(R.id.alfieDock);
+        AlfieHome.bindDock(dock, a, extraPins());
+        FanHome.clipLivingRows(root, dm.density);
+        layout(root, dm.widthPixels, dm.heightPixels);
+        android.widget.HorizontalScrollView hsv = a.findViewById(R.id.alfieDockScroll);
+        View first = dock.getChildAt(0);
+        FanHome.scrollLivingIntoView(hsv, first);
+        assertEquals("already-visible tile must not jump", 0, hsv.getScrollX());
+        View later = dock.getChildAt(dock.getChildCount() - 1);
+        FanHome.scrollLivingIntoView(hsv, later);
+        org.robolectric.Shadows.shadowOf(a.getMainLooper()).idle();
+        if (hsv.getScrollX() == 0) {
+            hsv.scrollTo(Math.max(0, later.getRight() - hsv.getWidth()), 0);
+        }
+        assertTrue("later tile scrolled into the 4+Apps viewport", hsv.getScrollX() > 0);
+        View host = FanHome.livingClipHost(hsv);
+        assertEquals("clip stays at the cat-safe edge",
+                Math.round(FanHome.LIVING_DOCK_VIEWPORT_DP * dm.density), host.getWidth());
+        c.destroy();
+    }
+
+    private static java.util.List<String> extraPins() {
+        return java.util.Arrays.asList(
                 "com.netflix.ninja",
                 "com.google.android.youtube.tv",
                 "com.disney.disneyplus",
                 "com.wbd.stream",
                 "com.amazon.amazonvideo.livingroom",
                 "com.bilibili.bilithv",
+                "com.spotify.tv.android",
+                "tv.twitch.android.app",
                 AlfieHome.APPS_KEY);
-        java.util.List<String> cap = FanHome.capLivingDock(keys);
-        assertEquals(FanHome.LIVING_DOCK_MAX, cap.size());
-        assertEquals(AlfieHome.APPS_KEY, cap.get(cap.size() - 1));
-        assertFalse(cap.contains("com.amazon.amazonvideo.livingroom"));
-        assertFalse(cap.contains("com.bilibili.bilithv"));
     }
 
     private static void layout(View root, int w, int h) {

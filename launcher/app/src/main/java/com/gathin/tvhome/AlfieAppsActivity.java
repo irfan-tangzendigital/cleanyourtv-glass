@@ -79,7 +79,7 @@ public class AlfieAppsActivity extends Activity {
             }
             ImageView icon = tile.findViewById(R.id.alfieDockIcon);
             if (icon != null) {
-                icon.setImageDrawable(AlfieIcons.glyph(ctx, pkg));
+                AlfieIcons.bindGlyph(icon, ctx, pkg);
                 icon.setBackground(null);
             }
             boolean pinned = pins.contains(pkg);

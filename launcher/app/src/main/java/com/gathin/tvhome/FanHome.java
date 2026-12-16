@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -15,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
@@ -87,27 +89,39 @@ final class FanHome {
     static final int CONTENT_BOTTOM_DP = 24;
     /** Living: hug the bezel so the cats sit above the tiles. */
     static final int LIVING_CONTENT_BOTTOM_DP = 8;
-    /**
-     * Living CW + Apps stop before the right-hand cats (960 dp screen; rail already
-     * ate {@link #CONTENT_START_DP}).
-     */
-    static final int LIVING_ROWS_MAX_W_DP = 500;
-    /**
-     * Living dock tiles (including Apps). 5 × 96dp + 4 × 10dp = 520dp, starting at
-     * {@link #CONTENT_START_DP} = 90, so the last tile ends at 610dp of 960dp — left of
-     * the 1.16-cropped cats. 6 tiles would run under the orange cat.
-     */
-    static final int LIVING_DOCK_MAX = 5;
-    /** Open Arc Reactor band ends here; Continue Watching starts below. */
-    static final int CORE_TOP_DP = 256;
-    static final int CONTINUE_POSTER_H_DP = 72;
-    static final int CONTINUE_CARD_W_DP = 128;
     /** Living dock / Continue Watching share this cell so more of the cats bed shows. */
     static final int LIVING_DOCK_TILE_W_DP = 96;
     static final int LIVING_DOCK_ICON_DP = 24;
     static final int LIVING_DOCK_MIN_H_DP = 56;
+    static final int LIVING_DOCK_GAP_DP = 10;
     static final int LIVING_CONTINUE_CARD_W_DP = LIVING_DOCK_TILE_W_DP;
     static final int LIVING_CONTINUE_POSTER_H_DP = 54;
+    /** App tiles visible in the living dock / Continue Watching viewport. */
+    static final int LIVING_VISIBLE_APPS = 4;
+    /**
+     * 4 × 96dp + 3 × 10dp = 414dp. Continue Watching clips here so a fifth card
+     * never runs under the 1.16-cropped cats.
+     */
+    static final int LIVING_CONTINUE_VIEWPORT_DP =
+            LIVING_VISIBLE_APPS * LIVING_CONTINUE_CARD_W_DP
+                    + (LIVING_VISIBLE_APPS - 1) * LIVING_DOCK_GAP_DP;
+    /**
+     * 4 app tiles + Apps (5 × 96dp + 4 × 10dp = 520dp), starting at
+     * {@link #CONTENT_START_DP} = 90, so the last visible cell ends at 610dp of 960dp —
+     * left of the cats. Extra pins scroll inside this clip.
+     */
+    static final int LIVING_DOCK_VIEWPORT_DP =
+            LIVING_VISIBLE_APPS * LIVING_DOCK_TILE_W_DP
+                    + (LIVING_VISIBLE_APPS - 1) * LIVING_DOCK_GAP_DP
+                    + LIVING_DOCK_GAP_DP + LIVING_DOCK_TILE_W_DP;
+    /** Same as {@link #LIVING_DOCK_VIEWPORT_DP}; the cat-safe clip width. */
+    static final int LIVING_ROWS_MAX_W_DP = LIVING_DOCK_VIEWPORT_DP;
+    /** Wrapper around the living dock HSV so tiles cannot paint over the cats. */
+    static final String LIVING_CLIP_TAG = "living-clip";
+    /** Open Arc Reactor band ends here; Continue Watching starts below. */
+    static final int CORE_TOP_DP = 256;
+    static final int CONTINUE_POSTER_H_DP = 72;
+    static final int CONTINUE_CARD_W_DP = 128;
 
     private FanHome() {
     }
@@ -212,7 +226,7 @@ final class FanHome {
         }
     }
 
-    /** Living: keep Apps last and drop extra streamers so tiles stay whole over the cats. */
+    /** Living: every pin, Apps last. The viewport clips; extras scroll. */
     static List<String> capLivingDock(List<String> keys) {
         List<String> out = new ArrayList<>();
         if (keys == null) {
@@ -222,10 +236,24 @@ final class FanHome {
         for (String k : keys) {
             if (k == null || k.isEmpty()) continue;
             if (AlfieHome.APPS_KEY.equals(k) || "com.android.vending".equals(k)) continue;
-            if (out.size() < LIVING_DOCK_MAX - 1 && !out.contains(k)) out.add(k);
+            if (!out.contains(k)) out.add(k);
         }
         out.add(AlfieHome.APPS_KEY);
         return out;
+    }
+
+    /** Scroll only far enough to reveal {@code child}; no jump if it is already in view. */
+    static void scrollLivingIntoView(HorizontalScrollView hsv, View child) {
+        if (hsv == null || child == null) return;
+        int w = hsv.getWidth();
+        if (w <= 0) w = hsv.getMeasuredWidth();
+        if (w <= 0) return;
+        int x = hsv.getScrollX();
+        int pad = Math.max(0, child.getWidth() / 8);
+        int left = child.getLeft();
+        int right = child.getRight();
+        if (left - pad < x) hsv.smoothScrollTo(Math.max(0, left - pad), 0);
+        else if (right + pad > x + w) hsv.smoothScrollTo(Math.max(0, right + pad - w), 0);
     }
 
     private static final int[] HUD_IDS = {R.id.homeContent, R.id.fanRail, R.id.clockStack};
@@ -811,7 +839,7 @@ final class FanHome {
 
     private static void reorderRows(View root, Activity activity, float dp) {
         ViewGroup content = root.findViewById(R.id.homeContent);
-        View dockScroll = root.findViewById(R.id.alfieDockScroll);
+        View dockScroll = livingClipHost(root.findViewById(R.id.alfieDockScroll));
         View continueRow = root.findViewById(R.id.alfieContinue);
         if (content == null || dockScroll == null || continueRow == null) return;
         View found = root.findViewById(R.id.fanCoreSpacer);
@@ -849,31 +877,29 @@ final class FanHome {
         }
     }
 
-    /** Living: keep CW in the left band. Dock is capped and wrap-content, not clipped. */
+    /** Living: clip dock and Continue Watching to the cat-safe viewport; extras scroll. */
     static void clipLivingRows(View root, float dp) {
         if (root == null || !GlassProfile.isLiving(root.getContext())) return;
-        int max = Math.round(LIVING_ROWS_MAX_W_DP * dp);
-        clipLivingRow(root.findViewById(R.id.alfieContinue), max);
-        wrapLivingDock(root.findViewById(R.id.alfieDockScroll));
+        int dockMax = Math.round(LIVING_DOCK_VIEWPORT_DP * dp);
+        int cwMax = Math.round(LIVING_CONTINUE_VIEWPORT_DP * dp);
+        clipLivingRow(root.findViewById(R.id.alfieContinue), cwMax);
+        wrapLivingClip(root.findViewById(R.id.alfieDockScroll), dockMax);
+        clipGroup(root.findViewById(R.id.alfieDockScroll));
+        clipGroup(root.findViewById(R.id.alfieDock));
         clipGroup(root.findViewById(R.id.alfieContinueScroll));
+        clipGroup(root.findViewById(R.id.alfieContinueTrack));
+        View dockHsv = root.findViewById(R.id.alfieDockScroll);
+        View cwHsv = root.findViewById(R.id.alfieContinueScroll);
+        if (dockHsv instanceof HorizontalScrollView) {
+            dockHsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        }
+        if (cwHsv instanceof HorizontalScrollView) {
+            cwHsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        }
         View apps = root.findViewById(R.id.fanAppsTitle);
         if (apps != null && apps.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
             ((ViewGroup.MarginLayoutParams) apps.getLayoutParams()).topMargin = Math.round(4 * dp);
             apps.setLayoutParams(apps.getLayoutParams());
-        }
-    }
-
-    private static void wrapLivingDock(View v) {
-        if (v == null) return;
-        ViewGroup.LayoutParams lp = v.getLayoutParams();
-        if (lp instanceof LinearLayout.LayoutParams) {
-            LinearLayout.LayoutParams ll = (LinearLayout.LayoutParams) lp;
-            ll.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-            ll.gravity = Gravity.START;
-            v.setLayoutParams(ll);
-        } else if (lp != null) {
-            lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-            v.setLayoutParams(lp);
         }
     }
 
@@ -897,6 +923,68 @@ final class FanHome {
             lp.width = max;
             v.setLayoutParams(lp);
         }
+        pinClipBounds(v, max);
+    }
+
+    /**
+     * homeContent has clipChildren=false (fan glow). Living docks therefore need their
+     * own 520dp host that clips, or every extra pin paints over the cats.
+     */
+    static void wrapLivingClip(View hsv, int max) {
+        if (hsv == null) return;
+        ViewGroup parent = hsv.getParent() instanceof ViewGroup ? (ViewGroup) hsv.getParent() : null;
+        if (parent == null) return;
+        if (LIVING_CLIP_TAG.equals(parent.getTag())) {
+            clipLivingRow(parent, max);
+            clipGroup(hsv);
+            return;
+        }
+        int index = parent.indexOfChild(hsv);
+        ViewGroup.LayoutParams old = hsv.getLayoutParams();
+        parent.removeView(hsv);
+        FrameLayout wrap = new FrameLayout(hsv.getContext());
+        wrap.setTag(LIVING_CLIP_TAG);
+        wrap.setClipChildren(true);
+        wrap.setClipToPadding(true);
+        hsv.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        wrap.addView(hsv);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(max,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.START;
+        if (old instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) old;
+            lp.topMargin = m.topMargin;
+            lp.bottomMargin = m.bottomMargin;
+        }
+        parent.addView(wrap, Math.max(0, index), lp);
+        clipGroup(wrap);
+        clipGroup(hsv);
+        pinClipBounds(wrap, max);
+    }
+
+    static View livingClipHost(View hsv) {
+        if (hsv != null && hsv.getParent() instanceof View
+                && LIVING_CLIP_TAG.equals(((View) hsv.getParent()).getTag())) {
+            return (View) hsv.getParent();
+        }
+        return hsv;
+    }
+
+    private static void pinClipBounds(View v, int max) {
+        if (v == null || max <= 0) return;
+        v.setClipToOutline(true);
+        Runnable pin = () -> {
+            int w = v.getWidth();
+            if (w <= 0) w = v.getMeasuredWidth();
+            if (w <= 0) w = max;
+            int h = v.getHeight();
+            if (h <= 0) h = v.getMeasuredHeight();
+            if (h <= 0) h = Math.round(120 * v.getResources().getDisplayMetrics().density);
+            v.setClipBounds(new Rect(0, 0, w, Math.max(h, 1)));
+        };
+        pin.run();
+        v.post(pin);
     }
 
 
@@ -936,6 +1024,18 @@ final class FanHome {
                 if (episode != null) episode.setVisibility(View.GONE);
                 View bar = card.findViewById(R.id.alfieItemProgress);
                 if (bar != null) bar.setVisibility(View.GONE);
+                if (lp instanceof ViewGroup.MarginLayoutParams) {
+                    ((ViewGroup.MarginLayoutParams) lp).setMarginEnd(
+                            Math.round(LIVING_DOCK_GAP_DP * dp));
+                    card.setLayoutParams(lp);
+                }
+            }
+        }
+        if (living && track.getChildCount() > 0) {
+            View last = track.getChildAt(track.getChildCount() - 1);
+            if (last != null && last.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ((ViewGroup.MarginLayoutParams) last.getLayoutParams()).setMarginEnd(0);
+                last.setLayoutParams(last.getLayoutParams());
             }
         }
     }
