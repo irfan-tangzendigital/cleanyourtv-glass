@@ -468,10 +468,12 @@ public class FanScreenshotTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, W, H);
+        FanHome.alignHudAppsToContinue(root);
         shadowOf(root.getContext().getMainLooper()).idle();
         root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, W, H);
+        FanHome.alignHudAppsToContinue(root);
     }
 
     private static void capture(View root, String name) throws Exception {

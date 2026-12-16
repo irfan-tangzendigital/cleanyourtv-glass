@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
@@ -122,12 +123,27 @@ final class FanHome {
     static final int CORE_TOP_DP = 256;
     static final int CONTINUE_POSTER_H_DP = 72;
     static final int CONTINUE_CARD_W_DP = 128;
+    /** Apps vs Continue Watching right edges may differ by this much. */
+    static final float APPS_ALIGN_DP = 1f;
+    /** Layout-time Apps align listener is attached once per Continue track. */
+    private static final int APPS_ALIGN_TAG = R.id.alfieDockScroll;
+    /** Stash the first measured (pre-align) Apps vs CW offset on the dock. */
+    private static final int APPS_NATURAL_TAG = R.id.fanAppsTitle;
+    /** Last natural (pre-align) Apps minus CW right edge, for tests and the Round 18 report. */
+    static int lastNaturalAppsOffsetPx;
+    static boolean lastNaturalAppsClipped;
+    static String lastAlignLog = "";
 
     private FanHome() {
     }
 
     static boolean themed(Context ctx) {
         return ctx != null && GlassProfile.fanHud(ctx);
+    }
+
+    /** Fan and Alfie compact Now Playing: clamp L/R at the ends and a HUD cyan focus ring. Living unchanged. */
+    static boolean hudNpChrome(Context ctx) {
+        return ctx != null && (GlassProfile.isFan(ctx) || GlassProfile.isAlfie(ctx));
     }
 
     static void apply(Activity activity, View root, NowPlaying nowPlaying) {
@@ -190,7 +206,8 @@ final class FanHome {
                 }
                 if (np != null) {
                     stackFanTransport(np, dp);
-                    applyGlass(np, np.hasFocus());
+                    if (hudNpChrome(activity)) paintNpFocus(np, np.hasFocus());
+                    else applyGlass(np, np.hasFocus());
                     tintSeeker(np);
                     if (nowPlaying != null && nowPlaying.isShown()) {
                         AlfieHome.syncFrom(nowPlaying, np);
@@ -224,6 +241,7 @@ final class FanHome {
             compactContinue((ViewGroup) continueRow, dp);
             paintHeading(continueRow.findViewById(R.id.alfieContinueTitle), true);
         }
+        scheduleHudAppsAlign(root);
     }
 
     /** Living: every pin, Apps last. The viewport clips; extras scroll. */
@@ -364,6 +382,35 @@ final class FanHome {
             int stroke = Math.max(1, Math.round(strokeDp * dp));
             bg.setStroke(stroke, focused ? GLASS_STROKE_FOCUS : GLASS_STROKE);
             card.setBackground(bg);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /**
+     * Compact HUD Now Playing on fan/alfie: rest hairline, focused a cyan outline plus
+     * outer glow so the widget itself reads as focused. Living still uses {@link #applyGlass}.
+     */
+    static void paintNpFocus(View card, boolean focused) {
+        if (card == null) return;
+        try {
+            float dp = card.getResources().getDisplayMetrics().density;
+            GradientDrawable inner = new GradientDrawable();
+            inner.setCornerRadius(AlfieHome.CARD_RADIUS_DP * dp);
+            inner.setColor(focused ? GLASS_FILL_FOCUS : GLASS_FILL);
+            if (!focused) {
+                inner.setStroke(Math.max(1, Math.round(dp)), GLASS_STROKE);
+                card.setBackground(inner);
+                return;
+            }
+            inner.setStroke(Math.max(3, Math.round(3.5f * dp)), GLASS_STROKE_FOCUS);
+            GradientDrawable glow = new GradientDrawable();
+            glow.setCornerRadius((AlfieHome.CARD_RADIUS_DP + 3f) * dp);
+            glow.setColor(Color.TRANSPARENT);
+            glow.setStroke(Math.max(2, Math.round(2.5f * dp)), 0x995CE1FF);
+            LayerDrawable layer = new LayerDrawable(new Drawable[]{glow, inner});
+            int inset = Math.max(2, Math.round(2 * dp));
+            layer.setLayerInset(1, inset, inset, inset, inset);
+            card.setBackground(layer);
         } catch (RuntimeException ignored) {
         }
     }
@@ -1038,6 +1085,162 @@ final class FanHome {
                 last.setLayoutParams(last.getLayoutParams());
             }
         }
+        scheduleHudAppsAlign(AlfieHome.findRoot(row));
+    }
+
+    /**
+     * Alfie always lines the Apps row up with the measured Continue Watching cards.
+     * Fan only if the natural right-edge offset is over {@link #APPS_ALIGN_DP} or a
+     * tile is clipped; otherwise fan tiles stay as {@code paintDock} sized them.
+     * Living uses {@link #clipLivingRows} and is never aligned here.
+     */
+    static void noteHudAppsDirty(View dock) {
+        if (dock != null) dock.setTag(APPS_NATURAL_TAG, null);
+    }
+
+    static void scheduleHudAppsAlign(View root) {
+        if (root == null) return;
+        Context ctx = root.getContext();
+        if (ctx == null || GlassProfile.isLiving(ctx)) return;
+        if (!GlassProfile.isAlfie(ctx) && !GlassProfile.isFan(ctx)) return;
+        View track = root.findViewById(R.id.alfieContinueTrack);
+        View dock = root.findViewById(R.id.alfieDock);
+        if (track == null || dock == null) return;
+        if (track.getTag(APPS_ALIGN_TAG) == null) {
+            track.setTag(APPS_ALIGN_TAG, Boolean.TRUE);
+            View.OnLayoutChangeListener l = (v, a, b, c, d, e, f, g, h) -> alignHudAppsToContinue(root);
+            track.addOnLayoutChangeListener(l);
+            dock.addOnLayoutChangeListener(l);
+        }
+        track.post(() -> alignHudAppsToContinue(root));
+    }
+
+    static void alignHudAppsToContinue(View root) {
+        if (root == null) return;
+        Context ctx = root.getContext();
+        if (ctx == null || GlassProfile.isLiving(ctx)) return;
+        boolean alfie = GlassProfile.isAlfie(ctx);
+        boolean fan = GlassProfile.isFan(ctx);
+        if (!alfie && !fan) return;
+        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
+        if (dock == null || track == null) return;
+        if (dock.getChildCount() == 0 || track.getChildCount() == 0) return;
+        View lastDock = dock.getChildAt(dock.getChildCount() - 1);
+        View lastCw = track.getChildAt(track.getChildCount() - 1);
+        if (lastDock == null || lastCw == null) return;
+        if (lastDock.getWidth() <= 0 || lastCw.getWidth() <= 0) return;
+        int offset = hudAppsOffsetPx(root);
+        boolean clipped = hudAppsClipped(root);
+        if (dock.getTag(APPS_NATURAL_TAG) == null) {
+            lastNaturalAppsOffsetPx = offset;
+            lastNaturalAppsClipped = clipped;
+            dock.setTag(APPS_NATURAL_TAG, offset);
+        }
+        float dp = ctx.getResources().getDisplayMetrics().density;
+        int slop = Math.max(1, Math.round(APPS_ALIGN_DP * dp));
+        if (fan && !alfie && Math.abs(lastNaturalAppsOffsetPx) <= slop && !lastNaturalAppsClipped) {
+            return;
+        }
+        applyAppsWidth(root, dock, track);
+    }
+
+    /** Last Apps tile right minus last Continue Watching card right, in root coordinates. */
+    static int hudAppsOffsetPx(View root) {
+        if (root == null) return 0;
+        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
+        if (dock == null || track == null) return 0;
+        if (dock.getChildCount() == 0 || track.getChildCount() == 0) return 0;
+        View lastDock = dock.getChildAt(dock.getChildCount() - 1);
+        View lastCw = track.getChildAt(track.getChildCount() - 1);
+        if (lastDock == null || lastCw == null) return 0;
+        if (lastDock.getWidth() <= 0 || lastCw.getWidth() <= 0) return 0;
+        int dockRight = offsetX(root, lastDock, false) + lastDock.getWidth();
+        int cwRight = offsetX(root, lastCw, false) + lastCw.getWidth();
+        return dockRight - cwRight;
+    }
+
+    static boolean hudAppsClipped(View root) {
+        if (root == null) return false;
+        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        if (dock == null || dock.getChildCount() == 0) return false;
+        View last = dock.getChildAt(dock.getChildCount() - 1);
+        if (last == null) return false;
+        int right = offsetX(root, last, true) + last.getWidth();
+        int screen = root.getWidth();
+        if (screen > 0 && right > screen + 1) return true;
+        View content = root.findViewById(R.id.homeContent);
+        if (content != null) {
+            int inner = offsetX(root, content, true) + content.getWidth() - content.getPaddingEnd();
+            if (inner > 0 && right > inner + 1) return true;
+        }
+        return false;
+    }
+
+    private static void applyAppsWidth(View root, ViewGroup dock, ViewGroup track) {
+        View lastCw = track.getChildAt(track.getChildCount() - 1);
+        if (lastCw == null) return;
+        int n = dock.getChildCount();
+        if (n <= 0) return;
+        int cwRight = offsetX(root, lastCw, false) + lastCw.getWidth();
+        int dockLeft = offsetX(root, dock, false);
+        int target = cwRight - dockLeft;
+        lastAlignLog = "n=" + n + " cwRight=" + cwRight + " dockLeft=" + dockLeft
+                + " target=" + target + " lastCwW=" + lastCw.getWidth()
+                + " lastCwR=" + lastCw.getRight() + " dockW=" + dock.getWidth();
+        if (target <= n) return;
+        float dp = dock.getResources().getDisplayMetrics().density;
+        int gap = Math.round(12 * dp);
+        int inner = target - gap * Math.max(0, n - 1);
+        if (inner < n) {
+            gap = 0;
+            inner = target;
+        }
+        int tw = inner / n;
+        if (tw < 1) return;
+        int extra = inner - tw * n;
+        ViewGroup.LayoutParams dlp = dock.getLayoutParams();
+        if (dlp != null && dlp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            dlp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            dock.setLayoutParams(dlp);
+        }
+        for (int i = 0; i < n; i++) {
+            View tile = dock.getChildAt(i);
+            if (tile == null) continue;
+            int w = tw + (i == n - 1 ? extra : 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    w, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.weight = 0f;
+            lp.setMarginEnd(i == n - 1 ? 0 : gap);
+            tile.setMinimumWidth(w);
+            tile.setLayoutParams(lp);
+            tile.forceLayout();
+        }
+        lastAlignLog += " tw=" + tw + " gap=" + gap + " lp0="
+                + dock.getChildAt(0).getLayoutParams().width;
+        View hsv = dock.getParent() instanceof View ? (View) dock.getParent() : null;
+        dock.forceLayout();
+        dock.requestLayout();
+        if (hsv != null) {
+            hsv.forceLayout();
+            hsv.requestLayout();
+        }
+    }
+
+    /** Layout X of {@code child} in {@code root}. {@code visual} subtracts HSV scroll. */
+    static int offsetX(View root, View child, boolean visual) {
+        int x = 0;
+        View cur = child;
+        for (int i = 0; i < 16 && cur != null && cur != root; i++) {
+            x += cur.getLeft();
+            if (visual && cur instanceof HorizontalScrollView) {
+                x -= ((HorizontalScrollView) cur).getScrollX();
+            }
+            if (!(cur.getParent() instanceof View)) break;
+            cur = (View) cur.getParent();
+        }
+        return x;
     }
 
     private static void paintHeading(TextView title, boolean cyanAccent) {

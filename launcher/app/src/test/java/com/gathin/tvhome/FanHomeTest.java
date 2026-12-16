@@ -393,6 +393,10 @@ public class FanHomeTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1920, 1080);
+        FanHome.alignHudAppsToContinue(root);
+        root.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1920, 1080);
     }
 
     private static int offsetTop(View root, View v) {

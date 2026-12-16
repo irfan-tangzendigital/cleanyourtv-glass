@@ -106,7 +106,10 @@ public class AlfieNowPlayingFocusTest {
         assertTrue(card.requestFocus());
         layout();
         assertTrue(card.hasFocus());
-        assertTrue(card.getBackground() instanceof GradientDrawable);
+        Drawable focusedBg = card.getBackground();
+        assertTrue("alfie NP focus ring, was "
+                        + (focusedBg == null ? "null" : focusedBg.getClass().getName()),
+                focusedBg instanceof GradientDrawable || focusedBg instanceof LayerDrawable);
         int focusedHits = cyanHits(card);
         assertTrue("focused NP card needs the fan cyan glass edge, hits=" + focusedHits, focusedHits > 12);
         assertTrue(AlfieHome.enterNpControl(card));
@@ -150,6 +153,23 @@ public class AlfieNowPlayingFocusTest {
         }
         assertTrue("play disc should be medium grey, not white", grey);
         assertTrue("focused play needs a white glyph or ring", white);
+    }
+
+    @Test
+    public void controlModeClampsLeftOnPreviousAndRightOnNext() {
+        assertTrue(AlfieHome.enterNpControl(card));
+        layout();
+        assertTrue(prev.requestFocus());
+        press(KeyEvent.KEYCODE_DPAD_LEFT);
+        assertTrue("LEFT past previous must stay on previous, focus=" + id(root.findFocus()),
+                prev.hasFocus());
+        assertTrue(next.requestFocus());
+        press(KeyEvent.KEYCODE_DPAD_RIGHT);
+        assertTrue("RIGHT past next must stay on next, focus=" + id(root.findFocus()),
+                next.hasFocus());
+        press(KeyEvent.KEYCODE_DPAD_UP);
+        assertTrue("UP must leave the end button to a neighbour",
+                play.hasFocus() || card.hasFocus() || ribbon.hasFocus());
     }
 
     @Test
@@ -320,6 +340,15 @@ public class AlfieNowPlayingFocusTest {
             if (inner instanceof GradientDrawable) return (GradientDrawable) inner;
         }
         return null;
+    }
+
+    private static String id(View v) {
+        if (v == null) return "null";
+        try {
+            return v.getResources().getResourceEntryName(v.getId());
+        } catch (RuntimeException e) {
+            return String.valueOf(v.getId());
+        }
     }
 
     private static int fillOf(GradientDrawable g) {

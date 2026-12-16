@@ -93,6 +93,52 @@ public class InputsLaunchTest {
                 InputsLaunch.LAUNCHERX_INPUTS));
     }
 
+    @Test
+    public void sidebarIsTvlauncherInputsPanel() {
+        assertTrue(InputsLaunch.sidebar(InputsLaunch.TVLAUNCHER, InputsLaunch.TVLAUNCHER_PANEL));
+        assertTrue(InputsLaunch.sidebar(InputsLaunch.TVLAUNCHER,
+                "com.google.android.tvlauncher.inputs.InputsPanelActivity"));
+        assertFalse(InputsLaunch.sidebar(InputsLaunch.TVLAUNCHER, InputsLaunch.TVLAUNCHER_INPUTS));
+        assertFalse(InputsLaunch.sidebar(InputsLaunch.TV_SETTINGS,
+                InputsLaunch.TV_SETTINGS_SYSTEM_INPUTS));
+        assertFalse(InputsLaunch.sidebar(null, null));
+    }
+
+    @Test
+    public void alfieResolverSkipsSidebarThenTakesPicker() {
+        InputsLaunch.Spec found = InputsLaunch.first(InputsLaunch.specs(), spec -> {
+            if (spec.isPicker()) return true;
+            if (InputsLaunch.TVLAUNCHER_PANEL.equals(spec.cls)) {
+                return InputsLaunch.usableResolved(spec.pkg, spec.cls)
+                        && !InputsLaunch.sidebar(spec.pkg, spec.cls);
+            }
+            if (spec.pkg == null && InputsLaunch.VIEW_INPUTS.equals(spec.action)) {
+                return InputsLaunch.usableResolved(InputsLaunch.TVLAUNCHER,
+                        InputsLaunch.TVLAUNCHER_PANEL)
+                        && !InputsLaunch.sidebar(InputsLaunch.TVLAUNCHER,
+                        InputsLaunch.TVLAUNCHER_PANEL);
+            }
+            return false;
+        });
+        assertTrue(found.isPicker());
+    }
+
+    @Test
+    public void fanResolverStillTakesTvlauncherPanel() {
+        List<InputsLaunch.Spec> candidates = InputsLaunch.specs();
+        InputsLaunch.Spec found = InputsLaunch.first(candidates, spec -> {
+            if (spec.pkg == null && InputsLaunch.VIEW_INPUTS.equals(spec.action)) {
+                return InputsLaunch.usableResolved(InputsLaunch.OWN,
+                        InputsLaunch.OWN + ".InputsRequestActivity");
+            }
+            return InputsLaunch.TVLAUNCHER_PANEL.equals(spec.cls);
+        });
+        assertEquals(InputsLaunch.TVLAUNCHER, found.pkg);
+        assertEquals(InputsLaunch.TVLAUNCHER_PANEL, found.cls);
+        assertFalse(found.isPicker());
+        assertSame(candidates.get(3), found);
+    }
+
     private static String n(String s) {
         return s == null ? "" : s;
     }

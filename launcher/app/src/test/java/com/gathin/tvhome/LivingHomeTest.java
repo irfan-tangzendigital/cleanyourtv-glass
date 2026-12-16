@@ -2,7 +2,10 @@ package com.gathin.tvhome;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.util.DisplayMetrics;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -120,6 +123,32 @@ public class LivingHomeTest {
         assertFalse(GlassProfile.fanHud(da));
         assertNull(da.jarvis);
         dc.destroy();
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    public void livingNowPlayingKeepsApplyGlassAndNoEndClamp() {
+        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.LIVING);
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
+        MainActivity a = c.create().start().resume().get();
+        View card = a.findViewById(R.id.npBlockAlfie);
+        AlfieHome.bindNowPlaying(card, "Play Date", "Melanie Martinez", null, 138_000, 239_000, true);
+        AlfieHome.prepareNpFocus(card);
+        DisplayMetrics dm = a.getResources().getDisplayMetrics();
+        layout(a.findViewById(R.id.root), dm.widthPixels, dm.heightPixels);
+        assertTrue(card.requestFocus());
+        assertTrue("living NP rest focus stays applyGlass, not the fan/alfie glow layer",
+                card.getBackground() instanceof GradientDrawable);
+        assertFalse(card.getBackground() instanceof LayerDrawable);
+        assertTrue(AlfieHome.enterNpControl(card));
+        View prev = card.findViewById(R.id.npPrevious);
+        assertTrue(prev.requestFocus());
+        // Living is not Round-18 clamped: LEFT from previous may leave the button.
+        a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT));
+        a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT));
+        assertFalse("living must not gain the fan/alfie HUD NP chrome",
+                FanHome.hudNpChrome(a));
+        c.destroy();
     }
 
     private static void assertLivingHome() {

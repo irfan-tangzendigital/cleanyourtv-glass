@@ -214,6 +214,10 @@ final class AlfieHome {
 
     private static void paintGlass(View card, boolean focused) {
         if (card == null) return;
+        if (FanHome.hudNpChrome(card.getContext()) && homeCompactNp(card)) {
+            FanHome.paintNpFocus(card, focused);
+            return;
+        }
         if (FanHome.themed(card.getContext())) {
             FanHome.applyGlass(card, focused);
             return;
@@ -640,6 +644,10 @@ final class AlfieHome {
             play.setNextFocusRightId(idOf(next));
             next.setNextFocusLeftId(idOf(play));
         }
+        if (FanHome.hudNpChrome(card.getContext())) {
+            if (prev != null) prev.setNextFocusLeftId(idOf(prev));
+            if (next != null) next.setNextFocusRightId(idOf(next));
+        }
         applyNpControlMode(card, npInControl(card));
     }
 
@@ -930,6 +938,7 @@ final class AlfieHome {
     private static void paintDock(ViewGroup row, Context ctx, List<String> keys, int lifted) {
         if (GlassProfile.isLiving(ctx)) keys = FanHome.capLivingDock(keys);
         row.removeAllViews();
+        FanHome.noteHudAppsDirty(row);
         LayoutInflater inf = LayoutInflater.from(ctx);
         float dp = ctx.getResources().getDisplayMetrics().density;
         float screen = ctx.getResources().getDisplayMetrics().widthPixels;
@@ -1046,6 +1055,7 @@ final class AlfieHome {
             glowTile(first, true, dp);
         }
         wireDockContinueNav(row);
+        FanHome.scheduleHudAppsAlign(findRoot(row));
     }
 
     static boolean pickUpDock(int index) {
@@ -1683,7 +1693,13 @@ final class AlfieHome {
             t = focus.focusSearch(dir);
         }
         if (t != null && !inNowPlaying(t)) t = null;
-        return t != null && t.requestFocus();
+        boolean chrome = FanHome.hudNpChrome(focus.getContext());
+        boolean end = dir == View.FOCUS_LEFT || dir == View.FOCUS_RIGHT;
+        // LEFT from previous / RIGHT from next otherwise lands on the card itself,
+        // which has no ring in control mode — the highlight vanishes. Fan+alfie clamp.
+        if (chrome && end && t != null && t.getId() == R.id.npBlockAlfie) t = null;
+        if (t != null && t.requestFocus()) return true;
+        return chrome && end;
     }
 
     private static int npNextFocusId(View v, int dir) {

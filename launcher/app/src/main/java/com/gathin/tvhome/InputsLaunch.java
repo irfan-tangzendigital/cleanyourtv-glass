@@ -23,13 +23,16 @@ import java.util.List;
  *
  * Chain: system {@code VIEW_INPUTS} (skip Glass and CTS/framework stubs), then the known
  * launcherx / tvlauncher / TV Settings components, then the in-app {@link TvInputManager}
- * picker ({@link MainActivity#showInputs()}). {@code KEYCODE_TV_INPUT} is not injected:
- * a normal app lacks {@code INJECT_EVENTS}, and InputKeyService already maps that key to this
- * same chain. Logs the spec that fired.
+ * picker ({@link MainActivity#showInputs()}). Alfie skips the tvlauncher right-side bar
+ * ({@link #TVLAUNCHER_PANEL}) and logs every step under {@link #ALFIE_TAG}. Fan keeps this
+ * chain unchanged. {@code KEYCODE_TV_INPUT} is not injected: a normal app lacks
+ * {@code INJECT_EVENTS}, and InputKeyService already maps that key to this same chain.
  */
 final class InputsLaunch {
 
     static final String TAG = "InputsLaunch";
+    /** Alfie-only walk: every candidate and the chosen target. Fan keeps {@link #TAG}. */
+    static final String ALFIE_TAG = "GlassInputs";
     static final String VIEW_INPUTS = MainActivity.ACTION_VIEW_INPUTS;
     static final String MAIN = Intent.ACTION_MAIN;
     static final String PICKER = "in-app:picker";
@@ -49,6 +52,8 @@ final class InputsLaunch {
     static final String TV_SETTINGS_INPUTS = "com.android.tv.settings.device.inputs.InputsActivity";
 
     static String lastFired = "";
+    /** Alfie {@link #ALFIE_TAG} lines, newest walk; empty on the fan path. */
+    static String lastLog = "";
 
     static final class Spec {
         final String action;
@@ -140,6 +145,19 @@ final class InputsLaunch {
         return SystemSettings.usableHandler(pkg, className);
     }
 
+    /**
+     * Inferred: AOSP tvlauncher {@code InputsPanelActivity} is the right-side Inputs bar
+     * on Android TV (Alfie PRISM+ .27). Fan's .25 is Google TV / launcherx and does not
+     * resolve this panel, so the fan chain is left alone.
+     */
+    static boolean sidebar(String pkg, String className) {
+        if (className == null || className.isEmpty()) return false;
+        if (TVLAUNCHER_PANEL.equals(className)) return true;
+        if (className.contains("InputsPanel")) return true;
+        String n = className.toLowerCase();
+        return n.contains("inputsource") && n.contains("activity");
+    }
+
     static Intent intent(Spec spec) {
         if (spec == null || spec.isPicker()) return null;
         Intent i = new Intent(spec.action);
@@ -158,21 +176,27 @@ final class InputsLaunch {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
-    static boolean resolvable(PackageManager pm, Spec spec) {
-        if (spec != null && spec.isPicker()) return true;
-        if (pm == null || spec == null) return false;
+    static ResolveInfo resolveInfo(PackageManager pm, Spec spec) {
+        if (pm == null || spec == null || spec.isPicker()) return null;
         try {
             Intent i = intent(spec);
-            if (i == null) return false;
+            if (i == null) return null;
             ResolveInfo ri = pm.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
             if (ri == null || ri.activityInfo == null) {
                 ri = pm.resolveActivity(i, 0);
             }
-            if (ri == null || ri.activityInfo == null) return false;
-            return usableResolved(ri.activityInfo.packageName, ri.activityInfo.name);
+            if (ri == null || ri.activityInfo == null) return null;
+            return ri;
         } catch (RuntimeException e) {
-            return false;
+            return null;
         }
+    }
+
+    static boolean resolvable(PackageManager pm, Spec spec) {
+        if (spec != null && spec.isPicker()) return true;
+        ResolveInfo ri = resolveInfo(pm, spec);
+        if (ri == null || ri.activityInfo == null) return false;
+        return usableResolved(ri.activityInfo.packageName, ri.activityInfo.name);
     }
 
     static void logFired(Spec spec) {
@@ -187,21 +211,81 @@ final class InputsLaunch {
     /**
      * First resolvable system panel, else the in-app HDMI picker. Toast only if every
      * candidate threw. Works from an Activity or from {@link InputKeyService}.
+     * Alfie skips the PRISM / tvlauncher right-side bar and logs every step under
+     * {@link #ALFIE_TAG}. Fan uses this chain unchanged.
      */
     static boolean open(Context ctx) {
         if (ctx == null) return false;
         lastFired = "";
+        lastLog = "";
+        if (GlassProfile.isAlfie(ctx)) return openAlfie(ctx);
         PackageManager pm = ctx.getPackageManager();
         boolean started = start(specs(),
                 spec -> spec.isPicker() || resolvable(pm, spec),
                 spec -> fire(ctx, spec));
-        if (!started) {
-            try {
-                Toast.makeText(ctx, R.string.not_available, Toast.LENGTH_SHORT).show();
-            } catch (RuntimeException ignored) {
-            }
+        if (!started) toastUnavailable(ctx);
+        return started;
+    }
+
+    static boolean openAlfie(Context ctx) {
+        PackageManager pm = ctx.getPackageManager();
+        logAlfie("open");
+        boolean started = start(specs(),
+                spec -> alfieCanStart(pm, spec),
+                spec -> fire(ctx, spec));
+        if (started) logAlfie("chosen " + lastFired);
+        else {
+            logAlfie("none");
+            toastUnavailable(ctx);
         }
         return started;
+    }
+
+    static boolean alfieCanStart(PackageManager pm, Spec spec) {
+        if (spec == null) return false;
+        if (spec.isPicker()) {
+            logAlfie("try " + describe(spec) + " resolved=picker");
+            return true;
+        }
+        ResolveInfo ri = resolveInfo(pm, spec);
+        String pkg = ri != null && ri.activityInfo != null ? ri.activityInfo.packageName : null;
+        String cls = ri != null && ri.activityInfo != null ? ri.activityInfo.name : null;
+        String desc = describe(spec) + " resolved=" + n(pkg) + "/" + n(cls);
+        if (ri == null || ri.activityInfo == null) {
+            logAlfie("skip none " + desc);
+            return false;
+        }
+        if (!usableResolved(pkg, cls)) {
+            logAlfie("skip unusable " + desc);
+            return false;
+        }
+        if (sidebar(pkg, cls)) {
+            logAlfie("skip sidebar " + desc);
+            return false;
+        }
+        logAlfie("try " + desc);
+        return true;
+    }
+
+    private static void toastUnavailable(Context ctx) {
+        try {
+            Toast.makeText(ctx, R.string.not_available, Toast.LENGTH_SHORT).show();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    static void logAlfie(String line) {
+        if (line == null) return;
+        lastLog = lastLog.isEmpty() ? line : lastLog + "\n" + line;
+        try {
+            Log.i(ALFIE_TAG, line);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    static String describe(Spec spec) {
+        if (spec == null) return "";
+        return spec.action + "|" + n(spec.pkg) + "|" + n(spec.cls);
     }
 
     static void fire(Context ctx, Spec spec) throws Exception {
