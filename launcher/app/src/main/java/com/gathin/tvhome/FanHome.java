@@ -119,17 +119,23 @@ final class FanHome {
     static final int LIVING_ROWS_MAX_W_DP = LIVING_DOCK_VIEWPORT_DP;
     /** Wrapper around the living dock HSV so tiles cannot paint over the cats. */
     static final String LIVING_CLIP_TAG = "living-clip";
+    /** Wrapper around the fan/alfie Apps HSV so tiles cannot paint past Continue Watching. */
+    static final String HUD_APPS_CLIP_TAG = "hud-apps-clip";
     /** Open Arc Reactor band ends here; Continue Watching starts below. */
     static final int CORE_TOP_DP = 256;
     static final int CONTINUE_POSTER_H_DP = 72;
     static final int CONTINUE_CARD_W_DP = 128;
     /** Apps vs Continue Watching right edges may differ by this much. */
     static final float APPS_ALIGN_DP = 1f;
+    /** XML {@code item_alfie_dock} marginEnd; living uses {@link #LIVING_DOCK_GAP_DP}. */
+    static final int HUD_DOCK_GAP_DP = 12;
     /** Layout-time Apps align listener is attached once per Continue track. */
     private static final int APPS_ALIGN_TAG = R.id.alfieDockScroll;
-    /** Stash the first measured (pre-align) Apps vs CW offset on the dock. */
-    private static final int APPS_NATURAL_TAG = R.id.fanAppsTitle;
-    /** Last natural (pre-align) Apps minus CW right edge, for tests and the Round 18 report. */
+    /** Coalesce align posts on the root. */
+    private static final int HUD_ALIGN_PENDING = R.id.alfieContinueTitle;
+    /** Last applied viewport width, stored on the clip host. */
+    private static final int HUD_ALIGN_APPLIED = R.id.fanAppsTitle;
+    /** Last natural (pre-align) Apps minus CW right edge, for tests and the report. */
     static int lastNaturalAppsOffsetPx;
     static boolean lastNaturalAppsClipped;
     static String lastAlignLog = "";
@@ -272,6 +278,19 @@ final class FanHome {
         int right = child.getRight();
         if (left - pad < x) hsv.smoothScrollTo(Math.max(0, left - pad), 0);
         else if (right + pad > x + w) hsv.smoothScrollTo(Math.max(0, right + pad - w), 0);
+    }
+
+    /** Whole-tile snap: the focused Apps tile stays fully inside the clipped viewport. */
+    static void scrollHudTileIntoView(HorizontalScrollView hsv, View child) {
+        if (hsv == null || child == null) return;
+        int w = hsv.getWidth();
+        if (w <= 0) w = hsv.getMeasuredWidth();
+        if (w <= 0) return;
+        int x = hsv.getScrollX();
+        int left = child.getLeft();
+        int right = child.getRight();
+        if (left < x) hsv.smoothScrollTo(Math.max(0, left), 0);
+        else if (right > x + w) hsv.smoothScrollTo(Math.max(0, right - w), 0);
     }
 
     private static final int[] HUD_IDS = {R.id.homeContent, R.id.fanRail, R.id.clockStack};
@@ -963,10 +982,12 @@ final class FanHome {
         ViewGroup.LayoutParams lp = v.getLayoutParams();
         if (lp instanceof LinearLayout.LayoutParams) {
             LinearLayout.LayoutParams ll = (LinearLayout.LayoutParams) lp;
-            ll.width = max;
-            ll.gravity = Gravity.START;
-            v.setLayoutParams(ll);
-        } else if (lp != null) {
+            if (ll.width != max || ll.gravity != Gravity.START) {
+                ll.width = max;
+                ll.gravity = Gravity.START;
+                v.setLayoutParams(ll);
+            }
+        } else if (lp != null && lp.width != max) {
             lp.width = max;
             v.setLayoutParams(lp);
         }
@@ -978,19 +999,28 @@ final class FanHome {
      * own 520dp host that clips, or every extra pin paints over the cats.
      */
     static void wrapLivingClip(View hsv, int max) {
-        if (hsv == null) return;
+        wrapClip(hsv, max, LIVING_CLIP_TAG);
+    }
+
+    static void wrapHudAppsClip(View hsv, int max) {
+        wrapClip(hsv, max, HUD_APPS_CLIP_TAG);
+    }
+
+    private static void wrapClip(View hsv, int max, String tag) {
+        if (hsv == null || tag == null) return;
         ViewGroup parent = hsv.getParent() instanceof ViewGroup ? (ViewGroup) hsv.getParent() : null;
         if (parent == null) return;
-        if (LIVING_CLIP_TAG.equals(parent.getTag())) {
+        if (tag.equals(parent.getTag())) {
             clipLivingRow(parent, max);
             clipGroup(hsv);
+            pinClipBounds(parent, max);
             return;
         }
         int index = parent.indexOfChild(hsv);
         ViewGroup.LayoutParams old = hsv.getLayoutParams();
         parent.removeView(hsv);
         FrameLayout wrap = new FrameLayout(hsv.getContext());
-        wrap.setTag(LIVING_CLIP_TAG);
+        wrap.setTag(tag);
         wrap.setClipChildren(true);
         wrap.setClipToPadding(true);
         hsv.setLayoutParams(new FrameLayout.LayoutParams(
@@ -1011,9 +1041,15 @@ final class FanHome {
     }
 
     static View livingClipHost(View hsv) {
-        if (hsv != null && hsv.getParent() instanceof View
-                && LIVING_CLIP_TAG.equals(((View) hsv.getParent()).getTag())) {
-            return (View) hsv.getParent();
+        return clipHost(hsv);
+    }
+
+    static View clipHost(View hsv) {
+        if (hsv != null && hsv.getParent() instanceof View) {
+            Object tag = ((View) hsv.getParent()).getTag();
+            if (LIVING_CLIP_TAG.equals(tag) || HUD_APPS_CLIP_TAG.equals(tag)) {
+                return (View) hsv.getParent();
+            }
         }
         return hsv;
     }
@@ -1089,13 +1125,16 @@ final class FanHome {
     }
 
     /**
-     * Alfie always lines the Apps row up with the measured Continue Watching cards.
-     * Fan only if the natural right-edge offset is over {@link #APPS_ALIGN_DP} or a
-     * tile is clipped; otherwise fan tiles stay as {@code paintDock} sized them.
-     * Living uses {@link #clipLivingRows} and is never aligned here.
+     * Fan and Alfie clip the Apps HSV to the measured Continue Watching visible
+     * span and size tiles so a whole number fits. Re-runs whenever CW or the
+     * dock changes. Living uses {@link #clipLivingRows} and is never aligned here.
      */
     static void noteHudAppsDirty(View dock) {
-        if (dock != null) dock.setTag(APPS_NATURAL_TAG, null);
+        if (dock == null) return;
+        dock.setTag(HUD_ALIGN_APPLIED, null);
+        View hsv = dock.getParent() instanceof View ? (View) dock.getParent() : null;
+        View host = clipHost(hsv);
+        if (host != null) host.setTag(HUD_ALIGN_APPLIED, null);
     }
 
     static void scheduleHudAppsAlign(View root) {
@@ -1106,100 +1145,207 @@ final class FanHome {
         View track = root.findViewById(R.id.alfieContinueTrack);
         View dock = root.findViewById(R.id.alfieDock);
         if (track == null || dock == null) return;
+        attachHudAppsAlignListeners(root, track, dock);
+        if (Boolean.TRUE.equals(root.getTag(HUD_ALIGN_PENDING))) return;
+        root.setTag(HUD_ALIGN_PENDING, Boolean.TRUE);
+        root.post(() -> {
+            root.setTag(HUD_ALIGN_PENDING, null);
+            alignHudAppsToContinue(root);
+        });
+    }
+
+    private static void attachHudAppsAlignListeners(View root, View track, View dock) {
         if (track.getTag(APPS_ALIGN_TAG) == null) {
             track.setTag(APPS_ALIGN_TAG, Boolean.TRUE);
-            View.OnLayoutChangeListener l = (v, a, b, c, d, e, f, g, h) -> alignHudAppsToContinue(root);
+            View.OnLayoutChangeListener l = (v, a, b, c, d, e, f, g, h) -> scheduleHudAppsAlign(root);
             track.addOnLayoutChangeListener(l);
             dock.addOnLayoutChangeListener(l);
+            View hsv = root.findViewById(R.id.alfieDockScroll);
+            View cw = root.findViewById(R.id.alfieContinueScroll);
+            if (hsv != null) hsv.addOnLayoutChangeListener(l);
+            if (cw != null) cw.addOnLayoutChangeListener(l);
         }
-        track.post(() -> alignHudAppsToContinue(root));
+        View hsv = root.findViewById(R.id.alfieDockScroll);
+        View host = clipHost(hsv);
+        if (host != null && host != hsv && host.getTag(APPS_ALIGN_TAG) == null) {
+            host.setTag(APPS_ALIGN_TAG, Boolean.TRUE);
+            host.addOnLayoutChangeListener((v, a, b, c, d, e, f, g, h) -> scheduleHudAppsAlign(root));
+        }
     }
 
     static void alignHudAppsToContinue(View root) {
         if (root == null) return;
         Context ctx = root.getContext();
         if (ctx == null || GlassProfile.isLiving(ctx)) return;
-        boolean alfie = GlassProfile.isAlfie(ctx);
-        boolean fan = GlassProfile.isFan(ctx);
-        if (!alfie && !fan) return;
+        if (!GlassProfile.isAlfie(ctx) && !GlassProfile.isFan(ctx)) return;
         ViewGroup dock = root.findViewById(R.id.alfieDock);
         ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
         if (dock == null || track == null) return;
         if (dock.getChildCount() == 0 || track.getChildCount() == 0) return;
-        View lastDock = dock.getChildAt(dock.getChildCount() - 1);
-        View lastCw = track.getChildAt(track.getChildCount() - 1);
-        if (lastDock == null || lastCw == null) return;
-        if (lastDock.getWidth() <= 0 || lastCw.getWidth() <= 0) return;
-        int offset = hudAppsOffsetPx(root);
-        boolean clipped = hudAppsClipped(root);
-        if (dock.getTag(APPS_NATURAL_TAG) == null) {
-            lastNaturalAppsOffsetPx = offset;
-            lastNaturalAppsClipped = clipped;
-            dock.setTag(APPS_NATURAL_TAG, offset);
-        }
-        float dp = ctx.getResources().getDisplayMetrics().density;
-        int slop = Math.max(1, Math.round(APPS_ALIGN_DP * dp));
-        if (fan && !alfie && Math.abs(lastNaturalAppsOffsetPx) <= slop && !lastNaturalAppsClipped) {
-            return;
-        }
-        applyAppsWidth(root, dock, track);
+        View firstCw = track.getChildAt(0);
+        View lastCw = lastFullyVisibleCw(root, track);
+        if (firstCw == null || lastCw == null) return;
+        if (firstCw.getWidth() <= 0 || lastCw.getWidth() <= 0) return;
+        lastNaturalAppsOffsetPx = hudAppsOffsetPx(root);
+        lastNaturalAppsClipped = hudAppsClipped(root) || hudAppsPartialAtRest(root);
+        applyHudAppsClip(root, dock, track, firstCw, lastCw);
     }
 
-    /** Last Apps tile right minus last Continue Watching card right, in root coordinates. */
+    /**
+     * Apps clip-host right minus last fully visible Continue Watching card right,
+     * in root coordinates. Before the clip wrap exists this is the unclipped HSV.
+     */
     static int hudAppsOffsetPx(View root) {
         if (root == null) return 0;
-        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        View hsv = root.findViewById(R.id.alfieDockScroll);
         ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
-        if (dock == null || track == null) return 0;
-        if (dock.getChildCount() == 0 || track.getChildCount() == 0) return 0;
-        View lastDock = dock.getChildAt(dock.getChildCount() - 1);
-        View lastCw = track.getChildAt(track.getChildCount() - 1);
-        if (lastDock == null || lastCw == null) return 0;
-        if (lastDock.getWidth() <= 0 || lastCw.getWidth() <= 0) return 0;
-        int dockRight = offsetX(root, lastDock, false) + lastDock.getWidth();
+        if (hsv == null || track == null || track.getChildCount() == 0) return 0;
+        View lastCw = lastFullyVisibleCw(root, track);
+        if (lastCw == null || lastCw.getWidth() <= 0) return 0;
+        View host = clipHost(hsv);
+        int hostW = host.getWidth();
+        if (hostW <= 0) hostW = host.getMeasuredWidth();
+        int hostRight = offsetX(root, host, false) + hostW;
         int cwRight = offsetX(root, lastCw, false) + lastCw.getWidth();
-        return dockRight - cwRight;
+        return hostRight - cwRight;
     }
 
     static boolean hudAppsClipped(View root) {
         if (root == null) return false;
-        ViewGroup dock = root.findViewById(R.id.alfieDock);
-        if (dock == null || dock.getChildCount() == 0) return false;
-        View last = dock.getChildAt(dock.getChildCount() - 1);
-        if (last == null) return false;
-        int right = offsetX(root, last, true) + last.getWidth();
+        View hsv = root.findViewById(R.id.alfieDockScroll);
+        if (hsv == null) return false;
+        View host = clipHost(hsv);
+        int visRight = offsetX(root, host, true) + Math.max(host.getWidth(), host.getMeasuredWidth());
         int screen = root.getWidth();
-        if (screen > 0 && right > screen + 1) return true;
-        View content = root.findViewById(R.id.homeContent);
-        if (content != null) {
-            int inner = offsetX(root, content, true) + content.getWidth() - content.getPaddingEnd();
-            if (inner > 0 && right > inner + 1) return true;
+        if (screen > 0 && visRight > screen + 1) return true;
+        return hudAppsPartialAtRest(root);
+    }
+
+    /** True when a tile intersects the Apps viewport but is not fully inside it. */
+    static boolean hudAppsPartialAtRest(View root) {
+        if (root == null) return false;
+        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        View hsv = root.findViewById(R.id.alfieDockScroll);
+        if (dock == null || hsv == null || dock.getChildCount() == 0) return false;
+        View host = clipHost(hsv);
+        int visLeft = offsetX(root, host, true);
+        int visW = host.getWidth();
+        if (visW <= 0) visW = host.getMeasuredWidth();
+        if (visW <= 0) return false;
+        int visRight = visLeft + visW;
+        int slop = 1;
+        for (int i = 0; i < dock.getChildCount(); i++) {
+            View tile = dock.getChildAt(i);
+            if (tile == null || tile.getWidth() <= 0) continue;
+            int left = offsetX(root, tile, true);
+            int right = left + tile.getWidth();
+            boolean intersects = right > visLeft + slop && left < visRight - slop;
+            boolean contained = left >= visLeft - slop && right <= visRight + slop;
+            if (intersects && !contained) return true;
         }
         return false;
     }
 
-    private static void applyAppsWidth(View root, ViewGroup dock, ViewGroup track) {
-        View lastCw = track.getChildAt(track.getChildCount() - 1);
-        if (lastCw == null) return;
-        int n = dock.getChildCount();
-        if (n <= 0) return;
-        int cwRight = offsetX(root, lastCw, false) + lastCw.getWidth();
-        int dockLeft = offsetX(root, dock, false);
-        int target = cwRight - dockLeft;
-        lastAlignLog = "n=" + n + " cwRight=" + cwRight + " dockLeft=" + dockLeft
-                + " target=" + target + " lastCwW=" + lastCw.getWidth()
-                + " lastCwR=" + lastCw.getRight() + " dockW=" + dock.getWidth();
-        if (target <= n) return;
-        float dp = dock.getResources().getDisplayMetrics().density;
-        int gap = Math.round(12 * dp);
-        int inner = target - gap * Math.max(0, n - 1);
-        if (inner < n) {
-            gap = 0;
-            inner = target;
+    static View lastFullyVisibleCw(View root, ViewGroup track) {
+        if (track == null || track.getChildCount() == 0) return null;
+        View hsv = root == null ? null : root.findViewById(R.id.alfieContinueScroll);
+        int visRight;
+        if (hsv != null && hsv.getWidth() > 0) {
+            visRight = offsetX(root, hsv, true) + hsv.getWidth();
+        } else if (root != null && root.getWidth() > 0) {
+            visRight = root.getWidth();
+        } else {
+            return track.getChildAt(track.getChildCount() - 1);
         }
-        int tw = inner / n;
-        if (tw < 1) return;
-        int extra = inner - tw * n;
+        View last = null;
+        for (int i = 0; i < track.getChildCount(); i++) {
+            View c = track.getChildAt(i);
+            if (c == null || c.getWidth() <= 0) continue;
+            int right = offsetX(root, c, true) + c.getWidth();
+            if (right <= visRight + 1) last = c;
+            else break;
+        }
+        return last != null ? last : track.getChildAt(track.getChildCount() - 1);
+    }
+
+    private static void applyHudAppsClip(View root, ViewGroup dock, ViewGroup track,
+            View firstCw, View lastCw) {
+        int cwLeft = offsetX(root, firstCw, false);
+        int cwRight = offsetX(root, lastCw, false) + lastCw.getWidth();
+        int viewport = cwRight - cwLeft;
+        int n = dock.getChildCount();
+        lastAlignLog = "n=" + n + " cwLeft=" + cwLeft + " cwRight=" + cwRight
+                + " viewport=" + viewport + " lastCwW=" + lastCw.getWidth()
+                + " lastCwI=" + track.indexOfChild(lastCw);
+        if (viewport <= n || n <= 0) return;
+        View hsv = root.findViewById(R.id.alfieDockScroll);
+        if (hsv == null) return;
+        wrapHudAppsClip(hsv, viewport);
+        View host = clipHost(hsv);
+        attachHudAppsAlignListeners(root, track, dock);
+        clipGroup(hsv);
+        clipGroup(dock);
+        if (hsv instanceof HorizontalScrollView) {
+            hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            ((ViewGroup) hsv).setClipChildren(true);
+            ((ViewGroup) hsv).setClipToPadding(true);
+        }
+        if (host instanceof ViewGroup) {
+            ((ViewGroup) host).setClipChildren(true);
+            ((ViewGroup) host).setClipToPadding(true);
+        }
+        // Clip the non-scrolling wrap only. Pinning clipBounds on the HSV
+        // cuts scrolled tiles: Robolectric (and some devices) apply that rect
+        // in content space, so rest ∩ scroll leaves a hole on the right.
+        pinClipBounds(host, viewport);
+
+        float dp = dock.getResources().getDisplayMetrics().density;
+        int pref = hudDockTilePrefPx(dock);
+        int minGap = Math.round(HUD_DOCK_GAP_DP * dp);
+        int nFit = 1;
+        while (nFit < n) {
+            int need = (nFit + 1) * pref + nFit * minGap;
+            if (need > viewport) break;
+            nFit++;
+        }
+        int tw;
+        int gap;
+        int extra;
+        if (nFit <= 1) {
+            tw = viewport;
+            gap = 0;
+            extra = 0;
+            nFit = 1;
+        } else {
+            int slack = viewport - nFit * pref;
+            gap = slack / (nFit - 1);
+            if (gap < minGap) gap = minGap;
+            extra = viewport - nFit * pref - gap * (nFit - 1);
+            tw = pref;
+            if (extra < 0) {
+                int inner = viewport - minGap * (nFit - 1);
+                tw = Math.max(1, inner / nFit);
+                gap = minGap;
+                extra = inner - tw * nFit;
+            }
+        }
+        Integer applied = host.getTag(HUD_ALIGN_APPLIED) instanceof Integer
+                ? (Integer) host.getTag(HUD_ALIGN_APPLIED) : null;
+        View firstTile = dock.getChildAt(0);
+        int firstW = firstTile != null && firstTile.getLayoutParams() != null
+                ? firstTile.getLayoutParams().width : 0;
+        int firstGap = 0;
+        if (firstTile != null && firstTile.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            firstGap = ((ViewGroup.MarginLayoutParams) firstTile.getLayoutParams()).getMarginEnd();
+        }
+        int expectW = tw + (extra > 0 ? 1 : 0);
+        int expectGap = n <= 1 ? 0 : gap;
+        if (applied != null && applied == viewport && firstW == expectW && firstGap == expectGap) {
+            lastAlignLog += " skip-same tw=" + tw + " nFit=" + nFit + " gap=" + gap;
+            pinClipBounds(host, viewport);
+            return;
+        }
+
         ViewGroup.LayoutParams dlp = dock.getLayoutParams();
         if (dlp != null && dlp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
             dlp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -1208,7 +1354,7 @@ final class FanHome {
         for (int i = 0; i < n; i++) {
             View tile = dock.getChildAt(i);
             if (tile == null) continue;
-            int w = tw + (i == n - 1 ? extra : 0);
+            int w = tw + (i < extra ? 1 : 0);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     w, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.weight = 0f;
@@ -1217,15 +1363,25 @@ final class FanHome {
             tile.setLayoutParams(lp);
             tile.forceLayout();
         }
-        lastAlignLog += " tw=" + tw + " gap=" + gap + " lp0="
-                + dock.getChildAt(0).getLayoutParams().width;
-        View hsv = dock.getParent() instanceof View ? (View) dock.getParent() : null;
+        host.setTag(HUD_ALIGN_APPLIED, viewport);
+        lastAlignLog += " tw=" + tw + " gap=" + gap + " nFit=" + nFit + " extra=" + extra
+                + " pref=" + pref + " lp0=" + dock.getChildAt(0).getLayoutParams().width;
         dock.forceLayout();
         dock.requestLayout();
-        if (hsv != null) {
-            hsv.forceLayout();
-            hsv.requestLayout();
-        }
+        hsv.forceLayout();
+        hsv.requestLayout();
+        host.forceLayout();
+        host.requestLayout();
+    }
+
+    /** Same formula {@code paintDock} uses for non-living tiles (the current look). */
+    static int hudDockTilePrefPx(View dock) {
+        if (dock == null) return 1;
+        float dp = dock.getResources().getDisplayMetrics().density;
+        float screen = dock.getResources().getDisplayMetrics().widthPixels;
+        int side = Math.round(AlfieHome.PAD_DP * dp);
+        int gap = Math.round(10 * dp);
+        return Math.max(Math.round(120 * dp), (int) ((screen - side * 2 - gap * 6) / 7f));
     }
 
     /** Layout X of {@code child} in {@code root}. {@code visual} subtracts HSV scroll. */

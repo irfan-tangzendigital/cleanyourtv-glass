@@ -325,6 +325,7 @@ final class AlfieIcons {
     private static String namedLabel(String pkg) {
         String p = pkg.toLowerCase(Locale.US);
         if (p.contains("plex")) return "Plex";
+        if (p.contains("crunchyroll")) return "Crunchyroll";
         if (p.contains("spotify")) return "Spotify";
         if (p.contains("twitch")) return "Twitch";
         if (isDisney(p)) return "Disney+";

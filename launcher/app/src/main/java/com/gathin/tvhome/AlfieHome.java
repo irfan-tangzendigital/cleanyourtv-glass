@@ -1018,8 +1018,7 @@ final class AlfieHome {
                         if (GlassProfile.isLiving(v.getContext())) {
                             FanHome.scrollLivingIntoView((HorizontalScrollView) scroll, v);
                         } else {
-                            int left = v.getLeft() - Math.round(24 * dp);
-                            ((HorizontalScrollView) scroll).smoothScrollTo(Math.max(0, left), 0);
+                            FanHome.scrollHudTileIntoView((HorizontalScrollView) scroll, v);
                         }
                     }
                 }
@@ -1487,7 +1486,7 @@ final class AlfieHome {
             }
             wireContinueNav(row);
             row.setVisibility(View.VISIBLE);
-            if (GlassProfile.isLiving(ctx)) FanHome.compactContinue(row, dp);
+            FanHome.compactContinue(row, dp);
         } catch (RuntimeException e) {
             row.setVisibility(GlassProfile.isLiving(ctx) ? View.GONE : View.VISIBLE);
         }

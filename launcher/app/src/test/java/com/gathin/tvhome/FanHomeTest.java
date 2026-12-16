@@ -105,7 +105,7 @@ public class FanHomeTest {
         assertTrue(String.valueOf(continueTitle.getText()).contains("Continue")
                 || String.valueOf(continueTitle.getText()).contains("Recent"));
         View continueRow = a.findViewById(R.id.alfieContinue);
-        View dockScroll = a.findViewById(R.id.alfieDockScroll);
+        View dockScroll = FanHome.clipHost(a.findViewById(R.id.alfieDockScroll));
         assertTrue("continue must sit above the dock", continueRow.getTop() <= dockScroll.getTop());
         View weather = a.findViewById(R.id.alfieWeather);
         View np = a.findViewById(R.id.npBlockAlfie);

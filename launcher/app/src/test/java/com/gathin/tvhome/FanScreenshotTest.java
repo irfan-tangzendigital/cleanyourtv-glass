@@ -150,8 +150,8 @@ public class FanScreenshotTest {
         assertEquals(View.GONE, a.findViewById(R.id.sky).getVisibility());
         assertEquals(View.GONE, a.findViewById(R.id.widgetRow).getVisibility());
         assertEquals(View.VISIBLE, a.findViewById(R.id.fanRail).getVisibility());
-        assertTrue(continueRow.getTop()
-                <= a.findViewById(R.id.alfieDockScroll).getTop());
+        View dockHost = FanHome.clipHost(a.findViewById(R.id.alfieDockScroll));
+        assertTrue(continueRow.getTop() <= dockHost.getTop());
         c.destroy();
     }
 
