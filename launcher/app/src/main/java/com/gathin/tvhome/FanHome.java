@@ -152,6 +152,16 @@ final class FanHome {
         return ctx != null && (GlassProfile.isFan(ctx) || GlassProfile.isAlfie(ctx));
     }
 
+    /** GONE default strip/slot still has VISIBLE children FocusFinder will walk. */
+    private static void lockHiddenFocus(View v) {
+        if (v == null) return;
+        v.setFocusable(false);
+        v.setFocusableInTouchMode(false);
+        if (v instanceof ViewGroup) {
+            ((ViewGroup) v).setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
+    }
+
     static void apply(Activity activity, View root, NowPlaying nowPlaying) {
         if (activity == null || root == null) return;
         try {
@@ -189,9 +199,15 @@ final class FanHome {
             View greeting = root.findViewById(R.id.greeting);
             if (greeting != null) greeting.setVisibility(View.GONE);
             View strip = root.findViewById(R.id.widgetRow);
-            if (strip != null) strip.setVisibility(View.GONE);
+            if (strip != null) {
+                strip.setVisibility(View.GONE);
+                lockHiddenFocus(strip);
+            }
             View slot = root.findViewById(R.id.nowPlayingSlot);
-            if (slot != null) slot.setVisibility(View.GONE);
+            if (slot != null) {
+                slot.setVisibility(View.GONE);
+                lockHiddenFocus(slot);
+            }
             View gridWrap = root.findViewById(R.id.gridWrap);
             if (gridWrap != null) gridWrap.setVisibility(View.GONE);
             View column = root.findViewById(R.id.alfieColumn);

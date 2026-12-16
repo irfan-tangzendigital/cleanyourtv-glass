@@ -148,6 +148,9 @@ public class LivingHomeTest {
         a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT));
         assertFalse("living must not gain the fan/alfie HUD NP chrome",
                 FanHome.hudNpChrome(a));
+        assertFalse("living must not consume LEFT on previous as an NP end clamp",
+                AlfieHome.clampNpEndKey(prev,
+                        new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT)));
         c.destroy();
     }
 

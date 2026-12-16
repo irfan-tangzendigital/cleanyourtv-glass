@@ -10,6 +10,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -173,6 +175,62 @@ public class AlfieNowPlayingFocusTest {
     }
 
     @Test
+    public void controlModeClampsThroughDispatchAfterRebindAndHeldRepeat() {
+        assertTrue(AlfieHome.enterNpControl(card));
+        layout();
+        assertTrue(prev.requestFocus());
+        layout();
+        pressRemote(KeyEvent.KEYCODE_DPAD_LEFT, 0);
+        pressRemote(KeyEvent.KEYCODE_DPAD_LEFT, 1);
+        assertTrue("LEFT+repeat stay on previous", prev.hasFocus());
+        assertTrue(visibleFocus(prev));
+        assertTrue(AlfieHome.lastNpLog, AlfieHome.lastNpLog.contains("consumed=clampNpEnd"));
+
+        AlfieHome.bindNowPlaying(card, "What's Up", "4 Non Blondes", null, 10_000L, 292_000L, true);
+        layout();
+        prev = card.findViewById(R.id.npPrevious);
+        next = card.findViewById(R.id.npNext);
+        if (!prev.hasFocus()) assertTrue(prev.requestFocus());
+        pressRemote(KeyEvent.KEYCODE_DPAD_LEFT, 0);
+        pressRemote(KeyEvent.KEYCODE_DPAD_LEFT, 2);
+        assertTrue("LEFT after metadata rebind stays on previous", prev.hasFocus());
+        assertTrue(visibleFocus(prev));
+        assertTrue(AlfieHome.lastNpLog, AlfieHome.lastNpLog.contains("consumed=clampNpEnd"));
+
+        assertTrue(next.requestFocus());
+        pressRemote(KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+        pressRemote(KeyEvent.KEYCODE_DPAD_RIGHT, 1);
+        assertTrue("RIGHT+repeat stay on next", next.hasFocus());
+        assertTrue(visibleFocus(next));
+        View focused = root.findFocus();
+        assertTrue("focus must stay a shown NP control, was " + AlfieHome.npViewName(focused),
+                focused == next && visibleFocus(focused));
+    }
+
+    @Test
+    public void focusGuardRestoresFromHiddenView() {
+        assertTrue(AlfieHome.enterNpControl(card));
+        layout();
+        assertTrue(prev.requestFocus());
+        layout();
+        AlfieHome.onGlobalNpFocus(null, prev);
+        View shuffle = card.findViewById(R.id.npShuffle);
+        shuffle.setVisibility(View.VISIBLE);
+        shuffle.setFocusable(true);
+        shuffle.setFocusableInTouchMode(true);
+        shuffle.setAlpha(0f);
+        layout();
+        shuffle.requestFocus();
+        AlfieHome.onGlobalNpFocus(prev, shuffle);
+        shadowOf(activity.getMainLooper()).idle();
+        View focused = root.findFocus();
+        assertTrue("guard must pull focus off a zero-alpha view, was " + AlfieHome.npViewName(focused),
+                focused == prev || focused == play || focused == next);
+        assertTrue(visibleFocus(focused));
+        assertTrue(AlfieHome.lastNpLog, AlfieHome.lastNpLog.contains("guard"));
+    }
+
+    @Test
     public void controlModeTrapsDpadAndBackReturnsToCard() {
         assertTrue(AlfieHome.enterNpControl(card));
         layout();
@@ -290,6 +348,25 @@ public class AlfieNowPlayingFocusTest {
         assertTrue(activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code)));
         activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
         shadowOf(activity.getMainLooper()).idle();
+    }
+
+    /** Real-remote shape: SOURCE_DPAD, DOWN then UP, optional held repeat (no UP). */
+    private void pressRemote(int code, int repeat) {
+        long t = SystemClock.uptimeMillis();
+        int source = InputDevice.SOURCE_DPAD;
+        KeyEvent down = new KeyEvent(t, t + 40L * Math.max(0, repeat), KeyEvent.ACTION_DOWN,
+                code, repeat, 0, -1, 0, 0, source);
+        assertTrue(activity.dispatchKeyEvent(down));
+        if (repeat == 0) {
+            activity.dispatchKeyEvent(new KeyEvent(t, t + 40, KeyEvent.ACTION_UP,
+                    code, 0, 0, -1, 0, 0, source));
+        }
+        shadowOf(activity.getMainLooper()).idle();
+    }
+
+    private static boolean visibleFocus(View v) {
+        return v != null && v.getVisibility() == View.VISIBLE && v.getAlpha() > 0f
+                && v.getWidth() > 0 && v.getHeight() > 0;
     }
 
     private void layout() {

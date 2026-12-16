@@ -970,6 +970,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> {
             boolean onTile = newF != null && newF.getId() == R.id.card;
             if (!onTile) hideGlass();
+            if (FanHome.hudNpChrome(this)) AlfieHome.onGlobalNpFocus(oldF, newF);
         });
 
         packageFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -1495,6 +1496,28 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (duplicateDpad(event)) return true;
+        View npFocus = getCurrentFocus();
+        if (npFocus == null && root != null) npFocus = root.findFocus();
+        boolean npDpad = FanHome.hudNpChrome(this) && event != null
+                && isDpad(event.getKeyCode()) && AlfieHome.inNowPlaying(npFocus);
+        if (npDpad) {
+            AlfieHome.lastNpConsumer = "";
+            if (AlfieHome.clampNpEndKey(npFocus, event)) {
+                AlfieHome.logNpDpad(event, npFocus, getCurrentFocus(), "clampNpEnd");
+                return true;
+            }
+        }
+        boolean handled = dispatchKeyEventBody(event);
+        if (npDpad) {
+            String who = AlfieHome.lastNpConsumer;
+            if (who == null || who.isEmpty()) who = handled ? "downstream" : "none";
+            AlfieHome.logNpDpad(event, npFocus, getCurrentFocus(), who);
+        }
+        return handled;
+    }
+
+    /** Key handling after D-pad debounce and the compact NP end clamp. */
+    private boolean dispatchKeyEventBody(KeyEvent event) {
         if (nowPlaying != null && nowPlaying.dispatchKey(event)) return true;
         if (widgets != null && widgets.dispatchKey(event)) return true;
         if (handleSettingsKey(event)) return true;

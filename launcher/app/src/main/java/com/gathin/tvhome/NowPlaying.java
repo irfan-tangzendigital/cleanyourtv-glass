@@ -293,6 +293,7 @@ final class NowPlaying {
 
         wireHome();
         wireListening();
+        if (GlassProfile.hudHome(activity)) WeatherCard.lockFocus(block);
     }
 
     private interface Radius {
@@ -741,6 +742,7 @@ final class NowPlaying {
         block.animate().cancel();
         block.setAlpha(1f);
         block.setVisibility(View.VISIBLE);
+        if (GlassProfile.hudHome(activity)) WeatherCard.lockFocus(block);
         backdrop.setVisibility(View.GONE);
         backdrop.setImageDrawable(null);
         scrim.animate().cancel();

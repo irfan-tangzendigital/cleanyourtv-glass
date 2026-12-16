@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.Rect;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -58,8 +59,12 @@ final class AlfieHome {
     static final int DOCK_ICON_DP = 32;
     static final float DATE_SP = 12f;
     static final String NP_TAG = "GlassNP";
-    /** Last compact-NP GlassNP line (control mode / playback icon), for tests. */
+    /** Last compact-NP GlassNP line (control mode / playback icon / dpad), for tests. */
     static String lastNpLog = "";
+    /** Who consumed the last watched NP D-pad key: clampNpEnd, onHomeNavKey, guard, … */
+    static String lastNpConsumer = "";
+    private static View lastNpButton;
+    private static boolean npFocusRestoring;
     /** Weather + now-playing column, at most ~45% so the waves stay on the right. */
     static final float COLUMN_FRACTION = 0.42f;
     static final String[] SLOT_LABELS = {
@@ -456,6 +461,7 @@ final class AlfieHome {
         if (FanHome.themed(card.getContext())) {
             FanHome.stackFanTransport(card, card.getResources().getDisplayMetrics().density);
         }
+        if (homeCompactNp(card)) prepareNpFocus(card);
     }
 
     /** Playing: thumb, title, slim controls. Idle: one line of copy, no chrome. */
@@ -647,6 +653,7 @@ final class AlfieHome {
         if (FanHome.hudNpChrome(card.getContext())) {
             if (prev != null) prev.setNextFocusLeftId(idOf(prev));
             if (next != null) next.setNextFocusRightId(idOf(next));
+            wireNpEndClamp(prev, next);
         }
         applyNpControlMode(card, npInControl(card));
     }
@@ -670,6 +677,7 @@ final class AlfieHome {
         if (card == null) return false;
         boolean was = npInControl(card);
         applyNpControlMode(card, false);
+        lastNpButton = null;
         if (homeCompactNp(card)) card.requestFocus();
         if (was) npLog("control=exit");
         return was;
@@ -699,6 +707,148 @@ final class AlfieHome {
     private static void npLog(String line) {
         lastNpLog = line;
         Log.i(NP_TAG, line);
+    }
+
+    /**
+     * LEFT on compact Previous / RIGHT on compact Next: consume DOWN, UP and
+     * repeats on the focused instance so FocusFinder cannot jump to the hidden
+     * default Now Playing strip (same {@code npPrevious}/{@code npNext} ids) or
+     * the card (no ring in control mode). Fan and Alfie only.
+     */
+    static boolean clampNpEndKey(View focus, KeyEvent event) {
+        if (focus == null || event == null) return false;
+        if (!FanHome.hudNpChrome(focus.getContext()) || !inNowPlaying(focus)) return false;
+        int code = event.getKeyCode();
+        int action = event.getAction();
+        if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) return false;
+        boolean end = (focus.getId() == R.id.npPrevious && code == KeyEvent.KEYCODE_DPAD_LEFT)
+                || (focus.getId() == R.id.npNext && code == KeyEvent.KEYCODE_DPAD_RIGHT);
+        if (!end) return false;
+        if (!focus.hasFocus()) focus.requestFocus();
+        lastNpButton = focus;
+        lastNpConsumer = "clampNpEnd";
+        return true;
+    }
+
+    static void logNpDpad(KeyEvent event, View before, View after, String who) {
+        if (event == null) return;
+        String line = "dpad key=" + KeyEvent.keyCodeToString(event.getKeyCode())
+                + " action=" + npActionName(event.getAction())
+                + " repeat=" + event.getRepeatCount()
+                + " before=" + npViewName(before)
+                + " after=" + npViewName(after)
+                + " consumed=" + (who == null ? "none" : who);
+        npLog(line);
+        lastNpConsumer = who == null ? "" : who;
+    }
+
+    static void onGlobalNpFocus(View oldF, View newF) {
+        Context ctx = newF != null ? newF.getContext() : (oldF != null ? oldF.getContext() : null);
+        if (!FanHome.hudNpChrome(ctx)) return;
+        if (newF != null && inNowPlaying(newF) && isNpControlId(newF)
+                && newF.getVisibility() == View.VISIBLE && newF.getAlpha() > 0f) {
+            lastNpButton = newF;
+            return;
+        }
+        if (npFocusRestoring) return;
+        boolean hidden = npViewHidden(newF);
+        boolean cardInControl = newF != null && newF.getId() == R.id.npBlockAlfie && npInControl(newF);
+        if (newF == null || (!hidden && !cardInControl)) return;
+        View restore = lastNpButton;
+        View card = npCard(restore != null ? restore : oldF);
+        if (!npInControl(card)) return;
+        if (!npRestoreOk(restore)) restore = visibleNpButton(card);
+        if (restore == null || restore == newF) return;
+        npFocusRestoring = true;
+        npLog("guard hidden=" + npViewName(newF) + " restore=" + npViewName(restore)
+                + (cardInControl ? " reason=card-in-control" : " reason=not-shown"));
+        lastNpConsumer = "guard";
+        newF.clearFocus();
+        restore.requestFocus();
+        npFocusRestoring = false;
+    }
+
+    private static void wireNpEndClamp(View prev, View next) {
+        if (prev != null) {
+            prev.setOnKeyListener((v, code, event) -> clampNpEndKey(v, event));
+        }
+        if (next != null) {
+            next.setOnKeyListener((v, code, event) -> clampNpEndKey(v, event));
+        }
+    }
+
+    private static boolean npEndClampDir(View focus, int dir) {
+        if (focus == null || !FanHome.hudNpChrome(focus.getContext()) || !inNowPlaying(focus)) {
+            return false;
+        }
+        int id = focus.getId();
+        return (dir == View.FOCUS_LEFT && id == R.id.npPrevious)
+                || (dir == View.FOCUS_RIGHT && id == R.id.npNext);
+    }
+
+    private static boolean isNpControlId(View v) {
+        if (v == null) return false;
+        int id = v.getId();
+        return id == R.id.npPrevious || id == R.id.npPlay || id == R.id.npNext
+                || id == R.id.npRibbon || id == R.id.npRibbonFrame;
+    }
+
+    static boolean npViewHidden(View v) {
+        if (v == null) return true;
+        if (v.getVisibility() != View.VISIBLE) return true;
+        if (v.getAlpha() <= 0f) return true;
+        if (v.getWidth() <= 0 || v.getHeight() <= 0) return true;
+        for (View p = v; p != null; ) {
+            if (p.getVisibility() != View.VISIBLE) return true;
+            if (!(p.getParent() instanceof View)) break;
+            p = (View) p.getParent();
+        }
+        Rect r = new Rect();
+        if (v.isAttachedToWindow() && !v.getGlobalVisibleRect(r)) return true;
+        return r.width() < 0 || r.height() < 0;
+    }
+
+    private static boolean npRestoreOk(View v) {
+        return v != null && v.isFocusable() && v.getVisibility() == View.VISIBLE && v.getAlpha() > 0f;
+    }
+
+    private static View visibleNpButton(View card) {
+        if (card == null) return null;
+        for (int id : new int[] {R.id.npPlay, R.id.npPrevious, R.id.npNext, R.id.npRibbon}) {
+            View v = card.findViewById(id);
+            if (npRestoreOk(v)) return v;
+        }
+        return null;
+    }
+
+    static String npViewName(View v) {
+        if (v == null) return "null";
+        String id = "no-id";
+        try {
+            if (v.getId() != View.NO_ID) id = v.getResources().getResourceEntryName(v.getId());
+        } catch (RuntimeException e) {
+            id = Integer.toHexString(v.getId());
+        }
+        String cls = v.getClass().getSimpleName();
+        return id + "/" + cls
+                + " vis=" + visName(v.getVisibility())
+                + " shown=" + v.isShown()
+                + " alpha=" + v.getAlpha()
+                + " " + v.getWidth() + "x" + v.getHeight();
+    }
+
+    private static String visName(int vis) {
+        if (vis == View.VISIBLE) return "VISIBLE";
+        if (vis == View.INVISIBLE) return "INVISIBLE";
+        if (vis == View.GONE) return "GONE";
+        return String.valueOf(vis);
+    }
+
+    private static String npActionName(int action) {
+        if (action == KeyEvent.ACTION_DOWN) return "DOWN";
+        if (action == KeyEvent.ACTION_UP) return "UP";
+        if (action == KeyEvent.ACTION_MULTIPLE) return "MULTIPLE";
+        return String.valueOf(action);
     }
 
     /** Focused LEFT/RIGHT on the home seeker seek ±10 s; UP/DOWN stay between controls, bar and dock. */
@@ -1684,19 +1834,31 @@ final class AlfieHome {
 
     static boolean focusNpNeighbor(View focus, int dir) {
         if (focus == null || dir == 0) return false;
-        int id = npNextFocusId(focus, dir);
-        View root = findRoot(focus);
-        View t = null;
-        if (root != null && id != View.NO_ID) t = root.findViewById(id);
-        if (t == null || t.getVisibility() != View.VISIBLE || !t.isFocusable()) {
-            t = focus.focusSearch(dir);
+        if (npEndClampDir(focus, dir)) {
+            focus.requestFocus();
+            lastNpConsumer = "focusNpNeighbor";
+            return true;
         }
+        View card = npCard(focus);
+        int id = npNextFocusId(focus, dir);
+        View t = null;
+        // Resolve next-focus ids inside the compact card. The default strip in
+        // nowPlayingSlot reuses npPrevious/npNext, so root.findViewById is the
+        // hidden button and FocusFinder on a real TV lands off-widget.
+        if (card != null && id != View.NO_ID) t = card.findViewById(id);
+        if (t == focus) t = null;
+        if (t != null && (t.getVisibility() != View.VISIBLE || !t.isFocusable())) t = null;
+        if (t == null) t = focus.focusSearch(dir);
         if (t != null && !inNowPlaying(t)) t = null;
+        if (t != null && t != focus && npViewHidden(t) && (card == null || t != card.findViewById(t.getId()))) {
+            t = null;
+        }
         boolean chrome = FanHome.hudNpChrome(focus.getContext());
         boolean end = dir == View.FOCUS_LEFT || dir == View.FOCUS_RIGHT;
         // LEFT from previous / RIGHT from next otherwise lands on the card itself,
         // which has no ring in control mode — the highlight vanishes. Fan+alfie clamp.
         if (chrome && end && t != null && t.getId() == R.id.npBlockAlfie) t = null;
+        if (t != null && npViewHidden(t)) t = null;
         if (t != null && t.requestFocus()) return true;
         return chrome && end;
     }
@@ -1758,7 +1920,12 @@ final class AlfieHome {
             }
             int dir = npFocusDir(code);
             if (dir != 0) {
+                if (clampNpEndKey(focus, event)) {
+                    lastNpConsumer = "clampNpEnd";
+                    return true;
+                }
                 if (down) focusNpNeighbor(focus, dir);
+                lastNpConsumer = "onHomeNavKey";
                 return true;
             }
             return false;
