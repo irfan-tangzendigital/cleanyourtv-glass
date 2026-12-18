@@ -2,15 +2,15 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingTop="8dp"
-    android:paddingBottom="8dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="12dp"
     android:clipChildren="false"
     android:clipToPadding="false">
 
     <FrameLayout
         android:id="@+id/card"
-        android:layout_width="180dp"
-        android:layout_height="101dp"
+        android:layout_width="@dimen/tile_width"
+        android:layout_height="@dimen/tile_height"
         android:layout_gravity="center_horizontal|top"
         android:background="@drawable/tile_bg"
         android:focusable="true"
@@ -51,10 +51,10 @@
 
     <TextView
         android:id="@+id/name"
-        android:layout_width="180dp"
+        android:layout_width="@dimen/tile_width"
         android:layout_height="22dp"
         android:layout_gravity="center_horizontal|top"
-        android:layout_marginTop="108dp"
+        android:layout_marginTop="@dimen/tile_name_margin_top"
         android:includeFontPadding="false"
         android:gravity="center"
         android:singleLine="true"

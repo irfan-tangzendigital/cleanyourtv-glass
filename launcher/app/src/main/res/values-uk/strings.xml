@@ -20,7 +20,7 @@
     <string name="offline">Не в мережі</string>
     <string name="not_available">Недоступно на цьому телевізорі</string>
     <string name="cant_open">Не вдалося відкрити %1$s</string>
-    <string name="date_format">EEEE, d MMMM</string>
+    <string name="date_format">EEEE, d MMMM yyyy</string>
     <string name="date_format_home">EEEE\nd MMMM</string>
     <string name="shamsi_month_farvardin">фарвардина</string>
     <string name="shamsi_month_ordibehesht">ордібехешта</string>

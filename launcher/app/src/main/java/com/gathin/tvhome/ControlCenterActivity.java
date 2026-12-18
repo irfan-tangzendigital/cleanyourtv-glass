@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.app.PendingIntent;
-import android.app.SearchManager;
 import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothClass;
@@ -47,9 +46,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.StatFs;
 import android.provider.Settings;
+import android.view.FocusFinder;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
@@ -75,15 +76,17 @@ import java.util.Set;
  * Control Center (config.xml home_hold_panel): the controls a held Home opens through InputKeyService, from Home or any
  * app, as Google TV's own panel did, laid out like tvOS 26's. No panel behind them: each is its own glass shape in a
  * cluster under Home's top bar. The big square is Now Playing; capsules for Wi-Fi, the audio output, the screensaver and
- * the wallpaper; circles for Search, Accessibility, Display & Sound and Settings; a line with the address, free memory
+ * the wallpaper and Aircon; circles for Search, Accessibility, Display & Sound and Settings; a line with the address, free memory
  * and free storage. Translucent and in a task of its own like {@link QuickSettingsActivity}, so the app behind keeps
  * its place and Back returns to it. It also opens from the round button in Home's top bar (control_center_button),
  * which stays lit while it is up.
  *
- * Wi-Fi switches on and off through the radio-switch helper (addons/radio-switch): this launcher targets SDK 34,
+ * Wi-Fi switches on and off through the Radio switch helper: this launcher targets SDK 34,
  * where WifiManager.setWifiEnabled is ignored, while the helper targets 28, where it still works. Without the helper
- * the tile opens the Wi-Fi settings. The audio tile lists the paired headphones and asks the helper to connect the
- * one picked; where Android refuses that, it opens the Bluetooth settings, which can.
+ * the tile opens the Wi-Fi settings. The audio tile lists TV speakers and paired headphones. A tap
+ * tries a verified A2DP change (MediaRouter select is void and is not treated as success;
+ * setCommunicationDevice is never used for media), then the helper's hidden A2DP connect if
+ * installed, then a real TV audio / Bluetooth settings page — never ACTION_SOUND_SETTINGS.
  *
  * Now Playing shows the same session as Home's player (MediaSessions): focus goes to its previous, play and next
  * buttons, a held OK opens the app, and it reads "Not Playing" while nothing plays (or paused past
@@ -108,6 +111,16 @@ public final class ControlCenterActivity extends Activity {
     private static final float ENTRY_SCALE = 0.9f;
 
     private static final int WHITE = 0xFFFFFFFF, DARK = 0xFF1C1C1E, BLUE = 0xFF0A84FF;
+    /** Fan Jarvis HUD Control Center: navy fill, cyan hairline, ice type. */
+    private static final int FAN_FILL = 0xD9081424, FAN_FILL_FOCUS = 0xD9091624;
+    private static final int FAN_STROKE = 0x4400E5FF, FAN_FOCUS = 0xFF00E5FF;
+    private static final int FAN_ICE = 0xFFE8F6FF;
+    private static final int FAN_PLATE = 0x99000000, FAN_PLATE_STROKE = 0x4400E5FF;
+    static final int FAN_COL_DP = 140;
+    static final int FAN_COL_GAP_DP = 8;
+    /** Sound list: full device names, opaque plate, not the 256dp tile column. */
+    static final int AUDIO_PAGE_MIN_DP = 400;
+    static final int AUDIO_PAGE_FILL = 0xF20A121C;
     /** Over the Liquid Glass: a light veil of black, so white type reads over a bright picture. */
     private static final int GLASS_TINT = 0x2E000000;
     /** The soft shadow under white type on the glass; none on the white focus. */
@@ -122,7 +135,7 @@ public final class ControlCenterActivity extends Activity {
     private int glassGeneration;
     private View panel, scrim, tilesPage, audioPage;
     private LinearLayout audioRows;
-    private Tile wifiTile, audioTile, wallpaperTile, screensaverTile;
+    private Tile wifiTile, audioTile, wallpaperTile, screensaverTile, airconTile;
     private TextView status;
     private boolean closing;
 
@@ -251,14 +264,25 @@ public final class ControlCenterActivity extends Activity {
 
     /** The panel is up (between onCreate and onDestroy). */
     private static boolean shown;
+    private static ControlCenterActivity current;
 
     /**
-     * Opens the panel, or closes it when it is already up (Home held again). With liquid_glass on, InputKeyService
-     * first takes the screenshot its glass bends (ScreenGlass), which adds a few frames before it appears.
+     * Top-bar button: open the panel, or bring it forward so onNewIntent can close it. HOME-hold uses
+     * {@link #open} and never this, so a race cannot toggle it shut.
      */
     static void toggle(Context context) {
+        if (shown) {
+            start(context);
+            return;
+        }
+        open(context);
+    }
+
+    /** Open only. A HOME-hold race must not close a panel that is already up. */
+    static void open(Context context) {
+        if (shown) return;
         InputKeyService keys = InputKeyService.running;
-        if (!shown && keys != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        if (keys != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && context.getResources().getBoolean(R.bool.liquid_glass)) {
             keys.capture(() -> start(context));
         } else {
@@ -274,15 +298,23 @@ public final class ControlCenterActivity extends Activity {
         }
     }
 
+    /** Short HOME while Glass is in front: close the panel if it is up. Does not open it. */
+    static void dismissIfShown() {
+        ControlCenterActivity panel = current;
+        if (panel != null && shown) panel.close();
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         overridePendingTransition(0, 0);
         setContentView(R.layout.activity_control_center);
         density = getResources().getDisplayMetrics().density;
+        current = this;
         shown = true;
         liquidGlass = getResources().getBoolean(R.bool.liquid_glass)
-                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && !GlassProfile.fanHud(this);
         if (liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             glassGeneration = ScreenGlass.generation();
         }
@@ -300,9 +332,9 @@ public final class ControlCenterActivity extends Activity {
         Config config = Config.load(this);
         reducedMotion = config.reducedMotion;
         // No panel behind the controls (tvOS 26): each one is its own glass. A light scrim towards them keeps the
-        // white type readable where the glass shows something bright.
-        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] {0x00000000, 0x1F000000, 0x80000000}));
+        // white type readable where the glass shows something bright. Fan: scrim on the left so Now Playing
+        // on the top-right stays clear.
+        paintScrim(false);
         scrim.setOnClickListener(v -> close());
         place();
 
@@ -310,21 +342,28 @@ public final class ControlCenterActivity extends Activity {
         audioTile = new Tile(findViewById(R.id.tileAudio), getString(R.string.cc_audio));
         wallpaperTile = new Tile(findViewById(R.id.tileWallpaper), getString(R.string.cc_wallpaper));
         screensaverTile = new Tile(findViewById(R.id.tileScreensaver), getString(R.string.cc_screensaver));
+        airconTile = new Tile(findViewById(R.id.tileAircon), getString(R.string.cc_aircon));
         wifiTile.view.setOnClickListener(v -> toggleWifi());
         wifiTile.view.setOnLongClickListener(v -> open(SystemSettings.intent(this, Settings.ACTION_WIFI_SETTINGS)));
         audioTile.view.setOnClickListener(v -> showAudioPage(true));
-        audioTile.view.setOnLongClickListener(v -> open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        audioTile.view.setOnLongClickListener(v -> openBluetoothSettings("long-press"));
         wallpaperTile.view.setOnClickListener(v -> sendBroadcast(
                 new Intent(MainActivity.ACTION_NEXT_WALLPAPER).setPackage(getPackageName())));
         screensaverTile.view.setOnClickListener(v -> {
-            RemoteKeys.launch(this, "screensaver");
-            finish();
+            RemoteKeys.startClock(this);
+            close();
         });
         screensaverTile.set(R.drawable.ic_cc_moon, false, getString(R.string.cc_screensaver_hint));
+        airconTile.view.setOnClickListener(v -> {
+            startActivity(new Intent(this, AirconActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            close();
+        });
+        airconTile.set(R.drawable.ic_cc_aircon, false, getString(R.string.cc_aircon_hint));
 
-        circle(R.id.btnSearch, new Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH));
+        circleSearch(R.id.btnSearch);
         circle(R.id.btnAccessibility, SystemSettings.intent(this, Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        circle(R.id.btnDisplay, SystemSettings.intent(this, Settings.ACTION_SOUND_SETTINGS));
+        circle(R.id.btnDisplay, SystemSettings.soundIntent(this));
         circle(R.id.btnSettings, SystemSettings.intent(this, Settings.ACTION_SETTINGS));
         status = findViewById(R.id.status);
         status.setBackground(glass(11));   // its own small capsule: it can land on a bright dock tile
@@ -358,6 +397,7 @@ public final class ControlCenterActivity extends Activity {
         updateWallpaper();
         updateSystem();
         setController(MediaSessions.choose(MediaSessions.active(sessions, mediaListener)));
+        layoutFanColumns();
         // Start on what's playing, as tvOS does; otherwise the first tile.
         (npActive ? npPlay : wifiTile.view).requestFocus();
         announce(true);
@@ -374,14 +414,111 @@ public final class ControlCenterActivity extends Activity {
         View header = findViewById(R.id.header);
         header.setVisibility(overHome ? View.GONE : View.VISIBLE);
         android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) panel.getLayoutParams();
-        lp.topMargin = Math.round((overHome ? 92 : 22) * density);
+        if (fanHud()) {
+            header.setVisibility(View.GONE);
+            lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            lp.width = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.topMargin = 0;
+            lp.bottomMargin = 0;
+            lp.setMarginStart(Math.round((FanHome.RAIL_X_DP + FanHome.RAIL_W_DP + 8) * density));
+            lp.setMarginEnd(0);
+            GradientDrawable plate = new GradientDrawable();
+            plate.setColor(FAN_PLATE);
+            plate.setCornerRadius(22 * density);
+            plate.setStroke(Math.max(1, Math.round(density)), FAN_PLATE_STROKE);
+            panel.setBackground(plate);
+            int pad = Math.round(20 * density);
+            panel.setPadding(pad, pad, pad, pad);
+            if (panel instanceof ViewGroup) {
+                ((ViewGroup) panel).setClipToPadding(false);
+                ((ViewGroup) panel).setClipChildren(false);
+            }
+        } else {
+            lp.gravity = Gravity.END | Gravity.TOP;
+            lp.topMargin = Math.round((overHome ? 92 : 22) * density);
+            lp.setMarginEnd(Math.round(56 * density));
+        }
         panel.setLayoutParams(lp);
         ImageView lit = findViewById(R.id.ccLit);
         GradientDrawable plate = new GradientDrawable();
         plate.setShape(GradientDrawable.OVAL);
-        plate.setColor(0xD9F2F4F8);
+        if (fanHud()) {
+            plate.setColor(FAN_FILL);
+            plate.setStroke(Math.max(1, Math.round(density)), FAN_STROKE);
+            lit.setColorFilter(FAN_FOCUS);
+        } else {
+            plate.setColor(0xD9F2F4F8);
+            lit.setColorFilter(0xFF2C6FE0);
+        }
         lit.setBackground(plate);
-        lit.setColorFilter(0xFF2C6FE0);
+    }
+
+    /**
+     * Fan: two equal-width columns so Now Playing / Clock / Aircon share a left edge and
+     * Wi-Fi / Audio / Wallpaper share a right edge, all inside the 60% black plate.
+     */
+    private void layoutFanColumns() {
+        if (!fanHud() || !(tilesPage instanceof ViewGroup)) return;
+        ViewGroup tiles = (ViewGroup) tilesPage;
+        if (tiles.findViewById(R.id.fanCcCols) != null) return;
+        View np = findViewById(R.id.nowPlaying);
+        View wifi = findViewById(R.id.tileWifi);
+        View audio = findViewById(R.id.tileAudio);
+        View clock = findViewById(R.id.tileScreensaver);
+        View wallpaper = findViewById(R.id.tileWallpaper);
+        View aircon = findViewById(R.id.tileAircon);
+        View buttons = findViewById(R.id.buttons);
+        View statusView = findViewById(R.id.status);
+        if (np == null || wifi == null || clock == null) return;
+        LinearLayout cols = new LinearLayout(this);
+        cols.setId(R.id.fanCcCols);
+        cols.setOrientation(LinearLayout.HORIZONTAL);
+        cols.setClipChildren(false);
+        cols.setClipToPadding(false);
+        LinearLayout col1 = fanColumn(R.id.fanCcCol1);
+        LinearLayout col2 = fanColumn(R.id.fanCcCol2);
+        int gap = Math.round(FAN_COL_GAP_DP * density);
+        int tileH = Math.round(56 * density);
+        int npH = Math.round(120 * density);
+        fanAdopt(col1, np, 0, npH);
+        fanAdopt(col1, clock, gap, tileH);
+        fanAdopt(col1, aircon, gap, tileH);
+        fanAdopt(col2, wifi, 0, tileH);
+        fanAdopt(col2, audio, gap, tileH);
+        fanAdopt(col2, wallpaper, gap, tileH);
+        int colW = Math.round(FAN_COL_DP * density);
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        c2.setMarginStart(gap);
+        cols.addView(col1, c1);
+        cols.addView(col2, c2);
+        for (int i = tiles.getChildCount() - 1; i >= 0; i--) {
+            View ch = tiles.getChildAt(i);
+            if (ch == buttons || ch == statusView) continue;
+            tiles.removeViewAt(i);
+        }
+        tiles.addView(cols, 0, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private LinearLayout fanColumn(int id) {
+        LinearLayout col = new LinearLayout(this);
+        col.setId(id);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setClipChildren(false);
+        col.setClipToPadding(false);
+        return col;
+    }
+
+    private void fanAdopt(LinearLayout col, View child, int topMargin, int height) {
+        if (child == null || col == null) return;
+        if (child.getParent() instanceof ViewGroup) {
+            ((ViewGroup) child.getParent()).removeView(child);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, height);
+        lp.topMargin = topMargin;
+        col.addView(child, lp);
     }
 
     /** Home's Control Center button stays lit while the panel is open, as tvOS lights its own. */
@@ -398,10 +535,36 @@ public final class ControlCenterActivity extends Activity {
         button.setColorFilter(WHITE);
         button.setOnFocusChangeListener((v, focused) -> {
             glass.setFocused(focused);
-            button.setColorFilter(focused ? DARK : WHITE);
+            button.setColorFilter(focused && !fanHud() ? DARK : WHITE);
             lift(v, focused, 1.1f);
         });
         button.setOnClickListener(v -> open(target));
+    }
+
+    /** Search: Assist, then Katniss, then global / long-press / web. Toast only if every one fails. */
+    private void circleSearch(int id) {
+        ImageView button = findViewById(id);
+        FrostDrawable glass = glass(26);
+        button.setBackground(glass);
+        button.setColorFilter(WHITE);
+        button.setOnFocusChangeListener((v, focused) -> {
+            glass.setFocused(focused);
+            button.setColorFilter(focused && !fanHud() ? DARK : WHITE);
+            lift(v, focused, 1.1f);
+        });
+        button.setOnClickListener(v -> {
+            PackageManager pm = getPackageManager();
+            boolean started = SearchLaunch.start(
+                    spec -> {
+                        try {
+                            return pm.resolveActivity(SearchLaunch.intent(spec), 0) != null;
+                        } catch (RuntimeException e) {
+                            return false;
+                        }
+                    },
+                    spec -> startActivity(SearchLaunch.intent(spec)));
+            if (!started) Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
+        });
     }
 
     @Override
@@ -459,6 +622,7 @@ public final class ControlCenterActivity extends Activity {
     protected void onDestroy() {
         announce(false);
         shown = false;
+        if (current == this) current = null;
         if (liquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ScreenGlass.release(glassGeneration);
         if (a2dp != null && bluetooth != null) bluetooth.closeProfileProxy(BluetoothProfile.A2DP, a2dp);
         super.onDestroy();
@@ -478,7 +642,40 @@ public final class ControlCenterActivity extends Activity {
             else close();
             return true;
         }
+        if (fanHud() && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && dismissFanRight()) {
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_HOME) return true;
         return super.onKeyDown(keyCode, event);
+    }
+
+    /** Right off the last control returns to the left HUD rail / Home. */
+    private boolean dismissFanRight() {
+        if (audioPage.getVisibility() == View.VISIBLE) return false;
+        View focus = getCurrentFocus();
+        ViewGroup host = panel instanceof ViewGroup ? (ViewGroup) panel : null;
+        if (host == null) {
+            close();
+            return true;
+        }
+        View next = FocusFinder.getInstance().findNextFocus(host, focus, View.FOCUS_RIGHT);
+        if (next != null && isUnder(panel, next)) return false;
+        close();
+        return true;
+    }
+
+    private static boolean isUnder(View ancestor, View child) {
+        View cur = child;
+        while (cur != null) {
+            if (cur == ancestor) return true;
+            if (!(cur.getParent() instanceof View)) return false;
+            cur = (View) cur.getParent();
+        }
+        return false;
+    }
+
+    private boolean fanHud() {
+        return GlassProfile.fanHud(this);
     }
 
     // ----- Opening and closing
@@ -495,15 +692,21 @@ public final class ControlCenterActivity extends Activity {
         scrim.animate().alpha(1f).setDuration(reducedMotion ? Motion.REDUCED_MS : 280).start();
         if (reducedMotion) return;
         // Grow from the corner the cluster hangs from (and the button that opens it), not from its middle.
+        // Fan: from the left rail instead of the top-right.
+        final boolean fan = fanHud();
         panel.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
             public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 v.removeOnLayoutChangeListener(this);
-                v.setPivotX(r - l);
-                v.setPivotY(0f);
+                v.setPivotX(fan ? 0f : (r - l));
+                v.setPivotY(fan ? (b - t) / 2f : 0f);
             }
         });
-        panelY = spring(DynamicAnimation.TRANSLATION_Y, -12 * density, 0f);
+        if (fan) {
+            panelY = spring(DynamicAnimation.TRANSLATION_X, -16 * density, 0f);
+        } else {
+            panelY = spring(DynamicAnimation.TRANSLATION_Y, -12 * density, 0f);
+        }
         panelScaleX = spring(DynamicAnimation.SCALE_X, ENTRY_SCALE, 1f);
         panelScaleY = spring(DynamicAnimation.SCALE_Y, ENTRY_SCALE, 1f);
     }
@@ -512,7 +715,7 @@ public final class ControlCenterActivity extends Activity {
         SpringAnimation s = new SpringAnimation(panel, property);
         s.setSpring(new SpringForce(to).setStiffness(PANEL_STIFFNESS).setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
         s.setStartValue(from);
-        s.start();
+        Springs.start(s, () -> property.setValue(panel, to));
         return s;
     }
 
@@ -524,12 +727,21 @@ public final class ControlCenterActivity extends Activity {
             if (s != null) s.cancel();
         }
         panel.animate().cancel();
-        panel.animate().translationY(-12 * density).scaleX(ENTRY_SCALE).scaleY(ENTRY_SCALE).alpha(0f)
-                .setDuration(reducedMotion ? Motion.REDUCED_MS : 200)
-                .setInterpolator(new AccelerateInterpolator(1.5f)).withEndAction(() -> {
-                    finish();
-                    overridePendingTransition(0, 0);
-                }).start();
+        if (fanHud()) {
+            panel.animate().translationX(-16 * density).scaleX(ENTRY_SCALE).scaleY(ENTRY_SCALE).alpha(0f)
+                    .setDuration(reducedMotion ? Motion.REDUCED_MS : 200)
+                    .setInterpolator(new AccelerateInterpolator(1.5f)).withEndAction(() -> {
+                        finish();
+                        overridePendingTransition(0, 0);
+                    }).start();
+        } else {
+            panel.animate().translationY(-12 * density).scaleX(ENTRY_SCALE).scaleY(ENTRY_SCALE).alpha(0f)
+                    .setDuration(reducedMotion ? Motion.REDUCED_MS : 200)
+                    .setInterpolator(new AccelerateInterpolator(1.5f)).withEndAction(() -> {
+                        finish();
+                        overridePendingTransition(0, 0);
+                    }).start();
+        }
         scrim.animate().alpha(0f).setDuration(200).start();
     }
 
@@ -621,33 +833,28 @@ public final class ControlCenterActivity extends Activity {
         }
         MediaMetadata meta = controller.getMetadata();
         PlaybackState state = controller.getPlaybackState();
-        String title = meta.getString(MediaMetadata.METADATA_KEY_TITLE);
+        String title = MediaSessions.displayTitle(this, meta, controller.getPackageName());
         String artist = MediaSessions.artist(meta);
-        if (artist == null) artist = appLabel(controller.getPackageName());
+        if (artist == null) artist = "";
         if (!title.contentEquals(npTitle.getText())) npTitle.setText(title);
         if (!artist.contentEquals(npArtist.getText())) npArtist.setText(artist);
 
-        String key = title + '\n' + artist;
+        String uri = MediaSessions.artUri(meta);
+        Bitmap cover = MediaSessions.bitmapArt(meta);
+        String key = title + '\n' + artist + '\n' + (cover != null) + '\n' + (uri == null ? "" : uri);
         if (!key.equals(npArtKey)) {
             npArtKey = key;
-            Bitmap cover = MediaSessions.artwork(this, meta);
-            npArt.clearColorFilter();
             if (cover != null) {
-                npArt.setImageBitmap(cover);
-                npArt.setBackground(null);
-                npArt.setPadding(0, 0, 0, 0);
+                showCover(cover);
+            } else if (uri != null) {
+                final String forKey = key;
+                MediaSessions.decodeUriAsync(this, uri, handler, decoded -> {
+                    if (!forKey.equals(npArtKey)) return;
+                    if (decoded != null) showCover(decoded);
+                    else showAppIconArt();
+                });
             } else {
-                // No artwork: the app's icon on a dark square.
-                try {
-                    npArt.setImageDrawable(getPackageManager().getApplicationIcon(controller.getPackageName()));
-                } catch (PackageManager.NameNotFoundException e) {
-                    npArt.setImageDrawable(null);
-                }
-                GradientDrawable plate = new GradientDrawable();
-                plate.setColor(0xFF2C2C30);
-                npArt.setBackground(plate);
-                int pad = Math.round(10 * density);
-                npArt.setPadding(pad, pad, pad, pad);
+                showAppIconArt();
             }
         }
 
@@ -673,6 +880,32 @@ public final class ControlCenterActivity extends Activity {
         updateProgress();
         handler.removeCallbacks(progress);
         if (playing && !isFinishing()) handler.postDelayed(progress, PROGRESS_MS);
+    }
+
+    private void showCover(Bitmap cover) {
+        npArt.clearColorFilter();
+        npArt.setImageBitmap(cover);
+        npArt.setBackground(null);
+        npArt.setPadding(0, 0, 0, 0);
+    }
+
+    /** App icon only when the session has no track art. */
+    private void showAppIconArt() {
+        npArt.clearColorFilter();
+        try {
+            if (controller != null) {
+                npArt.setImageDrawable(getPackageManager().getApplicationIcon(controller.getPackageName()));
+            } else {
+                npArt.setImageDrawable(null);
+            }
+        } catch (PackageManager.NameNotFoundException e) {
+            npArt.setImageDrawable(null);
+        }
+        GradientDrawable plate = new GradientDrawable();
+        plate.setColor(0xFF2C2C30);
+        npArt.setBackground(plate);
+        int pad = Math.round(10 * density);
+        npArt.setPadding(pad, pad, pad, pad);
     }
 
     /**
@@ -713,17 +946,29 @@ public final class ControlCenterActivity extends Activity {
     /** White glass with dark type when focused, like the tiles; the progress line follows. */
     private void paintNowPlaying(boolean focused) {
         npGlass.setFocused(focused);
-        npTitle.setTextColor(focused ? DARK : WHITE);
-        npArtist.setTextColor(focused ? 0xB31C1C1E : 0xD9FFFFFF);
-        shadow(focused, npTitle, npArtist);
+        if (fanHud()) {
+            npTitle.setTextColor(WHITE);
+            npArtist.setTextColor(focused ? FAN_ICE : 0xD9E8F6FF);
+            npTitle.setShadowLayer(0f, 0f, 0f, 0);
+            npArtist.setShadowLayer(0f, 0f, 0f, 0);
+            npPrevious.setColorFilter(WHITE);
+            npPlay.setColorFilter(WHITE);
+            npNext.setColorFilter(WHITE);
+            npTrack.setColor(focused ? 0x3300E5FF : 0x40FFFFFF);
+            npFill.setColor(focused ? FAN_FOCUS : WHITE);
+        } else {
+            npTitle.setTextColor(focused ? DARK : WHITE);
+            npArtist.setTextColor(focused ? 0xB31C1C1E : 0xD9FFFFFF);
+            shadow(focused, npTitle, npArtist);
+            int glyph = focused ? DARK : WHITE;
+            npPrevious.setColorFilter(glyph);
+            npPlay.setColorFilter(glyph);
+            npNext.setColorFilter(glyph);
+            npTrack.setColor(focused ? 0x331C1C1E : 0x40FFFFFF);
+            npFill.setColor(focused ? DARK : WHITE);
+        }
         npTitle.setSelected(focused);   // long names scroll while focused
         npArtist.setSelected(focused);
-        int glyph = focused ? DARK : WHITE;
-        npPrevious.setColorFilter(glyph);
-        npPlay.setColorFilter(glyph);
-        npNext.setColorFilter(glyph);
-        npTrack.setColor(focused ? 0x331C1C1E : 0x40FFFFFF);
-        npFill.setColor(focused ? DARK : WHITE);
         npProgress.invalidate();
     }
 
@@ -778,12 +1023,7 @@ public final class ControlCenterActivity extends Activity {
     }
 
     private String appLabel(String pkg) {
-        try {
-            PackageManager pm = getPackageManager();
-            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
-        } catch (PackageManager.NameNotFoundException e) {
-            return pkg;
-        }
+        return MediaSessions.appLabel(this, pkg);
     }
 
     // ----- Wi-Fi
@@ -802,8 +1042,8 @@ public final class ControlCenterActivity extends Activity {
         } else if (onEthernet()) {
             state = getString(R.string.ethernet);
         } else {
-            String ssid = ssid();
-            state = ssid != null ? ssid : getString(R.string.cc_not_connected);
+            state = WifiStatus.caption(onWifi(), ssid(),
+                    getString(R.string.cc_connected), getString(R.string.cc_not_connected));
         }
         wifiTile.set(icon, enabled, state);
     }
@@ -839,18 +1079,28 @@ public final class ControlCenterActivity extends Activity {
 
     private boolean onEthernet() {
         if (connectivity == null) return false;
-        NetworkCapabilities caps = connectivity.getNetworkCapabilities(connectivity.getActiveNetwork());
-        return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+        try {
+            NetworkCapabilities caps = connectivity.getNetworkCapabilities(connectivity.getActiveNetwork());
+            return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private boolean onWifi() {
+        if (connectivity == null) return false;
+        try {
+            return WifiStatus.onWifi(connectivity.getNetworkCapabilities(connectivity.getActiveNetwork()));
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /** The Wi-Fi network's name, or null when not connected or the location grant is missing. */
     private String ssid() {
         try {
             WifiInfo info = wifi.getConnectionInfo();
-            String ssid = info != null ? info.getSSID() : null;
-            if (ssid == null) return null;
-            ssid = ssid.replace("\"", "").trim();
-            return ssid.isEmpty() || ssid.contains("unknown") || ssid.equals("0x") ? null : ssid;
+            return WifiStatus.namedSsid(info != null ? info.getSSID() : null);
         } catch (RuntimeException e) {
             return null;
         }
@@ -892,12 +1142,115 @@ public final class ControlCenterActivity extends Activity {
     private void showAudioPage(boolean show) {
         audioPage.setVisibility(show ? View.VISIBLE : View.GONE);
         tilesPage.setVisibility(show ? View.GONE : View.VISIBLE);
+        layoutAudioOverlay(show);
         if (show) {
+            // Reflect the current system route only. Never selectRoute / setPreferredDevice
+            // just because the list opened.
             buildAudioRows();
             if (audioRows.getChildCount() > 0) audioRows.getChildAt(0).requestFocus();
         } else {
             audioTile.view.requestFocus();
         }
+    }
+
+    private void paintScrim(boolean dimHome) {
+        if (scrim == null) return;
+        if (dimHome) {
+            scrim.setBackgroundColor(0xCC000000);
+            return;
+        }
+        if (fanHud()) {
+            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[] {0x66000000, 0x1A000000, 0x00000000}));
+        } else {
+            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[] {0x00000000, 0x1F000000, 0x80000000}));
+        }
+    }
+
+    /**
+     * Sound list is a wide opaque card. Fan's main plate is left-centre over Continue
+     * Watching; while this list is open it sits top-left under the clock and Home is dimmed.
+     */
+    private void layoutAudioOverlay(boolean show) {
+        if (panel == null) return;
+        android.widget.FrameLayout.LayoutParams lp =
+                (android.widget.FrameLayout.LayoutParams) panel.getLayoutParams();
+        if (show) {
+            lp.width = Math.round(AUDIO_PAGE_MIN_DP * density);
+            if (fanHud()) {
+                lp.gravity = Gravity.START | Gravity.TOP;
+                lp.topMargin = Math.round(18 * density);
+                lp.bottomMargin = 0;
+                lp.setMarginStart(Math.round((FanHome.RAIL_X_DP + FanHome.RAIL_W_DP + 8) * density));
+                lp.setMarginEnd(Math.round(22 * density));
+            }
+            GradientDrawable plate = new GradientDrawable();
+            plate.setColor(AUDIO_PAGE_FILL);
+            plate.setCornerRadius(22 * density);
+            plate.setStroke(Math.max(1, Math.round(density)),
+                    fanHud() ? FAN_PLATE_STROKE : 0x33FFFFFF);
+            panel.setBackground(plate);
+            audioPage.setMinimumWidth(Math.round(AUDIO_PAGE_MIN_DP * density));
+            paintScrim(true);
+        } else {
+            paintScrim(false);
+            place();
+            return;
+        }
+        panel.setLayoutParams(lp);
+    }
+
+    /**
+     * TV speakers or a paired set: verified A2DP change only, then the radio helper,
+     * then a real TV settings page. A void MediaRouter select is never treated as
+     * success (that was the Round 36 silent no-op).
+     */
+    private void pickOutput(boolean speakers, String address, String name) {
+        AudioOutputs.log("tap " + (speakers ? "speakers" : "bluetooth")
+                + " name=" + name + " addr=" + address);
+        boolean switched = AudioOutputs.tryVerifiedSwitch(this, speakers, address, name);
+        if (switched) {
+            AudioOutputs.log("switched verified dest=" + (speakers ? "speakers" : address));
+            connecting = null;
+            updateAudio();
+            return;
+        }
+        if (!speakers) {
+            connecting = address;
+            updateAudio();
+            handler.removeCallbacks(endPending);
+            handler.postDelayed(endPending, PENDING_MS);
+        }
+        if (speakers && (address == null || address.isEmpty())) {
+            openAudioSettings("speakers");
+            return;
+        }
+        String action = speakers ? "BT_DISCONNECT" : "BT_CONNECT";
+        askHelper(action, address, ok -> {
+            if (ok) {
+                AudioOutputs.log("helper " + action + " done addr=" + address);
+                return;
+            }
+            connecting = null;
+            updateAudio();
+            if (speakers) openAudioSettings("helper-refused " + action);
+            else openBluetoothSettings("helper-refused " + action);
+        });
+    }
+
+    private boolean openAudioSettings(String why) {
+        Intent dest = AudioOutputs.tvAudioPicker(this);
+        AudioOutputs.log("open audio why=" + why + " dest=" + AudioOutputs.describe(dest));
+        Toast.makeText(this, R.string.cc_opening_audio_settings, Toast.LENGTH_SHORT).show();
+        return open(dest);
+    }
+
+    private boolean openBluetoothSettings(String why) {
+        Intent dest = AudioOutputs.bluetoothPicker(this);
+        AudioOutputs.log("open bluetooth why=" + why + " dest=" + AudioOutputs.describe(dest));
+        Toast.makeText(this, R.string.cc_opening_bluetooth, Toast.LENGTH_SHORT).show();
+        return open(dest);
     }
 
     /** TV speakers, the paired headphones and speakers, and the way to pair more. Focus stays on its row. */
@@ -910,18 +1263,12 @@ public final class ControlCenterActivity extends Activity {
         Set<String> connected = connectedAudio();
 
         Row speakers = new Row(R.drawable.ic_cc_speaker, getString(R.string.cc_tv_speakers), null, current == null);
-        speakers.view.setOnClickListener(v -> {
-            if (connected.isEmpty()) return;
-            // Back to the TV: the headphones let go. Where Android refuses, the Bluetooth settings can.
-            String address = connected.iterator().next();
-            askHelper("BT_DISCONNECT", address, ok -> {
-                if (!ok) open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
-            });
-        });
+        speakers.view.setOnClickListener(v -> pickOutput(true, connected.isEmpty() ? null
+                : connected.iterator().next(), getString(R.string.cc_tv_speakers)));
 
         if (bluetooth != null && !bluetooth.isEnabled()) {
             Row off = new Row(R.drawable.ic_cc_bluetooth, getString(R.string.cc_bluetooth_off), null, false);
-            off.view.setOnClickListener(v -> open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+            off.view.setOnClickListener(v -> openBluetoothSettings("bluetooth-off"));
         } else {
             for (BluetoothDevice d : pairedAudio()) {
                 String address = d.getAddress();
@@ -936,24 +1283,16 @@ public final class ControlCenterActivity extends Activity {
                     state = getString(R.string.cc_not_connected);
                 }
                 boolean playing = address.equalsIgnoreCase(current == null ? "" : current);
-                Row row = new Row(R.drawable.ic_cc_headphones, name(d), state, playing);
+                String deviceName = name(d);
+                Row row = new Row(R.drawable.ic_cc_headphones, deviceName, state, playing);
                 row.view.setOnClickListener(v -> {
                     if (on) return;
-                    connecting = address;
-                    updateAudio();
-                    handler.removeCallbacks(endPending);
-                    handler.postDelayed(endPending, PENDING_MS);
-                    askHelper("BT_CONNECT", address, ok -> {
-                        if (ok) return;   // the audio callback reports the new output
-                        connecting = null;
-                        updateAudio();
-                        open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
-                    });
+                    pickOutput(false, address, deviceName);
                 });
             }
         }
         Row pair = new Row(R.drawable.ic_cc_bluetooth, getString(R.string.cc_pair), getString(R.string.cc_pair_hint), false);
-        pair.view.setOnClickListener(v -> open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        pair.view.setOnClickListener(v -> openBluetoothSettings("pair"));
 
         View keep = focused >= 0 && focused < audioRows.getChildCount() ? audioRows.getChildAt(focused) : null;
         if (keep != null && audioPage.getVisibility() == View.VISIBLE) keep.requestFocus();
@@ -1096,6 +1435,12 @@ public final class ControlCenterActivity extends Activity {
         // Liquid Glass over the screenshot when there is one, lightly darkened so white type holds on bright
         // pictures. Without one (no screenshot, Android 12 and older), smoky frost: with no blur on this TV a heavier
         // material is what keeps the type legible over a bright dock tile or a film.
+        if (fanHud()) {
+            FrostDrawable fan = new FrostDrawable(radiusDp * density, 1.2f * density, FAN_FILL,
+                    FAN_FILL, FAN_STROKE, FAN_FILL_FOCUS);
+            fan.setFocusRim(FAN_FOCUS, 2f * density);
+            return fan;
+        }
         FrostDrawable glass = new FrostDrawable(radiusDp * density, 1.2f * density, 0x75505058, 0x8C34343C,
                 0x8CFFFFFF, 0xF5FFFFFF);
         if (liquidGlass) glass.useScreenGlass(density, GLASS_TINT);
@@ -1116,10 +1461,16 @@ public final class ControlCenterActivity extends Activity {
     }
 
     /** A chip that is blue while its thing is on, grey glass otherwise; dark on the white focus. */
-    private static void paintChip(ImageView chip, boolean on, boolean focused) {
+    private void paintChip(ImageView chip, boolean on, boolean focused) {
         GradientDrawable circle = chip.getBackground() instanceof GradientDrawable
                 ? (GradientDrawable) chip.getBackground() : new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
+        if (fanHud()) {
+            circle.setColor(on ? 0x6600E5FF : focused ? 0x3300E5FF : 0x33081424);
+            chip.setBackground(circle);
+            chip.setColorFilter(WHITE);
+            return;
+        }
         circle.setColor(on ? BLUE : focused ? 0x1F1C1C1E : 0x33FFFFFF);
         chip.setBackground(circle);
         chip.setColorFilter(on || !focused ? WHITE : DARK);
@@ -1139,6 +1490,11 @@ public final class ControlCenterActivity extends Activity {
             title = view.findViewById(R.id.title);
             subtitle = view.findViewById(R.id.subtitle);
             title.setText(name);
+            if (fanHud()) {
+                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                subtitle.setHorizontallyScrolling(false);
+            }
             view.setBackground(glass);
             view.setOnFocusChangeListener((v, focused) -> {
                 paint(focused);
@@ -1157,9 +1513,16 @@ public final class ControlCenterActivity extends Activity {
 
         void paint(boolean focused) {
             glass.setFocused(focused);
-            title.setTextColor(focused ? DARK : WHITE);
-            subtitle.setTextColor(focused ? 0xB31C1C1E : 0xD9FFFFFF);
-            shadow(focused, title, subtitle);
+            if (fanHud()) {
+                title.setTextColor(WHITE);
+                subtitle.setTextColor(focused ? FAN_ICE : 0xD9E8F6FF);
+                title.setShadowLayer(0f, 0f, 0f, 0);
+                subtitle.setShadowLayer(0f, 0f, 0f, 0);
+            } else {
+                title.setTextColor(focused ? DARK : WHITE);
+                subtitle.setTextColor(focused ? 0xB31C1C1E : 0xD9FFFFFF);
+                shadow(focused, title, subtitle);
+            }
             subtitle.setSelected(focused);   // a long state scrolls while focused
             paintChip(chip, on, focused);
         }
@@ -1177,18 +1540,32 @@ public final class ControlCenterActivity extends Activity {
             ImageView check = view.findViewById(R.id.check);
             chip.setImageResource(icon);
             title.setText(name);
+            title.setSingleLine(false);
+            title.setMaxLines(2);
+            title.setEllipsize(null);
             if (state == null) subtitle.setVisibility(View.GONE);
-            else subtitle.setText(state);
+            else {
+                subtitle.setText(state);
+                subtitle.setSingleLine(false);
+                subtitle.setMaxLines(2);
+                subtitle.setEllipsize(null);
+            }
             check.setVisibility(current ? View.VISIBLE : View.INVISIBLE);
             FrostDrawable glass = glass(28);
             view.setBackground(glass);
             view.setContentDescription(state == null ? name : name + ", " + state);
             View.OnFocusChangeListener paint = (v, focused) -> {
                 glass.setFocused(focused);
-                title.setTextColor(focused ? DARK : WHITE);
-                subtitle.setTextColor(focused ? 0xB31C1C1E : 0xD9FFFFFF);
-                shadow(focused, title, subtitle);
-                check.setColorFilter(focused ? BLUE : WHITE);
+                if (fanHud()) {
+                    title.setTextColor(WHITE);
+                    subtitle.setTextColor(focused ? FAN_ICE : 0xD9E8F6FF);
+                    check.setColorFilter(WHITE);
+                } else {
+                    title.setTextColor(focused ? DARK : WHITE);
+                    subtitle.setTextColor(focused ? 0xB31C1C1E : 0xD9FFFFFF);
+                    shadow(focused, title, subtitle);
+                    check.setColorFilter(focused ? BLUE : WHITE);
+                }
                 paintChip(chip, current, focused);
             };
             paint.onFocusChange(view, false);

@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Living screensaver: Home-sized clock top-left, compact weather top-right,
+     compact Now Playing bottom-left. Cats fill the centre. Fan/alfie never inflate this. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF000000"
+    android:clipChildren="false"
+    android:clipToPadding="false">
+
+    <View
+        android:id="@+id/dreamAmbient"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
+    <FrameLayout
+        android:id="@+id/dreamContent"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <View
+            android:id="@+id/dreamLiving"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="start|top"
+            android:layout_marginStart="14dp"
+            android:layout_marginTop="20dp"
+            android:orientation="vertical">
+
+            <TextClock
+                android:id="@+id/dreamClock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="hh:mm"
+                android:format24Hour="HH:mm"
+                android:textColor="#FFFFFFFF"
+                android:textSize="34sp"
+                android:fontFamily="@font/alfie_thin"
+                android:letterSpacing="-0.03"
+                android:includeFontPadding="false" />
+
+            <TextClock
+                android:id="@+id/dreamDate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:format12Hour="@string/date_format_alfie"
+                android:format24Hour="@string/date_format_alfie"
+                android:textColor="#E6FFFFFF"
+                android:textSize="11sp"
+                android:fontFamily="@font/alfie_light"
+                android:letterSpacing="0.08"
+                android:includeFontPadding="false" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/dreamCards"
+            android:layout_width="240dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end|top"
+            android:layout_marginEnd="22dp"
+            android:layout_marginTop="20dp"
+            android:orientation="vertical">
+
+            <include
+                android:id="@+id/dreamWeather"
+                layout="@layout/weather_card_alfie_home"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <!-- Hourly dropped on living so the orange cat stays clear. -->
+            <LinearLayout
+                android:id="@+id/dreamHours"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                android:orientation="horizontal" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/dreamNowPlayingSlot"
+            android:layout_width="280dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="start|bottom"
+            android:layout_marginStart="20dp"
+            android:layout_marginBottom="16dp" />
+    </FrameLayout>
+</FrameLayout>

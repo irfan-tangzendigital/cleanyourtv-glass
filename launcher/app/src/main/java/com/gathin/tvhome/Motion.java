@@ -16,8 +16,19 @@ final class Motion {
     private Motion() {
     }
 
+    /**
+     * Stiff, no-bounce spring. Always a finite final position: {@code new SpringForce()} with none
+     * crashes on the next frame if the animation is already running.
+     */
     static void reduce(SpringAnimation spring) {
-        spring.setSpring(new SpringForce().setStiffness(REDUCED_STIFFNESS).setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
+        SpringForce old = spring.getSpring();
+        float pos = old != null && Springs.finite(old.getFinalPosition()) ? old.getFinalPosition() : 0f;
+        reduce(spring, pos);
+    }
+
+    static void reduce(SpringAnimation spring, float finalPosition) {
+        spring.setSpring(new SpringForce(finalPosition).setStiffness(REDUCED_STIFFNESS)
+                .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
         spring.setMinimumVisibleChange(REDUCED_MIN_CHANGE);
     }
 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Neutral music-note tile when the session has no cover art (clock now-playing). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#D9FFFFFF"
+        android:pathData="M12,3v10.55A4,4 0,1 0,14 17V7h4V3z" />
+</vector>

@@ -6,17 +6,15 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Rect;
-import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.TransitionDrawable;
+import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -25,7 +23,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
-import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -42,11 +39,12 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Now playing on Home (config.xml now_playing). While an app's media session plays or is paused with a track, the
- * artwork, softly blurred, fills the screen behind Home, the dock band takes its colour, and the track sits above
- * the dock with the controls that session supports and the Glass Current ribbon, which seeks 15 seconds per Left or
- * Right while focused. Listen grows the artwork into a full-screen listening view; Back shrinks it back and returns
- * focus to where it was.
+ * Now playing on Home (config.xml now_playing). While an app's media session plays or is paused with a track, a
+ * light wash of the track colour sits on the wallpaper (the photo stays visible), the dock band takes its colour,
+ * and the track sits in homeContent under the clock with the controls that session supports and a straight
+ * round-rect progress bar. Left/Right on a merely focused bar move focus; OK enters scrub, where Left/Right
+ * seek 5 seconds (holding repeats). Listen grows the artwork into a full-screen listening view; Back shrinks
+ * it back and returns focus to where it was.
  *
  * The sessions come from MediaSessionManager, which hands them only to an enabled notification listener
  * (MediaListener). Without that access nothing is shown.
@@ -61,15 +59,22 @@ final class NowPlaying {
         /** Focus to the first top-bar button. */
         void focusTopBar();
 
-        /** The dock tiles' bounds in root coordinates (layout positions); false before they are laid out. */
-        boolean dockTiles(Rect out);
-
         /** The dock band in this colour; 0 restores its own. */
         void setDockTint(int argb);
+
+        /** True while this block is showing: the strip adds the Now Playing page. */
+        default void setNowPlayingShown(boolean shown) {
+        }
+
+        /** The widget strip still holds focus (outer or inner). hide() must not jump to the dock. */
+        default boolean stripHasFocus() {
+            return false;
+        }
     }
 
     private static final String TAG = "NowPlaying";
-    private static final long SEEK_STEP_MS = 15_000;
+    private static final long SEEK_STEP_MS = 5_000;
+    private static final int SCRUB_RING = 0xFF0A84FF;
     /**
      * A seek's position is shown until the session reports a position near it, or for this long: right after a seek
      * an app can still report its old place (Spotify does while it buffers), and showing that made the ribbon jump back.
@@ -79,19 +84,14 @@ final class NowPlaying {
     private static final long SEEK_SETTLE_MS = 450;
     /** How far from the target (plus the time since) a reported position may be and still count as the seek's. */
     private static final long SEEK_NEAR_MS = 2_000;
-    private static final long TICK_MS = 200;
-    /** The dock band's top edge sits this far above its tiles (DockDecoration's pad). */
-    private static final float BAND_PAD_DP = 14f;
-    /** Glass Current's baseline sits this far above the dock band. */
-    private static final float RIBBON_CLEARANCE_DP = 25f;
-    /** GlassCurrentView draws its baseline this far above its bottom edge. */
-    private static final float RIBBON_BASELINE_INSET_DP = 6f;
+    /** Live elapsed on the compact HUD and Home strip: once a second while playing. */
+    static final long TICK_MS = 1000;
+    /** Re-query active sessions while Home is up: Android TV can miss Connect callbacks. */
+    static final long SESSION_REFRESH_MS = 1500;
+    static final long PLAYBACK_POLL_MS_1 = 150;
+    static final long PLAYBACK_POLL_MS_2 = 400;
     private static final float HOME_ART_RADIUS_DP = 14f;
     private static final float LISTEN_ART_RADIUS_DP = 26f;
-    /** Room around the block for the artwork's shadow, which Home's root would otherwise cut at the block's edge. */
-    private static final float SHADOW_ROOM_DP = 24f;
-    /** The blurred backdrop is worked on this small and stretched over the screen. */
-    private static final int BLUR_W = 160, BLUR_H = 90;
 
     private final Activity activity;
     private final FrameLayout root;
@@ -107,11 +107,14 @@ final class NowPlaying {
     private final ImageView backdrop;
     private final View scrim;
     private final View block;
+    private final NowPlayingStrip strip;
     private final ImageView art;
     private final TextView title, artist, elapsed, remaining;
     private final TextView previous, play, next, listen, open;
     private final View ribbonFrame;
     private final GlassCurrentView ribbon;
+    /** True while the Home strip's current page is this card. */
+    private boolean stripPageVisible;
 
     private final View listening;
     private final ImageView listenArt;
@@ -130,7 +133,11 @@ final class NowPlaying {
     private View returnFocus;
     /** The last control focused on Home, which Up from the ribbon goes back to. */
     private View lastControl;
+    private final SeekBarFocus homeSeek = new SeekBarFocus();
+    private final SeekBarFocus listenSeek = new SeekBarFocus();
     private String trackKey = "";
+    /** Bumps when metadata art is applied so a late URI decode cannot paint a previous track. */
+    private int artGeneration;
     private int dockTint;
     private long seekTarget = -1;
     private long seekAt;
@@ -149,10 +156,9 @@ final class NowPlaying {
         seekAt = SystemClock.elapsedRealtime();
         controller.getTransportControls().seekTo(seekTarget);
     };
-    private final Rect placed = new Rect();
     private float artRadius;
 
-    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged = this::choose;
+    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsChanged = this::onSessionsChanged;
     /** Access granted while Home was already up (the install script grants it after starting Home): try again. */
     private final Runnable retryAccess = () -> {
         if (started) start();
@@ -161,20 +167,42 @@ final class NowPlaying {
     private final MediaController.Callback callback = new MediaController.Callback() {
         @Override
         public void onPlaybackStateChanged(PlaybackState state) {
-            if (state != null && seekTarget >= 0 && !seekPending && state.getLastPositionUpdateTime() > seekAt
-                    && seekArrived(state)) seekTarget = -1;
-            refresh();
+            postUi(() -> {
+                if (state != null && seekTarget >= 0 && !seekPending && state.getLastPositionUpdateTime() > seekAt
+                        && seekArrived(state)) seekTarget = -1;
+                int st = state == null ? 0 : state.getState();
+                Log.i("GlassNP", "onPlaybackStateChanged state=" + MediaTransport.stateLabel(st)
+                        + " icon=" + (MediaTransport.isPlaying(st) ? "pause" : "play"));
+                if (started) recapture();
+                else refresh();
+            });
         }
 
         @Override
         public void onMetadataChanged(MediaMetadata metadata) {
-            refresh();
+            postUi(() -> {
+                if (started) recapture();
+                else refresh();
+            });
         }
 
         @Override
         public void onSessionDestroyed() {
-            setController(null);
-            if (started) choose(activeSessions());
+            postUi(() -> {
+                setController(null);
+                if (started) choose(activeSessions());
+            });
+        }
+    };
+
+    private final Runnable pollPlayback = this::pollPlaybackState;
+
+    private final Runnable sessionRefresh = new Runnable() {
+        @Override
+        public void run() {
+            if (!started) return;
+            recapture();
+            handler.postDelayed(this, SESSION_REFRESH_MS);
         }
     };
 
@@ -186,7 +214,7 @@ final class NowPlaying {
                 return;
             }
             updateProgress();
-            if (shown) handler.postDelayed(this, TICK_MS);
+            if (started && isPlaying()) handler.postDelayed(this, TICK_MS);
         }
     };
 
@@ -202,12 +230,12 @@ final class NowPlaying {
         sessions = activity.getSystemService(MediaSessionManager.class);
         listener = MediaSessions.listener(activity);
 
-        // The backdrop and its scrim go just above the wallpaper, under everything Home draws.
+        // A light wash of the track colour sits just above the wallpaper; the photo stays the background.
         int at = root.indexOfChild(insertAbove);
         backdrop = new ImageView(activity);
-        backdrop.setScaleType(ImageView.ScaleType.FIT_XY);
         backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         backdrop.setVisibility(View.GONE);
+        backdrop.setAlpha(0f);
         root.addView(backdrop, at, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         scrim = new View(activity);
@@ -217,20 +245,25 @@ final class NowPlaying {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LayoutInflater inflater = LayoutInflater.from(activity);
-        block = inflater.inflate(R.layout.now_playing, root, false);
-        root.addView(block, root.indexOfChild(homeContent) + 1);
-        art = block.findViewById(R.id.npArt);
-        title = block.findViewById(R.id.npTitle);
-        artist = block.findViewById(R.id.npArtist);
-        elapsed = block.findViewById(R.id.npElapsed);
-        remaining = block.findViewById(R.id.npRemaining);
+        ViewGroup slot = activity.findViewById(R.id.nowPlayingSlot);
+        block = inflater.inflate(R.layout.now_playing, slot, false);
+        slot.addView(block);
+        strip = new NowPlayingStrip(block, handler);
+        art = strip.art;
+        title = strip.title;
+        artist = strip.artist;
+        elapsed = strip.elapsed;
+        remaining = strip.remaining;
+        ribbon = strip.ribbon;
         previous = block.findViewById(R.id.npPrevious);
         play = block.findViewById(R.id.npPlay);
         next = block.findViewById(R.id.npNext);
         listen = block.findViewById(R.id.npListen);
         open = block.findViewById(R.id.npOpen);
         ribbonFrame = block.findViewById(R.id.npRibbonFrame);
-        ribbon = block.findViewById(R.id.npRibbon);
+        flatten(block);
+        flatten(ribbonFrame);
+        flatten(ribbon);
 
         listening = inflater.inflate(R.layout.listening, root, false);
         root.addView(listening);
@@ -248,6 +281,8 @@ final class NowPlaying {
         listenOpen = listening.findViewById(R.id.lvOpen);
         listenRibbonFrame = listening.findViewById(R.id.lvRibbonFrame);
         listenRibbon = listening.findViewById(R.id.lvRibbon);
+        flatten(listenRibbonFrame);
+        flatten(listenRibbon);
 
         artRadius = HOME_ART_RADIUS_DP * density;
         art.setOutlineProvider(rounded(() -> HOME_ART_RADIUS_DP * density));
@@ -258,9 +293,7 @@ final class NowPlaying {
 
         wireHome();
         wireListening();
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (shown) place();
-        });
+        if (GlassProfile.hudHome(activity)) WeatherCard.lockFocus(block);
     }
 
     private interface Radius {
@@ -276,30 +309,61 @@ final class NowPlaying {
         };
     }
 
+    /** The progress bar and its parents stay a flat round-rect: no 3D tilt or scale. */
+    private static void flatten(View v) {
+        v.setRotation(0f);
+        v.setRotationX(0f);
+        v.setRotationY(0f);
+        v.setScaleX(1f);
+        v.setScaleY(1f);
+    }
+
     // ---- lifecycle -------------------------------------------------------------------------------
 
     void start() {
         started = true;
         if (sessions == null) return;
+        MediaSessions.logGlassNp(activity, sessions);
         try {
             sessions.addOnActiveSessionsChangedListener(sessionsChanged, listener, handler);
         } catch (SecurityException e) {
             Log.i(TAG, "no notification access for MediaListener yet; now playing waits for it");
+            bindAlfieFallback();
             handler.removeCallbacks(retryAccess);
             handler.postDelayed(retryAccess, 5_000);
             return;
         }
         choose(activeSessions());
-        if (shown) {
-            ribbon.setRunning(!inListening);
-            handler.removeCallbacks(tick);
-            handler.post(tick);
-        }
+        if (!shown) bindAlfieFallback();
+        scheduleTick();
+        handler.removeCallbacks(sessionRefresh);
+        handler.postDelayed(sessionRefresh, SESSION_REFRESH_MS);
+        if (shown) ribbon.setRunning(!inListening);
+        syncMarquee();
+    }
+
+    /** Re-read active sessions when returning Home or after Connect/Cast handoff. */
+    void recapture() {
+        if (!started || sessions == null) return;
+        MediaSessions.logGlassNp(activity, sessions);
+        choose(activeSessions());
+        scheduleTick();
+    }
+
+    /** Alfie card stays visible: Allow access without the listener, Nothing playing when it is idle. */
+    private void bindAlfieFallback() {
+        if (!GlassProfile.hudHome(activity)) return;
+        View np = activity.findViewById(R.id.npBlockAlfie);
+        if (np == null) return;
+        if (MediaSessions.listenerGranted(activity)) AlfieHome.bindNowPlayingIdle(np);
+        else AlfieHome.bindNowPlayingDenied(np);
     }
 
     void stop() {
         started = false;
         handler.removeCallbacks(retryAccess);
+        handler.removeCallbacks(pollPlayback);
+        handler.removeCallbacks(sessionRefresh);
         if (sessions != null) {
             try {
                 sessions.removeOnActiveSessionsChangedListener(sessionsChanged);
@@ -313,10 +377,18 @@ final class NowPlaying {
         ribbon.setRunning(false);
         listenRibbon.setRunning(false);
         handler.removeCallbacks(tick);
+        syncMarquee();
     }
 
     private List<MediaController> activeSessions() {
         return MediaSessions.active(sessions, listener);
+    }
+
+    private void onSessionsChanged(List<MediaController> list) {
+        postUi(() -> {
+            MediaSessions.logGlassNp(activity, sessions);
+            choose(list);
+        });
     }
 
     /** The session to show (MediaSessions.choose, which the Control Center's tile uses too). */
@@ -327,12 +399,23 @@ final class NowPlaying {
     private void setController(MediaController c) {
         boolean same = c != null && controller != null && c.getSessionToken().equals(controller.getSessionToken());
         if (!same) {
-            if (controller != null) controller.unregisterCallback(callback);
+            if (controller != null) {
+                try {
+                    controller.unregisterCallback(callback);
+                } catch (RuntimeException ignored) {
+                }
+            }
             controller = c;
             cancelSeek();
             if (controller != null) controller.registerCallback(callback, handler);
         }
         refresh();
+    }
+
+    private void postUi(Runnable r) {
+        if (r == null) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) r.run();
+        else handler.post(r);
     }
 
     private static boolean pausedTooLong(PlaybackState s) {
@@ -355,17 +438,25 @@ final class NowPlaying {
     }
 
     private void bindMetadata(MediaMetadata meta) {
-        String t = meta.getString(MediaMetadata.METADATA_KEY_TITLE);
+        String pkg = controller == null ? null : controller.getPackageName();
+        String t = MediaSessions.displayTitle(activity, meta, pkg);
         String a = MediaSessions.artist(meta);
-        String album = meta.getString(MediaMetadata.METADATA_KEY_ALBUM);
-        title.setText(t);
-        artist.setText(a);
-        artist.setVisibility(a == null ? View.GONE : View.VISIBLE);
+        if (a == null) a = "";
+        String album = meta == null ? null : meta.getString(MediaMetadata.METADATA_KEY_ALBUM);
+        strip.setText(t, a);
+        if (GlassProfile.hudHome(activity)) {
+            View np = activity.findViewById(R.id.npBlockAlfie);
+            if (np != null) {
+                AlfieHome.bindNowPlaying(np, t, a, MediaSessions.bitmapArt(meta),
+                        position(), duration(), isPlaying());
+                if (GlassProfile.fanHud(activity)) FanHome.tintSeeker(np);
+            }
+        }
         listenTitle.setText(t);
         listenArtist.setText(a);
-        listenArtist.setVisibility(a == null ? View.GONE : View.VISIBLE);
+        listenArtist.setVisibility(a.isEmpty() ? View.GONE : View.VISIBLE);
         listenAlbum.setText(album);
-        listenAlbum.setVisibility(album == null ? View.GONE : View.VISIBLE);
+        listenAlbum.setVisibility(album == null || album.isEmpty() ? View.GONE : View.VISIBLE);
         String app = appLabel();
         listenSource.setText(activity.getString(R.string.now_playing_source, app));
         open.setText(app);
@@ -376,18 +467,33 @@ final class NowPlaying {
             if (!lastTrack.isEmpty()) cancelSeek();
             lastTrack = track;
         }
-        Bitmap cover = artwork(meta);
-        String key = t + '\n' + a + '\n' + album + '\n' + (cover != null);
+        Bitmap cover = MediaSessions.bitmapArt(meta);
+        String uri = MediaSessions.artUri(meta);
+        String key = t + '\n' + a + '\n' + album + '\n' + (cover != null) + '\n' + (uri == null ? "" : uri);
         if (key.equals(trackKey)) return;
         trackKey = key;
-        if (cover == null) cover = iconArt();
+        int gen = ++artGeneration;
+        if (cover != null) {
+            applyCover(cover);
+            return;
+        }
+        if (uri == null) {
+            applyCover(iconArt());
+            return;
+        }
+        MediaSessions.decodeUriAsync(activity, uri, handler, decoded -> {
+            if (gen != artGeneration) return;
+            applyCover(decoded != null ? decoded : iconArt());
+        });
+    }
+
+    /** Cover on the block; a light wash of its colour over the wallpaper, never an opaque blurred fill. */
+    private void applyCover(Bitmap cover) {
         art.setImageBitmap(cover);
         listenArt.setImageBitmap(cover);
         if (cover == null) return;
-        Bitmap blurred = blurred(cover);
-        int[] colours = colours(blurred);
-        setBackdrop(blurred);
-        scrim.setBackground(scrimFor(colours[2]));
+        int[] colours = colours(sample(cover));
+        scrim.setBackground(washFor(colours[0]));
         int accent = blend(colours[1], 0xFFFFFFFF, 0.55f);
         ribbon.setAccent(accent);
         listenRibbon.setAccent(accent);
@@ -396,9 +502,15 @@ final class NowPlaying {
     }
 
     private void bindState(PlaybackState state) {
+        if (state == null) {
+            if (GlassProfile.hudHome(activity)) {
+                View np = activity.findViewById(R.id.npBlockAlfie);
+                AlfieHome.setNpPlaying(np, false, PlaybackState.STATE_NONE);
+            }
+            return;
+        }
         long actions = state.getActions();
-        boolean playing = state.getState() == PlaybackState.STATE_PLAYING
-                || state.getState() == PlaybackState.STATE_BUFFERING;
+        boolean playing = MediaTransport.isPlaying(state.getState());
         boolean canToggle = (actions & PlaybackState.ACTION_PLAY_PAUSE) != 0
                 || (actions & (playing ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY)) != 0;
         for (TextView b : new TextView[] {play, listenPlay}) {
@@ -419,9 +531,20 @@ final class NowPlaying {
         boolean seekable = canSeek();
         ribbon.setFocusable(seekable);
         listenRibbon.setFocusable(seekable);
+        if (!seekable) {
+            homeSeek.reset();
+            listenSeek.reset();
+            ribbon.setScrub(false);
+            listenRibbon.setScrub(false);
+        }
         firstMargin(previous, play, next, listen);
         firstMargin(listenPrevious, listenPlay, listenNext, listenOpen);
         if (!seekable && (ribbon.isFocused() || listenRibbon.isFocused())) focusControl(inListening);
+        if (GlassProfile.hudHome(activity)) {
+            View np = activity.findViewById(R.id.npBlockAlfie);
+            AlfieHome.setNpPlaying(np, playing, state.getState());
+            if (GlassProfile.fanHud(activity)) FanHome.tintSeeker(np);
+        }
     }
 
     /** The first shown button of a row starts flush with the artwork's column. */
@@ -458,15 +581,32 @@ final class NowPlaying {
         long pos;
         if (seekTarget >= 0 && (seekPending || now - seekAt < SEEK_HOLD_MS)) {
             pos = seekTarget + (playing ? now - seekAt : 0);
-        } else {
-            seekTarget = -1;
-            pos = s.getPosition();
-            if (playing && s.getLastPositionUpdateTime() > 0) {
-                pos += (long) ((now - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
-            }
+            long d = duration();
+            return clampPosition(pos, d);
         }
-        long d = duration();
-        return Math.max(0, d > 0 ? Math.min(pos, d) : pos);
+        seekTarget = -1;
+        return currentPosition(s.getState(), s.getPosition(), s.getLastPositionUpdateTime(),
+                s.getPlaybackSpeed(), now, duration());
+    }
+
+    /**
+     * Playing: {@code position + ((now - lastUpdate) * speed)}. Paused/stopped/none:
+     * the last reported position. Clamped to {@code 0..duration} (or {@code >= 0}
+     * when duration is unknown).
+     */
+    static long currentPosition(int state, long position, long lastUpdate, float speed,
+            long nowElapsed, long duration) {
+        long pos = position;
+        if (state == PlaybackState.STATE_PLAYING && lastUpdate > 0) {
+            pos += (long) ((nowElapsed - lastUpdate) * Math.max(0f, speed));
+        }
+        return clampPosition(pos, duration);
+    }
+
+    static long clampPosition(long pos, long duration) {
+        if (pos < 0) pos = 0;
+        if (duration > 0 && pos > duration) pos = duration;
+        return pos;
     }
 
     private void updateProgress() {
@@ -477,11 +617,36 @@ final class NowPlaying {
         ribbon.setProgress(p);
         listenRibbon.setProgress(p);
         String e = clock(pos);
+        String total = d > 0 ? clock(d) : "";
         String r = d > 0 ? "-" + clock(d - pos) : "";
         setIfChanged(elapsed, e);
         setIfChanged(listenElapsed, e);
-        setIfChanged(remaining, r);
+        remaining.setVisibility(d > 0 ? View.VISIBLE : View.GONE);
+        setIfChanged(remaining, total);
         setIfChanged(listenRemaining, r);
+        if (GlassProfile.hudHome(activity)) {
+            View np = activity.findViewById(R.id.npBlockAlfie);
+            if (np != null) paintHudElapsed(np, pos, d, p, GlassProfile.fanHud(activity));
+        }
+    }
+
+    /** Compact Alfie/Fan card: live m:ss / m:ss and cyan seeker, without rebinding chrome. */
+    static void paintHudElapsed(View np, long pos, long dur, float p, boolean fan) {
+        if (np == null) return;
+        TextView hudElapsed = np.findViewById(R.id.npElapsed);
+        if (hudElapsed != null) {
+            hudElapsed.setVisibility(View.VISIBLE);
+            String line = dur > 0 ? clock(pos) + " / " + clock(dur) : clock(pos);
+            if (!line.contentEquals(hudElapsed.getText())) hudElapsed.setText(line);
+        }
+        View bar = np.findViewById(R.id.npRibbon);
+        if (bar instanceof GlassCurrentView) ((GlassCurrentView) bar).setProgress(p);
+        if (fan) FanHome.tintSeeker(np);
+    }
+
+    private void scheduleTick() {
+        handler.removeCallbacks(tick);
+        if (started && (shown || GlassProfile.hudHome(activity))) handler.post(tick);
     }
 
     private static void setIfChanged(TextView v, String text) {
@@ -506,7 +671,7 @@ final class NowPlaying {
     }
 
     /**
-     * One 15-second step back (-1) or forward (1), held to the track. The ribbon moves at once; the app is asked once
+     * One 5-second step back (-1) or forward (1), held to the track. The ribbon moves at once; the app is asked once
      * the presses stop, so several presses make one seek instead of one rebuffer each.
      */
     private void seek(int direction) {
@@ -540,7 +705,8 @@ final class NowPlaying {
         long now = SystemClock.elapsedRealtime();
         long reported = state.getPosition();
         if (state.getState() == PlaybackState.STATE_PLAYING && state.getLastPositionUpdateTime() > 0) {
-            reported += (long) ((now - state.getLastPositionUpdateTime()) * state.getPlaybackSpeed());
+            reported += (long) ((now - state.getLastPositionUpdateTime())
+                    * Math.max(0f, state.getPlaybackSpeed()));
         }
         return reported >= seekTarget - SEEK_NEAR_MS && reported <= seekTarget + (now - seekAt) + SEEK_NEAR_MS;
     }
@@ -565,13 +731,7 @@ final class NowPlaying {
 
     private String appLabel() {
         if (controller == null) return "";
-        PackageManager pm = activity.getPackageManager();
-        try {
-            ApplicationInfo info = pm.getApplicationInfo(controller.getPackageName(), 0);
-            return pm.getApplicationLabel(info).toString();
-        } catch (PackageManager.NameNotFoundException e) {
-            return controller.getPackageName();
-        }
+        return MediaSessions.appLabel(activity, controller.getPackageName());
     }
 
     // ---- showing and hiding ----------------------------------------------------------------------
@@ -579,21 +739,25 @@ final class NowPlaying {
     private void show() {
         if (shown) return;
         shown = true;
-        place();
-        for (View v : new View[] {backdrop, scrim, block}) {
-            v.animate().cancel();
-            v.setVisibility(View.VISIBLE);
-            if (animations) {
-                v.setAlpha(0f);
-                v.animate().alpha(1f).setDuration(v == block ? 360 : 600).setListener(null).start();
-            } else {
-                v.setAlpha(1f);
-            }
+        block.animate().cancel();
+        block.setAlpha(1f);
+        block.setVisibility(View.VISIBLE);
+        if (GlassProfile.hudHome(activity)) WeatherCard.lockFocus(block);
+        backdrop.setVisibility(View.GONE);
+        backdrop.setImageDrawable(null);
+        scrim.animate().cancel();
+        scrim.setVisibility(View.VISIBLE);
+        if (animations) {
+            scrim.setAlpha(0f);
+            scrim.animate().alpha(1f).setDuration(600).setListener(null).start();
+        } else {
+            scrim.setAlpha(1f);
         }
         host.setDockTint(dockTint);
+        host.setNowPlayingShown(true);
         ribbon.setRunning(started && !inListening);
-        handler.removeCallbacks(tick);
-        handler.post(tick);
+        scheduleTick();
+        syncMarquee();
     }
 
     private void hide() {
@@ -601,57 +765,194 @@ final class NowPlaying {
         shown = false;
         closeListeningNow();
         boolean hadFocus = block.hasFocus();
-        for (View v : new View[] {backdrop, scrim, block}) {
-            v.animate().cancel();
-            if (animations) {
-                v.animate().alpha(0f).setDuration(400).setListener(new AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(Animator animation) {
-                        if (!shown) v.setVisibility(View.GONE);
-                    }
-                }).start();
-            } else {
-                v.setVisibility(View.GONE);
-            }
+        block.animate().cancel();
+        block.setVisibility(View.GONE);
+        block.setAlpha(1f);
+        backdrop.setVisibility(View.GONE);
+        backdrop.setImageDrawable(null);
+        scrim.animate().cancel();
+        if (animations) {
+            scrim.animate().alpha(0f).setDuration(400).setListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (!shown) scrim.setVisibility(View.GONE);
+                }
+            }).start();
+        } else {
+            scrim.setVisibility(View.GONE);
         }
         host.setDockTint(0);
+        host.setNowPlayingShown(false);
         ribbon.setRunning(false);
         handler.removeCallbacks(tick);
+        syncMarquee();
         trackKey = "";
-        if (hadFocus) host.focusDock();
-    }
-
-    /** Over the dock tiles' width, with Glass Current's baseline RIBBON_CLEARANCE_DP above the dock band. */
-    private void place() {
-        Rect tiles = new Rect();
-        if (!host.dockTiles(tiles) || root.getHeight() == 0) {
-            root.postDelayed(() -> {
-                if (shown && placed.isEmpty()) place();
-            }, 100);
-            return;
+        artGeneration++;
+        if (hadFocus && !host.stripHasFocus()) host.focusDock();
+        if (GlassProfile.hudHome(activity)) {
+            bindAlfieFallback();
         }
-        float bandTop = tiles.top - BAND_PAD_DP * density;
-        float baseline = bandTop - RIBBON_CLEARANCE_DP * density;
-        int bottom = Math.round(baseline + RIBBON_BASELINE_INSET_DP * density);
-        Rect want = new Rect(tiles.left, 0, tiles.right, bottom);
-        if (want.equals(placed)) return;
-        placed.set(want);
-        int room = Math.round(SHADOW_ROOM_DP * density);
-        // Room below too: root clips the block at its bottom, which is the ribbon's, and the focused playhead's halo
-        // reaches past it at the start of a track, where the ribbon sits lowest.
-        block.setPadding(room, 0, room, room);
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) block.getLayoutParams();
-        lp.gravity = Gravity.BOTTOM | Gravity.START;
-        lp.leftMargin = tiles.left - room;
-        lp.width = tiles.width() + 2 * room;
-        lp.bottomMargin = root.getHeight() - bottom - room;
-        block.setLayoutParams(lp);
     }
 
     // ---- focus -----------------------------------------------------------------------------------
 
     boolean isShown() {
         return shown;
+    }
+
+    View homeBlock() {
+        return block;
+    }
+
+    void setStripPageVisible(boolean visible) {
+        stripPageVisible = visible;
+        syncMarquee();
+    }
+
+    boolean titleMarqueeRunning() {
+        return strip.titleMarqueeRunning();
+    }
+
+    private void syncMarquee() {
+        strip.setMarqueeEnabled(shown && started && stripPageVisible);
+    }
+
+    void stripPrevious() {
+        command(MediaTransport.Button.PREV);
+    }
+
+    void stripNext() {
+        command(MediaTransport.Button.NEXT);
+    }
+
+    void stripTogglePlay() {
+        command(MediaTransport.Button.PLAY_PAUSE);
+    }
+
+    /**
+     * Alfie home compact card: transport when the session advertises the action,
+     * else media-key DOWN+UP. Default Home still uses {@link #togglePlay()}.
+     */
+    private void command(MediaTransport.Button button) {
+        MediaTransport.fire(button, MediaTransport.from(controller), audioKeys());
+        schedulePlaybackPoll();
+    }
+
+    static void schedulePlaybackPoll(Handler handler, Runnable poll) {
+        if (handler == null || poll == null) return;
+        handler.removeCallbacks(poll);
+        handler.postDelayed(poll, PLAYBACK_POLL_MS_1);
+        handler.postDelayed(poll, PLAYBACK_POLL_MS_2);
+    }
+
+    private void schedulePlaybackPoll() {
+        schedulePlaybackPoll(handler, pollPlayback);
+    }
+
+    private void pollPlaybackState() {
+        if (!started) return;
+        postUi(() -> {
+            if (!started) return;
+            try {
+                if (controller != null) {
+                    PlaybackState s = controller.getPlaybackState();
+                    int st = s == null ? 0 : s.getState();
+                    Log.i("GlassNP", "poll state=" + MediaTransport.stateLabel(st)
+                            + " icon=" + (MediaTransport.isPlaying(st) ? "pause" : "play"));
+                }
+            } catch (RuntimeException ignored) {
+            }
+            choose(activeSessions());
+        });
+    }
+
+    private MediaTransport.MediaKeys audioKeys() {
+        final AudioManager am = activity.getSystemService(AudioManager.class);
+        return event -> {
+            if (am == null || event == null) return;
+            try {
+                am.dispatchMediaKeyEvent(event);
+            } catch (RuntimeException ignored) {
+            }
+        };
+    }
+
+    /** Inner seek: ±5 s, clamped to 0..duration, through the session's transport. */
+    void stripSeek(int dir) {
+        if (controller == null) return;
+        long target = StripModel.seekTo(position(), duration(), dir);
+        seekTarget = target;
+        seekAt = SystemClock.elapsedRealtime();
+        controller.getTransportControls().seekTo(target);
+        updateProgress();
+    }
+
+    /** Alfie home seeker: ±10 s via {@code seekTo} when the session allows it. */
+    void stripSeekAlfie(int dir) {
+        int code = dir > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
+        onAlfieRibbonKey(code, KeyEvent.ACTION_DOWN, true);
+    }
+
+    boolean onAlfieRibbonKey(int code, int action, boolean focused) {
+        PlaybackState s = controller == null ? null : controller.getPlaybackState();
+        long actions = s == null ? 0 : s.getActions();
+        long from = position();
+        long dur = duration();
+        return AlfieSeek.onKey(code, action, focused, from, dur, actions, pos -> {
+            postUi(() -> {
+                String path = MediaTransport.fire(MediaTransport.Button.SEEK,
+                        MediaTransport.from(controller), audioKeys(), pos);
+                Log.i("GlassNP", "seek " + from + " -> " + pos + " dur=" + dur
+                        + " actions=" + actions + " path=" + path);
+                seekTarget = pos;
+                seekAt = SystemClock.elapsedRealtime();
+                updateProgress();
+            });
+        });
+    }
+
+    void stripFocusControl(int control) {
+        View v = stripControl(control);
+        if (v != null && v.getVisibility() == View.VISIBLE && v.requestFocus()) return;
+        for (int i = 0; i <= StripModel.CTRL_SEEK; i++) {
+            View alt = stripControl(i);
+            if (alt != null && alt.getVisibility() == View.VISIBLE && alt.requestFocus()) return;
+        }
+    }
+
+    void stripClearControlFocus() {
+        stripControlRing(-1);
+    }
+
+    void stripSetScrub(boolean on) {
+        ribbon.setScrub(on);
+        if (!on) homeSeek.reset();
+    }
+
+    void stripControlRing(int control) {
+        boolean scrubSeek = control == StripModel.CTRL_SEEK && ribbon.isScrub();
+        for (int i = 0; i <= StripModel.CTRL_SEEK; i++) {
+            View v = stripControl(i);
+            if (v == null) continue;
+            if (i == control) {
+                android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+                g.setCornerRadius(10f * density);
+                g.setColor(scrubSeek && i == StripModel.CTRL_SEEK ? 0x330A84FF : 0);
+                g.setStroke(Math.max(2, Math.round((scrubSeek ? 3f : 2.5f) * density)),
+                        scrubSeek ? SCRUB_RING : 0xE6FFFFFF);
+                v.setForeground(g);
+            } else {
+                v.setForeground(null);
+            }
+        }
+    }
+
+    private View stripControl(int control) {
+        if (control == StripModel.CTRL_PREV) return previous;
+        if (control == StripModel.CTRL_PLAY) return play;
+        if (control == StripModel.CTRL_NEXT) return next;
+        if (control == StripModel.CTRL_SEEK) return ribbon;
+        return null;
     }
 
     /** Up from the dock: the ribbon when it can seek, else the controls. */
@@ -691,8 +992,20 @@ final class NowPlaying {
         play.setOnClickListener(v -> togglePlay());
         listen.setOnClickListener(v -> openListening());
         open.setOnClickListener(v -> openApp());
+        previous.setNextFocusRightId(R.id.npPlay);
+        play.setNextFocusLeftId(R.id.npPrevious);
+        play.setNextFocusRightId(R.id.npNext);
+        next.setNextFocusLeftId(R.id.npPlay);
+        next.setNextFocusRightId(R.id.npRibbon);
+        ribbon.setNextFocusLeftId(R.id.npNext);
         ribbon.setOnKeyListener((v, keyCode, event) -> ribbonKey(keyCode, event, false));
-        ribbon.setOnClickListener(v -> togglePlay());
+        ribbon.setOnFocusChangeListener((v, focused) -> {
+            if (!focused) {
+                homeSeek.reset();
+                ribbon.setScrub(false);
+            }
+        });
+        ribbon.setOnClickListener(v -> ribbonOk(false));
     }
 
     private void wireListening() {
@@ -709,8 +1022,21 @@ final class NowPlaying {
         });
         listenPlay.setOnClickListener(v -> togglePlay());
         listenOpen.setOnClickListener(v -> openApp());
+        listenPrevious.setNextFocusRightId(R.id.lvPlay);
+        listenPlay.setNextFocusLeftId(R.id.lvPrevious);
+        listenPlay.setNextFocusRightId(R.id.lvNext);
+        listenNext.setNextFocusLeftId(R.id.lvPlay);
+        listenNext.setNextFocusRightId(R.id.lvRibbon);
+        listenRibbon.setNextFocusLeftId(R.id.lvNext);
+        listenRibbon.setNextFocusUpId(R.id.lvPlay);
         listenRibbon.setOnKeyListener((v, keyCode, event) -> ribbonKey(keyCode, event, true));
-        listenRibbon.setOnClickListener(v -> togglePlay());
+        listenRibbon.setOnFocusChangeListener((v, focused) -> {
+            if (!focused) {
+                listenSeek.reset();
+                listenRibbon.setScrub(false);
+            }
+        });
+        listenRibbon.setOnClickListener(v -> ribbonOk(true));
     }
 
     /** The controls: Up to the top bar (nothing in the listening view), Down to the ribbon, ends hold focus. */
@@ -743,23 +1069,59 @@ final class NowPlaying {
         }
     }
 
-    /** Glass Current focused: Left and Right seek 15 seconds, Up goes to the controls, Down to the dock. */
+    /**
+     * Seek bar D-pad: Left/Right while merely focused move focus (do not seek). OK enters scrub;
+     * in scrub, Left/Right seek 5 s and OK or Back leave scrub without leaving the host.
+     */
     private boolean ribbonKey(int keyCode, KeyEvent event, boolean inView) {
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if (down) seek(keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+        SeekBarFocus bar = inView ? listenSeek : homeSeek;
+        GlassCurrentView r = inView ? listenRibbon : ribbon;
+        int act = bar.onKey(keyCode, down);
+        switch (act) {
+            case SeekBarFocus.MOVE_LEFT:
+            case SeekBarFocus.MOVE_RIGHT:
+                return false;
+            case SeekBarFocus.SEEK_LEFT:
+                seek(-1);
                 return true;
+            case SeekBarFocus.SEEK_RIGHT:
+                seek(1);
+                return true;
+            case SeekBarFocus.ENTER_SCRUB:
+            case SeekBarFocus.EXIT_SCRUB:
+                r.setScrub(bar.scrub);
+                return true;
+            case SeekBarFocus.CONSUME:
+                return true;
+            default:
+                break;
+        }
+        switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_UP:
-                if (down) focusControl(inView);
+                if (down) {
+                    bar.reset();
+                    r.setScrub(false);
+                    focusControl(inView);
+                }
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
-                if (down && !inView) host.focusDock();
+                if (down) {
+                    bar.reset();
+                    r.setScrub(false);
+                    if (!inView) host.focusDock();
+                }
                 return true;
             default:
                 return false;
         }
+    }
+
+    private void ribbonOk(boolean inView) {
+        SeekBarFocus bar = inView ? listenSeek : homeSeek;
+        GlassCurrentView r = inView ? listenRibbon : ribbon;
+        bar.onKey(SeekBarFocus.KEY_OK, true);
+        r.setScrub(bar.scrub);
     }
 
     /** The top bar's focus motion: grow 8% and rise over a shadow, with a hint of spring. */
@@ -780,11 +1142,18 @@ final class NowPlaying {
 
     // ---- listening view --------------------------------------------------------------------------
 
-    /** Back closes the listening view; every key waits while it moves. */
+    /** Back closes the listening view; every key waits while it moves. Scrub Back stays on the bar. */
     boolean dispatchKey(KeyEvent event) {
         if (!inListening) return false;
         int code = event.getKeyCode();
         if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
+            if (listenSeek.scrub || listenRibbon.isScrub()) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    listenSeek.reset();
+                    listenRibbon.setScrub(false);
+                }
+                return true;
+            }
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled() && !transitioning) closeListening();
             return true;
         }
@@ -823,7 +1192,6 @@ final class NowPlaying {
         Rect ribbonTo = boundsInRoot(listenRibbonFrame);
         float startScale = to.width() > 0 ? from.width() / (float) to.width() : 1f;
         float dx = from.left - to.left, dy = from.top - to.top;
-        float rScaleX = ribbonTo.width() > 0 ? ribbonFrom.width() / (float) ribbonTo.width() : 1f;
         float rdx = ribbonFrom.left - ribbonTo.left, rdy = ribbonFrom.top - ribbonTo.top;
         float r0 = HOME_ART_RADIUS_DP * density, r1 = LISTEN_ART_RADIUS_DP * density;
         listenArt.setPivotX(0f);
@@ -847,7 +1215,8 @@ final class NowPlaying {
             listenArt.setTranslationY(lerp(dy, 0f, t));
             artRadius = lerp(r0, r1, t);
             listenArt.invalidateOutline();
-            listenRibbonFrame.setScaleX(lerp(rScaleX, 1f, t));
+            listenRibbonFrame.setScaleX(1f);
+            listenRibbonFrame.setScaleY(1f);
             listenRibbonFrame.setTranslationX(lerp(rdx, 0f, t));
             listenRibbonFrame.setTranslationY(lerp(rdy, 0f, t));
             // The ribbon's times would stretch with it: they fade in once it is nearly in place.
@@ -856,7 +1225,6 @@ final class NowPlaying {
             listenRemaining.setAlpha(late);
             float home = 1f - clamp01(t / 0.6f);
             homeContent.setAlpha(home);
-            block.setAlpha(home);
             listenInfo.setAlpha(late);
             listenInfo.setTranslationY((1f - late) * 16f * density);
         });
@@ -875,7 +1243,6 @@ final class NowPlaying {
                 if (opening) {
                     // Invisible, Home's views can't take focus while the listening view is up.
                     homeContent.setVisibility(View.INVISIBLE);
-                    block.setVisibility(View.INVISIBLE);
                     if (!(listenPlay.getVisibility() == View.VISIBLE && listenPlay.requestFocus())) focusControl(true);
                 } else {
                     finishClose();
@@ -896,6 +1263,10 @@ final class NowPlaying {
         block.setVisibility(shown ? View.VISIBLE : View.GONE);
         block.setAlpha(1f);
         art.setAlpha(1f);
+        flatten(ribbonFrame);
+        flatten(ribbon);
+        flatten(listenRibbonFrame);
+        flatten(listenRibbon);
         ribbonFrame.setAlpha(1f);
         ribbon.setRunning(shown && started);
         View back = returnFocus;
@@ -928,12 +1299,7 @@ final class NowPlaying {
 
     // ---- artwork and colour ----------------------------------------------------------------------
 
-    /** The session's artwork: a bitmap in the metadata, else a local (content, file or resource) artwork URI. */
-    private Bitmap artwork(MediaMetadata meta) {
-        return MediaSessions.artwork(activity, meta);
-    }
-
-    /** No artwork: the app's icon, drawn into a square, so the block and the backdrop still have a picture. */
+    /** No artwork: the app's icon, drawn into a square, so the block still has a picture. */
     private Bitmap iconArt() {
         if (controller == null) return null;
         try {
@@ -951,78 +1317,22 @@ final class NowPlaying {
         }
     }
 
-    private void setBackdrop(Bitmap blurred) {
-        Drawable next = new BitmapDrawable(activity.getResources(), blurred);
-        Drawable current = backdrop.getDrawable();
-        if (current instanceof TransitionDrawable) current = ((TransitionDrawable) current).getDrawable(1);
-        if (current == null || !animations || !shown) {
-            backdrop.setImageDrawable(next);
-            return;
-        }
-        TransitionDrawable fade = new TransitionDrawable(new Drawable[] {current, next});
-        fade.setCrossFadeEnabled(true);
-        backdrop.setImageDrawable(fade);
-        fade.startTransition(700);
-    }
-
-    /**
-     * The artwork as a soft full-screen blur: centre-cropped to 16:9, taken down to BLUR_W x BLUR_H and box-blurred
-     * three times (close to a Gaussian), then stretched over the screen by the ImageView's filtering. Colours and
-     * brightness are left as they are.
-     */
-    static Bitmap blurred(Bitmap src) {
+    /** A small copy of the cover for colour sampling; never stretched over the wallpaper. */
+    static Bitmap sample(Bitmap src) {
         if (src.getConfig() == Bitmap.Config.HARDWARE) src = src.copy(Bitmap.Config.ARGB_8888, false);
-        int sw = src.getWidth(), sh = src.getHeight();
-        int cw = sw, ch = Math.round(sw * 9f / 16f);
-        if (ch > sh) {
-            ch = sh;
-            cw = Math.round(sh * 16f / 9f);
-        }
-        Bitmap crop = Bitmap.createBitmap(src, (sw - cw) / 2, (sh - ch) / 2, Math.max(1, cw), Math.max(1, ch));
-        // Two steps down, so the small picture averages the artwork instead of sampling a few of its pixels.
-        Bitmap mid = Bitmap.createScaledBitmap(crop, BLUR_W * 2, BLUR_H * 2, true);
-        Bitmap small = Bitmap.createScaledBitmap(mid, BLUR_W, BLUR_H, true);
-        int[] px = new int[BLUR_W * BLUR_H];
-        small.getPixels(px, 0, BLUR_W, 0, 0, BLUR_W, BLUR_H);
-        int[] tmp = new int[px.length];
-        for (int pass = 0; pass < 3; pass++) {
-            boxBlur(px, tmp, BLUR_W, BLUR_H, 6, true);
-            boxBlur(tmp, px, BLUR_W, BLUR_H, 6, false);
-        }
-        return Bitmap.createBitmap(px, BLUR_W, BLUR_H, Bitmap.Config.ARGB_8888);
+        int w = Math.max(1, src.getWidth()), h = Math.max(1, src.getHeight());
+        return Bitmap.createScaledBitmap(src, Math.min(48, w), Math.min(27, h), true);
     }
 
-    /** One box-blur pass of radius r along rows (horizontal) or columns, edges clamped, from in to out. */
-    private static void boxBlur(int[] in, int[] out, int w, int h, int r, boolean horizontal) {
-        int lines = horizontal ? h : w, len = horizontal ? w : h;
-        int win = 2 * r + 1;
-        for (int line = 0; line < lines; line++) {
-            int sr = 0, sg = 0, sb = 0;
-            for (int i = -r; i <= r; i++) {
-                int c = in[index(line, Math.max(0, Math.min(len - 1, i)), w, horizontal)];
-                sr += (c >> 16) & 0xFF;
-                sg += (c >> 8) & 0xFF;
-                sb += c & 0xFF;
-            }
-            for (int i = 0; i < len; i++) {
-                out[index(line, i, w, horizontal)] = 0xFF000000 | (sr / win) << 16 | (sg / win) << 8 | (sb / win);
-                int add = in[index(line, Math.min(len - 1, i + r + 1), w, horizontal)];
-                int drop = in[index(line, Math.max(0, i - r), w, horizontal)];
-                sr += ((add >> 16) & 0xFF) - ((drop >> 16) & 0xFF);
-                sg += ((add >> 8) & 0xFF) - ((drop >> 8) & 0xFF);
-                sb += (add & 0xFF) - (drop & 0xFF);
-            }
-        }
-    }
-
-    private static int index(int line, int i, int w, boolean horizontal) {
-        return horizontal ? line * w + i : i * w + line;
+    /** Light wash of the track colour over the wallpaper (~16 %). */
+    static Drawable washFor(int rgb) {
+        int a = Math.round(WallpaperHome.WASH_ALPHA * 255f);
+        return new ColorDrawable((a << 24) | (rgb & 0xFFFFFF));
     }
 
     /**
-     * From the blurred picture: {its average colour, its most vivid colour, its average brightness 0 to 255}. The
-     * average tints the dock band, the vivid colour lights the ribbon, and the brightness sets how much scrim the
-     * text needs.
+     * From the cover: {its average colour, its most vivid colour, its average brightness 0 to 255}. The
+     * average tints the dock band and the wash; the vivid colour lights the ribbon.
      */
     private static int[] colours(Bitmap b) {
         int w = b.getWidth(), h = b.getHeight();
@@ -1049,18 +1359,6 @@ final class NowPlaying {
         int lum = (int) ((r / n) * 0.299 + (g / n) * 0.587 + (bl / n) * 0.114);
         if (best < 0.12f) vivid = 0xFFFFFFFF;   // a grey cover: white light
         return new int[] {avg, vivid, lum};
-    }
-
-    /**
-     * Just enough shade for white text: a light cover gets more, a dark one hardly any, so the artwork keeps its
-     * colour and brightness. A little more at the bottom settles the dock into it.
-     */
-    private static Drawable scrimFor(int luminance) {
-        float s = Math.max(0.06f, Math.min(0.30f, 0.06f + (luminance - 80) / 175f * 0.24f));
-        int top = Math.round(s * 0.85f * 255), middle = Math.round(s * 0.55f * 255),
-                bottom = Math.round(Math.min(0.42f, s + 0.12f) * 255);
-        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {top << 24, middle << 24, bottom << 24});
     }
 
     private static int blend(int a, int b, float t) {

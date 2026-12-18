@@ -27,7 +27,7 @@ final class WallpaperRotation {
             String name = entry.getName().toLowerCase(Locale.ROOT);
             if (entry.isFile() && entry.length() > 0 && entry.length() <= 10 * 1024 * 1024
                     && (name.endsWith(".jpg") || name.endsWith(".jpeg")
-                    || name.endsWith(".png") || name.endsWith(".webp"))) {
+                    || name.endsWith(".png") || name.endsWith(".webp") || name.endsWith(".gif"))) {
                 result.add(entry);
                 if (result.size() == 100) break;
             }
@@ -38,6 +38,20 @@ final class WallpaperRotation {
     static File find(List<File> images, String name) {
         for (File image : images) if (image.getName().equals(name)) return image;
         return null;
+    }
+
+    /**
+     * The picture Home is showing: the rotation's saved name if it is still in the collection,
+     * otherwise the first of the collection, otherwise the theme's single file.
+     */
+    static File current(List<File> collection, File single, String savedName) {
+        File found = find(collection, savedName);
+        if (found != null) return found;
+        if (single != null && (savedName == null || savedName.isEmpty()
+                || savedName.equals(single.getName()))) {
+            return single;
+        }
+        return collection == null || collection.isEmpty() ? single : collection.get(0);
     }
 
     /** The on-TV choice (Launcher settings, Wallpaper) that turns the wallpaper off. */

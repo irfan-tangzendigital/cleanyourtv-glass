@@ -1,0 +1,13 @@
+Alfie brand glyphs (launcher/app/src/main/res/drawable/ic_si_*.xml) are path
+data from Simple Icons, https://simpleicons.org, licensed CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/). They are filled white
+for this TV profile and are not official brand assets.
+
+Simple Icons does not currently ship Disney+, Amazon Prime Video, Viu or
+meWATCH, so those four use homemade flat white vectors in ic_alfie_*.xml
+(Disney+ script with arc, stacked prime/video with smile, geometric viu,
+play-window). HBO Max stacks Simple Icons HBO (CC0) over homemade "max"
+lettering (ic_alfie_hbomax), never the plated Max mark. Philips Hue, LinkedIn and Roblox use Simple Icons CC0 marks (ic_si_philipshue,
+ic_si_linkedin, ic_si_roblox). Lights-control apps with no brand mark use a
+homemade bulb (ic_alfie_bulb). Remaining apps use a Material-style category
+symbol or a first-letter mark; the document glyph is gone.

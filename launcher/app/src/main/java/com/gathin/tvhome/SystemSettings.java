@@ -14,14 +14,72 @@ final class SystemSettings {
     private SystemSettings() {}
 
     static Intent intent(Context context, String action) {
-        PackageManager pm = context.getPackageManager();
         Intent standard = new Intent(action);
-        ResolveInfo resolved = pm.resolveActivity(standard, PackageManager.MATCH_DEFAULT_ONLY);
-        // Fire OS resolves the standard actions to a CTS compliance stub that opens nothing;
-        // treat it as missing so the vendor fallback runs.
-        if (resolved != null && !resolved.activityInfo.name.contains("CTSDummy")) return standard;
+        if (usable(context, standard)) return standard;
         Intent vendor = vendorIntent(context);
         return vendor != null ? vendor : standard;
+    }
+
+    /**
+     * Display &amp; Sound circle. ACTION_SOUND_SETTINGS on a phone-settings stub shows
+     * "not available on this system", so that handler is skipped and the TV's
+     * main Settings page is opened instead. The Audio tile never uses this:
+     * PRISM+ Sound is Surround Sound, not the output list.
+     */
+    static Intent soundIntent(Context context) {
+        return pickSound(usable(context, new Intent(Settings.ACTION_SOUND_SETTINGS)), context);
+    }
+
+    /** Test seam: sound settings when {@code soundUsable}, else ACTION_SETTINGS (or vendor). */
+    static Intent pickSound(boolean soundUsable, Context context) {
+        if (soundUsable) return new Intent(Settings.ACTION_SOUND_SETTINGS);
+        if (context == null) return new Intent(Settings.ACTION_SETTINGS);
+        return intent(context, Settings.ACTION_SETTINGS);
+    }
+
+    /**
+     * Output-list fallback: Bluetooth / Remotes &amp; Accessories when that page is
+     * real, else the TV's main Settings. Never ACTION_SOUND_SETTINGS.
+     */
+    static Intent outputFallback(Context context) {
+        return pickOutputFallback(
+                usable(context, new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)), context);
+    }
+
+    /** Test seam: Bluetooth settings when {@code bluetoothUsable}, else ACTION_SETTINGS. */
+    static Intent pickOutputFallback(boolean bluetoothUsable, Context context) {
+        if (bluetoothUsable) return new Intent(Settings.ACTION_BLUETOOTH_SETTINGS);
+        if (context == null) return new Intent(Settings.ACTION_SETTINGS);
+        return intent(context, Settings.ACTION_SETTINGS);
+    }
+
+    static boolean usable(Context context, Intent target) {
+        if (context == null || target == null) return false;
+        ResolveInfo resolved = context.getPackageManager()
+                .resolveActivity(target, PackageManager.MATCH_DEFAULT_ONLY);
+        return usableHandler(resolved);
+    }
+
+    static boolean usableHandler(ResolveInfo resolved) {
+        if (resolved == null || resolved.activityInfo == null) return false;
+        return usableHandler(resolved.activityInfo.packageName, resolved.activityInfo.name);
+    }
+
+    /**
+     * Fire OS CTS stubs, phone Sound / Bluetooth pages, and Surround Sound are not
+     * usable. Those activities show "not available on this system" or the wrong page.
+     */
+    static boolean usableHandler(String pkg, String className) {
+        if (className == null || className.isEmpty()) return false;
+        if (className.contains("CTSDummy") || className.contains("DummyActivity")) return false;
+        String lower = className.toLowerCase();
+        if (lower.contains("surround") || lower.contains("advancedsound")) return false;
+        if ("com.android.settings".equals(pkg)
+                && (className.contains("SoundSettings") || className.contains("$Sound")
+                || className.contains("BluetoothSettings"))) {
+            return false;
+        }
+        return true;
     }
 
     /** The first vendor settings entry from settings_fallback_components that is installed, or null

@@ -1,13 +1,20 @@
 {
-  "dock_apps": ["com.google.android.youtube.tv", "com.stremio.one", "com.netflix.ninja", "com.disney.disneyplus", "com.spotify.tv.android"],
+  "dock_apps": [
+    "com.tangzen.goveetv",
+    "com.netflix.ninja",
+    "com.google.android.youtube.tv",
+    "com.disney.disneyplus",
+    "com.android.tv.settings"
+  ],
   "columns": 5,
-  "show_inputs_pill": false,
+  "show_inputs_pill": true,
   "background_color": "#000000",
   "wallpaper": true,
   "wallpaper_rotation_minutes": 30,
   "wallpaper_order": "shuffle",
-  "wallpaper_true_color": true,
+  "wallpaper_true_color": false,
   "wallpaper_dim": 30,
   "ambient_glow": false,
-  "dock_opacity": 70
+  "reduced_motion": true,
+  "rows_below_dock": 1
 }

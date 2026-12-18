@@ -103,7 +103,7 @@ final class AppLibraryDialog {
     private final int catalogWidth;
 
     private void stopHighlight() {
-        if (spring != null) spring.cancel();
+        if (spring != null) Springs.stop(spring);
         if (catalog != null) catalog.stopScroll();
         catalog = null;
         highlightShown = false;
@@ -119,10 +119,12 @@ final class AppLibraryDialog {
         highlight.setLayoutParams(lp);
         highlight.setTranslationY(rect.top - dp(6));
         float x = rect.left - dp(6) + scrollOffset;
-        if (!highlightShown || !animate || !animations) {
-            spring.cancel();
+        if (!highlightShown || !animate || !animations || reducedMotion) {
+            Springs.stop(spring);
             highlight.setTranslationX(x - scrollOffset);
-        } else spring.animateToFinalPosition(x);
+        } else {
+            Springs.toFinal(spring, x, false, () -> highlight.setTranslationX(x - scrollOffset));
+        }
         highlightShown = true;
         highlight.setAlpha(1f);
     }
@@ -337,7 +339,7 @@ final class AppLibraryDialog {
     private String hint(boolean home) {
         if (selectionMode) return activity.getString(android.R.string.ok) + ": "
                 + activity.getString(home ? R.string.library_remove_shortcut : R.string.library_add_home);
-        return activity.getString(home ? R.string.library_hint_open : R.string.library_hint_add);
+        return activity.getString(R.string.library_hint_open);
     }
 
     private void showCatalog() {
@@ -397,8 +399,13 @@ final class AppLibraryDialog {
             @Override public float getValue(View view) { return view.getTranslationX() + scrollOffset; }
             @Override public void setValue(View view, float value) { view.setTranslationX(value - scrollOffset); }
         });
-        if (reducedMotion) Motion.reduce(spring);
-        else spring.setSpring(new SpringForce().setStiffness(260f).setDampingRatio(0.58f));
+        if (reducedMotion) {
+            spring.setSpring(new SpringForce(0f).setStiffness(Motion.REDUCED_STIFFNESS)
+                    .setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
+            spring.setMinimumVisibleChange(Motion.REDUCED_MIN_CHANGE);
+        } else {
+            spring.setSpring(new SpringForce(0f).setStiffness(260f).setDampingRatio(0.58f));
+        }
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
                 scrollOffset += dx;
@@ -422,7 +429,14 @@ final class AppLibraryDialog {
     private void dismissActions() {
         PopupWindow menu = actionPopup;
         actionPopup = null;
-        if (menu != null) menu.dismiss();
+        if (menu == null) return;
+        View content = menu.getContentView();
+        if (content != null) {
+            content.animate().cancel();
+            content.setAlpha(0f);
+            content.setVisibility(View.GONE);
+        }
+        menu.dismiss();
     }
 
     private void restoreCardFocus() {
@@ -521,8 +535,14 @@ final class AppLibraryDialog {
             restoreCardFocus();
         });
         addAction(rows, R.string.library_open, () -> open(app));
+        if (AlfieHome.uninstallIntent(pkg) != null) {
+            addAction(rows, R.string.library_uninstall, () -> {
+                dismissActions();
+                AlfieHome.uninstallPkg(activity, pkg);
+            });
+        }
         boolean home = onHome.test(pkg);
-        addAction(rows, home ? R.string.library_remove_shortcut : R.string.library_add_home,
+        addAction(rows, home ? R.string.alfie_unpin : R.string.alfie_pin,
                 () -> changeHome(app, !home));
         Intent info = SystemSettings.appInfo(activity, pkg);
         if (info != null) addAction(rows, R.string.library_app_info, () -> {
@@ -554,6 +574,15 @@ final class AppLibraryDialog {
         menuPanel.setPivotY(0f);
         menuPanel.setScaleY(0.92f);
         menuPanel.setTranslationY(-dp(8));
+        menuPanel.setFocusable(true);
+        menuPanel.setOnKeyListener((v, key, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE) {
+                dismissActions();
+                return true;
+            }
+            return false;
+        });
         menu.showAtLocation(activity.getWindow().getDecorView(), Gravity.TOP | Gravity.START, x, y);
         menuPanel.animate().alpha(1f).scaleY(1f).translationY(0f).setDuration(reducedMotion ? Motion.REDUCED_MS : 220)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
@@ -647,8 +676,7 @@ final class AppLibraryDialog {
             check.setVisibility(home || recent ? View.VISIBLE : View.GONE);
             holder.itemView.setOnClickListener(v -> {
                 if (selectionMode) changeHome(app, !onHome.test(pkg));
-                else if (onHome.test(pkg)) open(app);
-                else changeHome(app, true);
+                else open(app);
             });
             holder.itemView.setOnLongClickListener(selectionMode ? null : v -> { showActions(app, v); return true; });
             holder.itemView.setOnFocusChangeListener((v, focused) -> {
@@ -661,6 +689,12 @@ final class AppLibraryDialog {
                 }
             });
             holder.itemView.setOnKeyListener((v, key, event) -> {
+                if (event.getAction() == KeyEvent.ACTION_DOWN
+                        && (key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_INFO)
+                        && !selectionMode) {
+                    showActions(app, v);
+                    return true;
+                }
                 int index = holder.getBindingAdapterPosition();
                 return event.getAction() == KeyEvent.ACTION_DOWN && (key == KeyEvent.KEYCODE_DPAD_UP
                         || key == KeyEvent.KEYCODE_DPAD_DOWN

@@ -12,6 +12,10 @@ The launcher sends it ordered broadcasts (`com.gathin.tvhome.radio.WIFI_ON`, `WI
 `BT_DISCONNECT` with an `address` extra) and reads the result code: 1 done, -1 refused. On a refusal, or when this
 app isn't installed, the launcher opens the matching settings page instead.
 
+## Permissions
+
+None beyond Bluetooth connect/disconnect of already-paired headphones and toggling Wi-Fi, used only when the Control Center asks. No internet, no screen, no background service.
+
 ## Safety
 
 - No activity, no icon, no internet permission, no service running in the background.

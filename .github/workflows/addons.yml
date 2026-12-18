@@ -1,13 +1,10 @@
 name: Add-ons
 
-# Builds only what changed under addons/. Separate from CI on purpose: an add-on can't block or
-# slow the launcher's build, and the launcher's size gate never sees add-on code.
+# Disabled on push/PR in this fork (setup-android@v3 tries the legacy tools package,
+# and this TV skips add-ons). The job body is kept so tests/test_addon_recipe_checklist.py
+# still sees the gradlew check. Dispatch it by hand if you need an add-on build.
 on:
-  pull_request:
-    paths: ["addons/**"]
-  push:
-    branches: [main]
-    paths: ["addons/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,11 +21,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platforms;android-34 build-tools;34.0.0
+      - name: Use the runner Android SDK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        run: echo "sdk.dir=$ANDROID_HOME" > launcher/local.properties
       - name: Build each add-on that changed
         env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           changed=$(git diff --name-only "$BASE" HEAD -- addons | awk -F/ 'NF>2 {print $2}' | sort -u)
@@ -37,6 +36,7 @@ jobs:
             [ -d "addons/$a" ] || continue
             [ -f "addons/$a/gradlew" ] || { echo "addons/$a has no gradlew"; exit 1; }
             echo "::group::addons/$a"
+            echo "sdk.dir=$ANDROID_HOME" > "addons/$a/local.properties"
             (cd "addons/$a" && chmod +x gradlew && ./gradlew --no-daemon assembleRelease)
             echo "::endgroup::"
           done

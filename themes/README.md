@@ -129,6 +129,12 @@ A new key needs one there in the same pull request.
 | `home_hold_panel` | bool, config.xml only | Glass edition: holding Home for half a second, from Home or any app, opens the Control Center; a short press still goes Home. Needs InputKeyService |
 | `control_center_button` | bool, config.xml only | Glass edition: a round Control Center button in Home's top bar, left of Settings, that opens the same panel |
 | `icon_only_settings` | bool, config.xml only | The Settings pill as a round gear button, with its label moved to the talkback description |
+| `weather_widget` | bool, config.xml only | Glass edition: a tiny Open-Meteo weather row on Home (current temperature, WMO condition, today's high/low). Fetches only while Home is visible, every 30 minutes; a cache under three hours old is shown offline. `false` hides it. Needs the INTERNET permission |
+| `prayer_widget` | bool, config.xml only | Glass edition: MUIS prayer times for Singapore (data.gov.sg, Singapore Open Data Licence). A compact strip on Home in the weather slot, 15 s crossfade when both are on; a 3×2 card on the clock. Fetches one month per day, caches on disk, estimates locally when a date is missing. `false` hides it. Needs the INTERNET permission |
+| `weather_latitude` | string, config.xml only | Decimal latitude for that Open-Meteo forecast (`1.29` here, Singapore). Separate from the sky's place |
+| `weather_longitude` | string, config.xml only | Decimal longitude for that Open-Meteo forecast (`103.85` here) |
+| `weather_timezone` | string, config.xml only | IANA timezone for that Open-Meteo forecast (`Asia/Singapore` here). Not read from a theme |
+| `weather_place` | string, config.xml only | Place name on the frosted weather card (`Singapore` here). Open-Meteo has no reverse-geocode; the card is hidden when there is no forecast |
 | `cinematic_home` | bool | Cinematic top shelf: the focused dock app's artwork, softened, fills the top of the screen in its colour, with a larger name, "Last opened" (apps opened from Home), dock position dots, a focus glow in the app's colour and a translucent dock band; off by default |
 | `cinematic_dots` | bool | With `cinematic_home`, the dock position dots under the app's name (`true` by default); `false` leaves them out |
 | `cinematic_white_focus` | bool | With `cinematic_home`, the focus highlight stays white on the dock instead of taking the focused app's colour (`false` by default); `app_glow` still colours every tile |
@@ -149,7 +155,7 @@ under about 300 KB: the text, the hero name and the dock band are designed for b
 decodes the picture into memory on every Home start. Pictures larger than the screen are scaled down to
 it; a picture that is still over 4K (about 8.4 million pixels) after it is sampled down to the screen is not shown at all, and the plain colour stays.
 
-For a wallpaper collection, place JPEG, PNG or WebP files in the theme’s `wallpapers/` folder beside `config.json`, then set:
+For a wallpaper collection, place JPEG, PNG, WebP or GIF files in the theme’s `wallpapers/` folder beside `config.json`, then set:
 
 ```json
 { "wallpaper": true, "wallpaper_rotation_minutes": 30, "wallpaper_dim": 40, "wallpaper_order": "sequential" }
