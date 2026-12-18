@@ -159,6 +159,120 @@ public class HudAppsAlignTest {
         destroy(a);
     }
 
+    @Test
+    public void livingSixCardsStayClippedToFourOnInflate() throws Exception {
+        MainActivity a = start(GlassProfile.LIVING);
+        View root = a.findViewById(R.id.root);
+        fill(root, a, tvPins(), tvWatchNext());
+        layout(root);
+        assertLivingFourVisible(root, "inflate");
+        capture(root, "living-apps-six-clipped.png");
+        destroy(a);
+    }
+
+    @Test
+    public void livingRefreshHudMediaKeepsFourVisible() throws Exception {
+        MainActivity a = start(GlassProfile.LIVING);
+        View root = a.findViewById(R.id.root);
+        AlfieHome.bindDock((ViewGroup) root.findViewById(R.id.alfieDock), a, tvPins());
+        AlfieHome.bindContinue((ViewGroup) root.findViewById(R.id.alfieContinue), a,
+                new ArrayList<WatchNext.Item>());
+        layout(root);
+        // Empty -> 6 items (Watch Next arriving after resume), then pin + align.
+        AlfieHome.bindContinue((ViewGroup) root.findViewById(R.id.alfieContinue), a, tvWatchNext());
+        FanHome.compactContinue((ViewGroup) root.findViewById(R.id.alfieContinue),
+                a.getResources().getDisplayMetrics().density);
+        FanHome.clipLivingRows(root, a.getResources().getDisplayMetrics().density);
+        layout(root);
+        assertLivingFourVisible(root, "empty-to-six");
+        // Populated -> repopulated with 6 items again.
+        AlfieHome.bindContinue((ViewGroup) root.findViewById(R.id.alfieContinue), a, tvWatchNext());
+        FanHome.refreshHudMedia(a, root);
+        AlfieHome.bindContinue((ViewGroup) root.findViewById(R.id.alfieContinue), a, tvWatchNext());
+        FanHome.compactContinue((ViewGroup) root.findViewById(R.id.alfieContinue),
+                a.getResources().getDisplayMetrics().density);
+        FanHome.clipLivingRows(root, a.getResources().getDisplayMetrics().density);
+        layout(root);
+        assertLivingFourVisible(root, "six-to-six");
+        stamp(root, R.id.clock, "01:08");
+        stamp(root, R.id.date, "Thu, 10 Dec 2026");
+        View np = root.findViewById(R.id.npBlockAlfie);
+        AlfieHome.bindNowPlaying(np, "Play Date", "Melanie Martinez", null, 138_000, 239_000);
+        FanHome.tintSeeker(np);
+        capture(root, "living-apps-repopulate.png");
+        destroy(a);
+    }
+
+    @Test
+    public void livingWideAlignCannotUnlockFourCap() throws Exception {
+        MainActivity a = start(GlassProfile.LIVING);
+        View root = a.findViewById(R.id.root);
+        fill(root, a, tvPins(), tvWatchNext());
+        layout(root);
+        View hsv = root.findViewById(R.id.alfieDockScroll);
+        FanHome.wrapHudAppsClip(hsv, 2000);
+        FanHome.alignHudAppsToContinue(root);
+        layout(root);
+        int cap = FanHome.livingViewportPx(root);
+        View host = FanHome.clipHost(hsv);
+        assertTrue("living Apps host after fake-wide wrap hostW=" + host.getWidth() + " cap=" + cap,
+                host.getWidth() <= cap + 2);
+        assertLivingFourVisible(root, "wide-unlock");
+        destroy(a);
+    }
+
+    @Test
+    public void livingLastFullyVisibleIsFourthOfSix() {
+        MainActivity a = start(GlassProfile.LIVING);
+        View root = a.findViewById(R.id.root);
+        fill(root, a, tvPins(), tvWatchNext());
+        layout(root);
+        ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
+        assertEquals(6, track.getChildCount());
+        assertEquals(3, track.indexOfChild(FanHome.lastFullyVisibleCw(root, track)));
+        destroy(a);
+    }
+
+    @Test
+    public void fanUnmeasuredContinueDoesNotTreatEveryCardVisible() {
+        assertUnmeasuredContinueDoesNotExpand(GlassProfile.FAN);
+    }
+
+    @Test
+    public void alfieUnmeasuredContinueDoesNotTreatEveryCardVisible() {
+        assertUnmeasuredContinueDoesNotExpand(GlassProfile.ALFIE);
+    }
+
+    /**
+     * HSV width 0 used to fall back to the 1920px screen, so every CW card
+     * counted as visible and Apps expanded to the full track.
+     */
+    private void assertUnmeasuredContinueDoesNotExpand(String profile) {
+        MainActivity a = start(profile);
+        View root = a.findViewById(R.id.root);
+        fill(root, a, tvPins(), tvWatchNext());
+        layout(root);
+        View appsHost = FanHome.clipHost(root.findViewById(R.id.alfieDockScroll));
+        int before = Math.max(appsHost.getWidth(), appsHost.getMeasuredWidth());
+        View hsv = root.findViewById(R.id.alfieContinueScroll);
+        View cwHost = FanHome.clipHost(hsv);
+        int zero = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.EXACTLY);
+        hsv.measure(zero, zero);
+        hsv.layout(0, 0, 0, 0);
+        if (cwHost != hsv) {
+            cwHost.measure(zero, zero);
+            cwHost.layout(0, 0, 0, 0);
+        }
+        ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
+        assertEquals(profile + " unmeasured lastCw", null,
+                FanHome.lastFullyVisibleCw(root, track));
+        FanHome.alignHudAppsToContinue(root);
+        int after = Math.max(appsHost.getWidth(), appsHost.getMeasuredWidth());
+        assertTrue(profile + " Apps grew from " + before + " to " + after,
+                after <= before + 2);
+        destroy(a);
+    }
+
     private ActivityController<MainActivity> controller;
 
     private MainActivity start(String profile) {
@@ -253,6 +367,42 @@ public class HudAppsAlignTest {
         assertAligned(root, who);
         assertTrue(who + " partial tile at rest log=" + FanHome.lastAlignLog,
                 !FanHome.hudAppsPartialAtRest(root));
+    }
+
+    private static void assertLivingFourVisible(View root, String who) {
+        ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
+        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        assertTrue(who + " CW items " + track.getChildCount(), track.getChildCount() > 4);
+        assertTrue(who + " Apps items " + dock.getChildCount(), dock.getChildCount() > 4);
+        View cwHsv = root.findViewById(R.id.alfieContinueScroll);
+        View cwHost = FanHome.clipHost(cwHsv);
+        View appsHsv = root.findViewById(R.id.alfieDockScroll);
+        View appsHost = FanHome.clipHost(appsHsv);
+        int cap = FanHome.livingViewportPx(root);
+        assertTrue(who + " CW hostW=" + cwHost.getWidth() + " cap=" + cap,
+                cwHost.getWidth() <= cap + 2);
+        assertTrue(who + " Apps hostW=" + appsHost.getWidth() + " cap=" + cap,
+                appsHost.getWidth() <= cap + 2);
+        int cwVis = FanHome.fullyVisibleCount(root, track, cwHost);
+        int appsVis = FanHome.fullyVisibleCount(root, dock, appsHost);
+        assertTrue(who + " CW visible=" + cwVis + " log=" + FanHome.lastAlignLog,
+                cwVis <= FanHome.LIVING_VISIBLE_APPS && cwVis >= 1);
+        assertTrue(who + " Apps visible=" + appsVis + " log=" + FanHome.lastAlignLog,
+                appsVis <= FanHome.LIVING_VISIBLE_APPS && appsVis >= 1);
+        assertEquals(who + " Apps clip tag", FanHome.HUD_APPS_CLIP_TAG, appsHost.getTag());
+        assertTrue(who + " CW clip host clips",
+                cwHost instanceof ViewGroup && ((ViewGroup) cwHost).getClipChildren());
+        assertTrue(who + " Apps clip host clips",
+                appsHost instanceof ViewGroup && ((ViewGroup) appsHost).getClipChildren());
+        assertTrue(who + " partial Apps at rest log=" + FanHome.lastAlignLog,
+                !FanHome.hudAppsPartialAtRest(root));
+        View lastCw = FanHome.lastFullyVisibleCw(root, track);
+        int hostRight = FanHome.offsetX(root, appsHost, false) + appsHost.getWidth();
+        int cwRight = FanHome.offsetX(root, lastCw, false) + lastCw.getWidth();
+        int slop = Math.max(2, Math.round(FanHome.APPS_ALIGN_DP
+                * root.getResources().getDisplayMetrics().density));
+        assertTrue(who + " Apps vs 4th CW offset=" + (hostRight - cwRight),
+                Math.abs(hostRight - cwRight) <= slop);
     }
 
     private static void assertAligned(View root, String who) {
