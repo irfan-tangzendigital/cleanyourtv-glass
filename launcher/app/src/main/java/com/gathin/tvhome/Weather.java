@@ -1,5 +1,9 @@
 package com.gathin.tvhome;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -10,12 +14,16 @@ import java.util.Locale;
  */
 final class Weather {
 
+    static final String TAG = "GlassWeather";
     static final long REFRESH_MS = 30 * 60_000L;
     static final long CACHE_MS = 3 * 60 * 60_000L;
+    /** Backoff after a failed fetch, then {@link #REFRESH_MS}. */
+    static final long[] RETRY_MS = {2_000L, 8_000L, 30_000L};
     static final String PREFS = "weather";
     static final String KEY_JSON = "json";
     static final String KEY_AQ = "aq";
     static final String KEY_AT = "at";
+    static final String KEY_PLACE = "place";
     static final String DEFAULT_TIMEZONE = "Asia/Singapore";
     static final int HOURS = 5;
 
@@ -154,6 +162,65 @@ final class Weather {
 
     static boolean fresh(Snapshot snap, long now) {
         return snap != null && now - snap.fetchedAt >= 0 && now - snap.fetchedAt <= CACHE_MS;
+    }
+
+    /**
+     * Last successful Open-Meteo parse, even if older than {@link #CACHE_MS}.
+     * Cold boot and a failed fetch show this instead of a blank pill.
+     */
+    static Snapshot lastKnown(Context ctx) {
+        if (ctx == null) return null;
+        try {
+            SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            Snapshot snap = parse(p.getString(KEY_JSON, null), p.getLong(KEY_AT, 0));
+            if (snap == null) return null;
+            return snap.withAqi(parseAqi(p.getString(KEY_AQ, null)));
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    static String lastPlace(Context ctx, String fallback) {
+        if (ctx == null) return fallback == null ? "" : fallback;
+        try {
+            String place = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_PLACE, null);
+            if (place != null && !place.isEmpty()) return place;
+        } catch (RuntimeException ignored) {
+        }
+        return fallback == null ? "" : fallback;
+    }
+
+    static void save(Context ctx, String json, String aq, long at, String place) {
+        if (ctx == null || json == null) return;
+        try {
+            SharedPreferences.Editor edit = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_JSON, json)
+                    .putLong(KEY_AT, at);
+            if (aq != null) edit.putString(KEY_AQ, aq);
+            if (place != null) edit.putString(KEY_PLACE, place);
+            edit.apply();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    static boolean stale(Snapshot snap, long now) {
+        return snap == null || !fresh(snap, now);
+    }
+
+    static long retryDelayMs(int failCount) {
+        if (failCount <= 0) return REFRESH_MS;
+        int i = Math.min(failCount - 1, RETRY_MS.length - 1);
+        return RETRY_MS[i];
+    }
+
+    static void logFail(String why, Exception e) {
+        try {
+            if (e == null) Log.w(TAG, why);
+            else Log.w(TAG, why, e);
+        } catch (RuntimeException ignored) {
+        }
     }
 
     /** WMO weather_code → short English label. */

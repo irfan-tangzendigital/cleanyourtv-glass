@@ -107,14 +107,10 @@ final class FanHome {
             LIVING_VISIBLE_APPS * LIVING_CONTINUE_CARD_W_DP
                     + (LIVING_VISIBLE_APPS - 1) * LIVING_DOCK_GAP_DP;
     /**
-     * 4 app tiles + Apps (5 × 96dp + 4 × 10dp = 520dp), starting at
-     * {@link #CONTENT_START_DP} = 90, so the last visible cell ends at 610dp of 960dp —
-     * left of the cats. Extra pins scroll inside this clip.
+     * 4 app tiles (4 × 96dp + 3 × 10dp = 414dp), matching the Continue Watching
+     * clip so the 4th tile's right edge sits on the 4th card. Extra pins scroll.
      */
-    static final int LIVING_DOCK_VIEWPORT_DP =
-            LIVING_VISIBLE_APPS * LIVING_DOCK_TILE_W_DP
-                    + (LIVING_VISIBLE_APPS - 1) * LIVING_DOCK_GAP_DP
-                    + LIVING_DOCK_GAP_DP + LIVING_DOCK_TILE_W_DP;
+    static final int LIVING_DOCK_VIEWPORT_DP = LIVING_CONTINUE_VIEWPORT_DP;
     /** Same as {@link #LIVING_DOCK_VIEWPORT_DP}; the cat-safe clip width. */
     static final int LIVING_ROWS_MAX_W_DP = LIVING_DOCK_VIEWPORT_DP;
     /** Wrapper around the living dock HSV so tiles cannot paint over the cats. */
@@ -959,13 +955,12 @@ final class FanHome {
         }
     }
 
-    /** Living: clip dock and Continue Watching to the cat-safe viewport; extras scroll. */
+    /** Living: clip Continue Watching to four cards; Apps uses the HUD CW-span clip. */
     static void clipLivingRows(View root, float dp) {
         if (root == null || !GlassProfile.isLiving(root.getContext())) return;
-        int dockMax = Math.round(LIVING_DOCK_VIEWPORT_DP * dp);
         int cwMax = Math.round(LIVING_CONTINUE_VIEWPORT_DP * dp);
         clipLivingRow(root.findViewById(R.id.alfieContinue), cwMax);
-        wrapLivingClip(root.findViewById(R.id.alfieDockScroll), dockMax);
+        wrapHudAppsClip(root.findViewById(R.id.alfieDockScroll), cwMax);
         clipGroup(root.findViewById(R.id.alfieDockScroll));
         clipGroup(root.findViewById(R.id.alfieDock));
         clipGroup(root.findViewById(R.id.alfieContinueScroll));
@@ -1012,7 +1007,7 @@ final class FanHome {
 
     /**
      * homeContent has clipChildren=false (fan glow). Living docks therefore need their
-     * own 520dp host that clips, or every extra pin paints over the cats.
+     * own host that clips, or every extra pin paints over the cats.
      */
     static void wrapLivingClip(View hsv, int max) {
         wrapClip(hsv, max, LIVING_CLIP_TAG);
@@ -1140,10 +1135,22 @@ final class FanHome {
         scheduleHudAppsAlign(AlfieHome.findRoot(row));
     }
 
+    /** Re-query Watch Next and re-align Apps after Home comes back. */
+    static void refreshHudMedia(Activity activity, View root) {
+        if (activity == null || root == null || !GlassProfile.hudHome(activity)) return;
+        View continueRow = root.findViewById(R.id.alfieContinue);
+        if (continueRow instanceof ViewGroup) {
+            AlfieHome.bindContinue((ViewGroup) continueRow, activity);
+            compactContinue((ViewGroup) continueRow,
+                    activity.getResources().getDisplayMetrics().density);
+        }
+        scheduleHudAppsAlign(root);
+    }
+
     /**
-     * Fan and Alfie clip the Apps HSV to the measured Continue Watching visible
+     * HUD profiles clip the Apps HSV to the measured Continue Watching visible
      * span and size tiles so a whole number fits. Re-runs whenever CW or the
-     * dock changes. Living uses {@link #clipLivingRows} and is never aligned here.
+     * dock changes.
      */
     static void noteHudAppsDirty(View dock) {
         if (dock == null) return;
@@ -1156,8 +1163,7 @@ final class FanHome {
     static void scheduleHudAppsAlign(View root) {
         if (root == null) return;
         Context ctx = root.getContext();
-        if (ctx == null || GlassProfile.isLiving(ctx)) return;
-        if (!GlassProfile.isAlfie(ctx) && !GlassProfile.isFan(ctx)) return;
+        if (ctx == null || !GlassProfile.hudHome(ctx)) return;
         View track = root.findViewById(R.id.alfieContinueTrack);
         View dock = root.findViewById(R.id.alfieDock);
         if (track == null || dock == null) return;
@@ -1192,8 +1198,7 @@ final class FanHome {
     static void alignHudAppsToContinue(View root) {
         if (root == null) return;
         Context ctx = root.getContext();
-        if (ctx == null || GlassProfile.isLiving(ctx)) return;
-        if (!GlassProfile.isAlfie(ctx) && !GlassProfile.isFan(ctx)) return;
+        if (ctx == null || !GlassProfile.hudHome(ctx)) return;
         ViewGroup dock = root.findViewById(R.id.alfieDock);
         ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
         if (dock == null || track == null) return;
@@ -1317,7 +1322,8 @@ final class FanHome {
 
         float dp = dock.getResources().getDisplayMetrics().density;
         int pref = hudDockTilePrefPx(dock);
-        int minGap = Math.round(HUD_DOCK_GAP_DP * dp);
+        int minGap = Math.round((GlassProfile.isLiving(dock.getContext())
+                ? LIVING_DOCK_GAP_DP : HUD_DOCK_GAP_DP) * dp);
         int nFit = 1;
         while (nFit < n) {
             int need = (nFit + 1) * pref + nFit * minGap;
@@ -1390,10 +1396,13 @@ final class FanHome {
         host.requestLayout();
     }
 
-    /** Same formula {@code paintDock} uses for non-living tiles (the current look). */
+    /** Same formula {@code paintDock} uses (96dp living tiles, 120dp+ otherwise). */
     static int hudDockTilePrefPx(View dock) {
         if (dock == null) return 1;
         float dp = dock.getResources().getDisplayMetrics().density;
+        if (GlassProfile.isLiving(dock.getContext())) {
+            return Math.round(LIVING_DOCK_TILE_W_DP * dp);
+        }
         float screen = dock.getResources().getDisplayMetrics().widthPixels;
         int side = Math.round(AlfieHome.PAD_DP * dp);
         int gap = Math.round(10 * dp);

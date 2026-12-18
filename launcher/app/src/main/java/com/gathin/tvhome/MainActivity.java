@@ -696,6 +696,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             root.setBackgroundColor(Color.TRANSPARENT);
             FanHome.apply(this, root, nowPlaying);
+            if (widgets != null) {
+                widgets.setWeatherListener(() -> {
+                    View chip = findViewById(R.id.alfieWeather);
+                    if (chip != null) AlfieHome.bindWeather(chip, MainActivity.this);
+                });
+            }
             if (checkSelfPermission(WatchNext.PERMISSION_LISTINGS) != PackageManager.PERMISSION_GRANTED) {
                 try {
                     requestPermissions(new String[]{WatchNext.PERMISSION_LISTINGS}, 41);
@@ -1181,6 +1187,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (GlassProfile.hudHome(this)) {
             View dock = findViewById(R.id.alfieDock);
             if (dock instanceof ViewGroup) AlfieHome.bindDock((ViewGroup) dock, this, true);
+            FanHome.refreshHudMedia(this, root);
+            View chip = findViewById(R.id.alfieWeather);
+            if (chip != null) AlfieHome.bindWeather(chip, this);
         }
         if (openLiveTvAfterBoot()) return;
         updateGreeting();

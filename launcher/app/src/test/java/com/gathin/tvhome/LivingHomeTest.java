@@ -39,6 +39,8 @@ public class LivingHomeTest {
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = true;
         FanHome.launching = false;
+        WeatherWidget.io = Runnable::run;
+        WeatherWidget.urlGet = url -> null;
     }
 
     @After
@@ -48,6 +50,7 @@ public class LivingHomeTest {
         JarvisBackdrop.processCold = true;
         JarvisBackdrop.skipCodec = false;
         FanHome.launching = false;
+        WeatherWidget.resetForTests();
         FanHome.resetLaunchPulse(null);
     }
 
@@ -236,23 +239,32 @@ public class LivingHomeTest {
         layout(root, w, h);
         FanHome.clipLivingRows(root, dm.density);
         layout(root, w, h);
+        FanHome.alignHudAppsToContinue(root);
+        layout(root, w, h);
         assertTrue("living dock keeps every pin, not a hard cap of 5",
                 dock.getChildCount() == extraPins().size());
         assertEquals(AlfieHome.APPS_KEY, dock.getChildAt(dock.getChildCount() - 1).getTag());
         assertEquals(Math.round(FanHome.LIVING_DOCK_TILE_W_DP * dm.density),
                 dock.getChildAt(0).getLayoutParams().width);
-        int rowMax = Math.round(FanHome.LIVING_DOCK_VIEWPORT_DP * dm.density);
         int cwMax = Math.round(FanHome.LIVING_CONTINUE_VIEWPORT_DP * dm.density);
         View dockScroll = a.findViewById(R.id.alfieDockScroll);
         View dockHost = FanHome.livingClipHost(dockScroll);
-        assertEquals("living dock viewport is 4 apps + Apps (cat-safe)",
-                rowMax, dockHost.getLayoutParams().width);
-        assertEquals("living dock laid out at the clip width", rowMax, dockHost.getWidth());
-        assertEquals("HSV fills the clip host", rowMax, dockScroll.getWidth());
+        assertEquals("living Apps clip tag", FanHome.HUD_APPS_CLIP_TAG, dockHost.getTag());
+        int slop = Math.max(4, Math.round(2 * dm.density));
+        assertTrue("living dock viewport ~4 CW cards host=" + dockHost.getWidth()
+                        + " hsv=" + dockScroll.getWidth() + " expect~" + cwMax,
+                Math.abs(dockHost.getWidth() - cwMax) <= slop);
         assertEquals("living CW viewport is 4 cards",
                 cwMax, continueRow.getLayoutParams().width);
+        View lastCw = FanHome.lastFullyVisibleCw(root, track);
+        int hostRight = FanHome.offsetX(root, dockHost, false) + dockHost.getWidth();
+        int cwRight = FanHome.offsetX(root, lastCw, false) + lastCw.getWidth();
+        assertTrue("living Apps right vs 4th CW offset=" + (hostRight - cwRight),
+                Math.abs(hostRight - cwRight) <= Math.max(1, Math.round(FanHome.APPS_ALIGN_DP * dm.density)));
         assertTrue("clip host clips so tiles cannot drift over the cats",
                 dockHost instanceof ViewGroup && ((ViewGroup) dockHost).getClipChildren());
+        assertTrue("living Apps rest shows whole tiles only",
+                !FanHome.hudAppsPartialAtRest(root));
         java.util.List<WatchNext.Item> launches = new java.util.ArrayList<>();
         launches.add(new WatchNext.Item("LinkedIn", "", null, null, "com.linkedin.android.tv", 0, 0, true));
         launches.add(new WatchNext.Item("Roblox", "", null, null, "com.roblox.client", 0, 0, true));
@@ -275,7 +287,7 @@ public class LivingHomeTest {
         assertEquals(96, FanHome.LIVING_DOCK_TILE_W_DP);
         assertEquals(24, FanHome.LIVING_DOCK_ICON_DP);
         assertEquals(414, FanHome.LIVING_CONTINUE_VIEWPORT_DP);
-        assertEquals(520, FanHome.LIVING_DOCK_VIEWPORT_DP);
+        assertEquals(414, FanHome.LIVING_DOCK_VIEWPORT_DP);
     }
 
     @Test
@@ -303,20 +315,24 @@ public class LivingHomeTest {
         AlfieHome.bindDock(dock, a, extraPins());
         FanHome.clipLivingRows(root, dm.density);
         layout(root, dm.widthPixels, dm.heightPixels);
+        FanHome.alignHudAppsToContinue(root);
+        layout(root, dm.widthPixels, dm.heightPixels);
         android.widget.HorizontalScrollView hsv = a.findViewById(R.id.alfieDockScroll);
         View first = dock.getChildAt(0);
-        FanHome.scrollLivingIntoView(hsv, first);
+        FanHome.scrollHudTileIntoView(hsv, first);
         assertEquals("already-visible tile must not jump", 0, hsv.getScrollX());
         View later = dock.getChildAt(dock.getChildCount() - 1);
-        FanHome.scrollLivingIntoView(hsv, later);
+        FanHome.scrollHudTileIntoView(hsv, later);
         org.robolectric.Shadows.shadowOf(a.getMainLooper()).idle();
         if (hsv.getScrollX() == 0) {
             hsv.scrollTo(Math.max(0, later.getRight() - hsv.getWidth()), 0);
         }
-        assertTrue("later tile scrolled into the 4+Apps viewport", hsv.getScrollX() > 0);
+        assertTrue("later tile scrolled into the 4-tile viewport", hsv.getScrollX() > 0);
         View host = FanHome.livingClipHost(hsv);
-        assertEquals("clip stays at the cat-safe edge",
-                Math.round(FanHome.LIVING_DOCK_VIEWPORT_DP * dm.density), host.getWidth());
+        assertEquals(FanHome.HUD_APPS_CLIP_TAG, host.getTag());
+        int expect = Math.round(FanHome.LIVING_DOCK_VIEWPORT_DP * dm.density);
+        assertTrue("clip stays at the cat-safe edge w=" + host.getWidth() + " expect~" + expect,
+                Math.abs(host.getWidth() - expect) <= Math.max(4, Math.round(2 * dm.density)));
         c.destroy();
     }
 

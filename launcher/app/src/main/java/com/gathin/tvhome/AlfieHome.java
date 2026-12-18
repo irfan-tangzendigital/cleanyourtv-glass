@@ -240,7 +240,7 @@ final class AlfieHome {
     }
 
     static void bindWeather(View card, Context ctx) {
-        bindWeather(card, ctx, Widgets.cachedWeather(ctx));
+        bindWeather(card, ctx, Weather.lastKnown(ctx));
     }
 
     static void bindWeather(View card, Context ctx, Weather.Snapshot snap) {
@@ -251,9 +251,9 @@ final class AlfieHome {
             card.setVisibility(View.VISIBLE);
             String place;
             try {
-                place = ctx.getString(R.string.weather_place);
+                place = Weather.lastPlace(ctx, ctx.getString(R.string.weather_place));
             } catch (RuntimeException e) {
-                place = "";
+                place = Weather.lastPlace(ctx, "");
             }
             ImageView glyph = card.findViewById(R.id.wxGlyph);
             TextView temp = card.findViewById(R.id.wxTemp);
@@ -1165,11 +1165,7 @@ final class AlfieHome {
                 if (has) {
                     View scroll = parentScroll(row);
                     if (scroll instanceof HorizontalScrollView) {
-                        if (GlassProfile.isLiving(v.getContext())) {
-                            FanHome.scrollLivingIntoView((HorizontalScrollView) scroll, v);
-                        } else {
-                            FanHome.scrollHudTileIntoView((HorizontalScrollView) scroll, v);
-                        }
+                        FanHome.scrollHudTileIntoView((HorizontalScrollView) scroll, v);
                     }
                 }
             });

@@ -142,5 +142,17 @@ public class WeatherTest {
         assertTrue(Weather.fresh(s, 1_000L + Weather.CACHE_MS));
         assertFalse(Weather.fresh(s, 1_000L + Weather.CACHE_MS + 1));
         assertFalse(Weather.fresh(null, 1_000L));
+        assertTrue(Weather.stale(s, 1_000L + Weather.CACHE_MS + 1));
+        assertFalse(Weather.stale(s, 1_000L));
+        assertTrue(Weather.stale(null, 1_000L));
+    }
+
+    @Test
+    public void retryDelayBacksOffThenCaps() {
+        assertEquals(Weather.REFRESH_MS, Weather.retryDelayMs(0));
+        assertEquals(2_000L, Weather.retryDelayMs(1));
+        assertEquals(8_000L, Weather.retryDelayMs(2));
+        assertEquals(30_000L, Weather.retryDelayMs(3));
+        assertEquals(30_000L, Weather.retryDelayMs(9));
     }
 }

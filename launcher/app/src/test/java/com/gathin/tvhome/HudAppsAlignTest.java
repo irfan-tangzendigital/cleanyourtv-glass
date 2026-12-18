@@ -31,9 +31,9 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 /**
- * Round 19: fan+alfie Apps viewport clips to the last visible Continue Watching
+ * Round 19/21: HUD Apps viewport clips to the last visible Continue Watching
  * card (Fan TV: 6 cards, 7+ pins including Crunchyroll and Prime Video). Living
- * is never aligned here.
+ * uses the same clip with 96dp tiles (4 visible at rest).
  */
 @RunWith(org.robolectric.RobolectricTestRunner.class)
 @Config(sdk = 30, qualifiers = "w960dp-h540dp-xhdpi")
@@ -65,6 +65,8 @@ public class HudAppsAlignTest {
         FanHome.lastNaturalAppsOffsetPx = 0;
         FanHome.lastNaturalAppsClipped = false;
         FanHome.lastAlignLog = "";
+        WeatherWidget.io = Runnable::run;
+        WeatherWidget.urlGet = url -> null;
     }
 
     @After
@@ -75,6 +77,7 @@ public class HudAppsAlignTest {
         FanHome.launching = false;
         WatchNextArt.inline = false;
         WatchNextArt.clearCache();
+        WeatherWidget.resetForTests();
     }
 
     @Test
@@ -118,26 +121,42 @@ public class HudAppsAlignTest {
     }
 
     @Test
-    public void livingDoesNotUseHudAppsAlign() {
-        Intent i = new Intent().putExtra(GlassProfile.EXTRA, GlassProfile.LIVING);
-        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, i);
-        MainActivity a = c.create().start().resume().get();
+    public void livingTvAppsViewportMatchesContinue() throws Exception {
+        MainActivity a = start(GlassProfile.LIVING);
         View root = a.findViewById(R.id.root);
-        AlfieHome.bindDock((ViewGroup) root.findViewById(R.id.alfieDock), a, tvPins());
-        AlfieHome.bindContinue((ViewGroup) root.findViewById(R.id.alfieContinue), a, tvWatchNext());
-        FanHome.compactContinue(root.findViewById(R.id.alfieContinue),
-                a.getResources().getDisplayMetrics().density);
-        FanHome.clipLivingRows(root, a.getResources().getDisplayMetrics().density);
+        fill(root, a, tvPins(), tvWatchNext());
         layout(root);
+        assertTvFixture(root, "living");
         ViewGroup dock = root.findViewById(R.id.alfieDock);
-        View first = dock.getChildAt(0);
         int livingW = Math.round(FanHome.LIVING_DOCK_TILE_W_DP
                 * a.getResources().getDisplayMetrics().density);
-        assertEquals("living dock tiles stay 96dp", livingW, first.getLayoutParams().width);
-        View hsv = root.findViewById(R.id.alfieDockScroll);
-        View host = FanHome.clipHost(hsv);
-        assertEquals(FanHome.LIVING_CLIP_TAG, host.getTag());
-        c.destroy();
+        assertEquals("living dock tiles stay 96dp", livingW, dock.getChildAt(0).getLayoutParams().width);
+        capture(root, "living-apps-rest.png");
+        focusLastApp(root);
+        assertLastAppFullyVisible(root, "living");
+        captureDrawn(root, "living-apps-scrolled.png");
+        destroy(a);
+    }
+
+    @Test
+    public void livingFourCardAppsViewport() throws Exception {
+        MainActivity a = start(GlassProfile.LIVING);
+        View root = a.findViewById(R.id.root);
+        fill(root, a, livingPins(), livingWatchNext());
+        layout(root);
+        ViewGroup track = root.findViewById(R.id.alfieContinueTrack);
+        ViewGroup dock = root.findViewById(R.id.alfieDock);
+        assertEquals(4, track.getChildCount());
+        assertEquals(6, dock.getChildCount());
+        assertEquals(AlfieHome.APPS_KEY, dock.getChildAt(dock.getChildCount() - 1).getTag());
+        int livingW = Math.round(FanHome.LIVING_DOCK_TILE_W_DP
+                * a.getResources().getDisplayMetrics().density);
+        assertEquals("living dock tiles stay 96dp", livingW, dock.getChildAt(0).getLayoutParams().width);
+        assertAligned(root, "living-4");
+        assertTrue("living-4 partial tile at rest log=" + FanHome.lastAlignLog,
+                !FanHome.hudAppsPartialAtRest(root));
+        capture(root, "living-apps-four.png");
+        destroy(a);
     }
 
     private ActivityController<MainActivity> controller;
@@ -296,6 +315,27 @@ public class HudAppsAlignTest {
         assertEquals("Apps", lab != null ? String.valueOf(lab.getText()) : "");
     }
 
+    /** Living room photo: Netflix, YouTube, Disney+, HBO Max, Prime Video. */
+    private static List<String> livingPins() {
+        List<String> out = new ArrayList<>();
+        out.add("com.netflix.ninja");
+        out.add("com.google.android.youtube.tv");
+        out.add("com.disney.disneyplus");
+        out.add("com.wbd.stream");
+        out.add("com.amazon.amazonvideo.livingroom");
+        return out;
+    }
+
+    /** Four Watch Next cards Fan sees on every TV. */
+    private static List<WatchNext.Item> livingWatchNext() {
+        List<WatchNext.Item> out = new ArrayList<>();
+        out.add(cw("Lanterns", "S1 E1"));
+        out.add(cw("Jurassic Park", "1h 58m"));
+        out.add(cw("Adventure Time", "S1 E2"));
+        out.add(cw("Fool Me Once", "S1 E1"));
+        return out;
+    }
+
     /** Fan TV 16 Dec 22:58 SGT: Netflix … Prime Video, Apps last. */
     private static List<String> tvPins() {
         List<String> out = new ArrayList<>();
@@ -323,8 +363,9 @@ public class HudAppsAlignTest {
     }
 
     private static WatchNext.Item cw(String title, String episode) {
-        return new WatchNext.Item(title, episode, null, null,
-                "com.gathin.tvhome", 1_200_000, 2_400_000, false);
+        return new WatchNext.Item(title, episode, "https://cdn/poster.jpg", null, null,
+                "com.netflix.ninja", 1_200_000, 2_400_000, false,
+                WatchNext.TYPE_CONTINUE, WatchNext.SRC_WATCH_NEXT);
     }
 
     private static void writeWeather() {

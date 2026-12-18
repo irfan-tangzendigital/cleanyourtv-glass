@@ -39,6 +39,7 @@ final class Widgets {
     private float touchDownX;
     private int lastPages = -1;
     private boolean layoutRetry;
+    private Runnable weatherListener;
     private final Runnable rotateTick = this::onRotateTick;
 
     Widgets(Context context, ViewGroup strip, double latitude, double longitude, String timezone,
@@ -129,6 +130,18 @@ final class Widgets {
         applySlot();
         if (visible) scheduleRotate();
         if (!visible && nowPlaying != null) nowPlaying.setStripPageVisible(false);
+    }
+
+    void setWeatherListener(Runnable listener) {
+        weatherListener = listener;
+    }
+
+    void notifyWeather() {
+        if (weatherListener == null) return;
+        try {
+            weatherListener.run();
+        } catch (RuntimeException ignored) {
+        }
     }
 
     /** Playback started or stopped: add or drop the Now Playing page. */
@@ -477,14 +490,7 @@ final class Widgets {
     }
 
     static Weather.Snapshot cachedWeather(Context context) {
-        try {
-            android.content.SharedPreferences p = context.getSharedPreferences(Weather.PREFS, Context.MODE_PRIVATE);
-            Weather.Snapshot snap = Weather.parse(p.getString(Weather.KEY_JSON, null), p.getLong(Weather.KEY_AT, 0));
-            if (!Weather.fresh(snap, System.currentTimeMillis())) return null;
-            return snap.withAqi(Weather.parseAqi(p.getString(Weather.KEY_AQ, null)));
-        } catch (RuntimeException e) {
-            return null;
-        }
+        return Weather.lastKnown(context);
     }
 
     static Prayer.Day cachedPrayer(Context context) {
